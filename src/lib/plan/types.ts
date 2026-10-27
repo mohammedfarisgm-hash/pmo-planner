@@ -1,0 +1,109 @@
+import { z } from "zod";
+
+export const PROCESS_GROUPS = [
+  "INITIATING",
+  "PLANNING",
+  "EXECUTING",
+  "MONITORING_CONTROLLING",
+  "CLOSING",
+] as const;
+export type ProcessGroup = (typeof PROCESS_GROUPS)[number];
+
+export const PROCESS_GROUP_LABELS: Record<ProcessGroup, string> = {
+  INITIATING: "Initiating",
+  PLANNING: "Planning",
+  EXECUTING: "Executing",
+  MONITORING_CONTROLLING: "Monitoring & Controlling",
+  CLOSING: "Closing",
+};
+
+export const DEPENDENCY_TYPES = ["FS", "SS", "FF", "SF"] as const;
+export type DependencyType = (typeof DEPENDENCY_TYPES)[number];
+
+/**
+ * In-memory plan model used by the WBS editor, the AI capabilities and (in
+ * Phase 5) the scheduler. Ids are client-stable strings: real DB ids once
+ * saved, `new-...` ids for rows created in the editor before saving.
+ * Durations are WORKING DAYS. Nothing here holds a date: dates belong to the
+ * scheduler.
+ */
+export interface PlanDependency {
+  predecessorId: string;
+  type: DependencyType;
+  lagDays: number; // negative = lead
+}
+
+export interface PlanActivity {
+  id: string;
+  workstreamId: string;
+  parentId: string | null;
+  /** Derived from tree position by `renumber()`; never edited by hand. */
+  wbsCode: string;
+  name: string;
+  description: string;
+  deliverable: string;
+  processGroup: ProcessGroup;
+  durationO: number;
+  durationM: number;
+  durationP: number;
+  effortHours: number | null;
+  ownerRole: string;
+  isMilestone: boolean;
+  isGate: boolean;
+  /** Set for PMBOK standard artifacts and phase gates so they can be recognised after renames. */
+  standardKey: string | null;
+  dependencies: PlanDependency[];
+}
+
+export interface PlanWorkstream {
+  id: string;
+  name: string;
+  description: string;
+}
+
+export interface Plan {
+  workstreams: PlanWorkstream[];
+  /** Flat list. Display order = array order within the same parent. */
+  activities: PlanActivity[];
+}
+
+// ---- Zod schemas for editor payloads (validated server-side on every save) ----
+
+const days = z.number().finite().min(0).max(2000);
+
+export const planDependencySchema = z.object({
+  predecessorId: z.string().min(1).max(100),
+  type: z.enum(DEPENDENCY_TYPES),
+  lagDays: z.number().int().min(-500).max(500),
+});
+
+export const planActivitySchema = z.object({
+  id: z.string().min(1).max(100),
+  workstreamId: z.string().min(1).max(100),
+  parentId: z.string().min(1).max(100).nullable(),
+  wbsCode: z.string().max(60),
+  name: z.string().trim().min(1).max(200),
+  description: z.string().max(4000),
+  deliverable: z.string().max(1000),
+  processGroup: z.enum(PROCESS_GROUPS),
+  durationO: days,
+  durationM: days,
+  durationP: days,
+  effortHours: z.number().finite().min(0).max(1_000_000).nullable(),
+  ownerRole: z.string().max(120),
+  isMilestone: z.boolean(),
+  isGate: z.boolean(),
+  standardKey: z.string().max(60).nullable(),
+  dependencies: z.array(planDependencySchema).max(60),
+});
+
+export const planWorkstreamSchema = z.object({
+  id: z.string().min(1).max(100),
+  name: z.string().trim().min(1).max(200),
+  description: z.string().max(2000),
+});
+
+export const planSchema = z.object({
+  workstreams: z.array(planWorkstreamSchema).max(60),
+  activities: z.array(planActivitySchema).max(2000),
+});

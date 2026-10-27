@@ -13,6 +13,9 @@ export default async function AppLayout({ children }: { children: React.ReactNod
           <Link href="/dashboard" className="font-semibold">
             PMO Planner
           </Link>
+          {hasOrgPermission(actor.role, "project:create") && (
+            <Link href="/projects/new">New project</Link>
+          )}
           {hasOrgPermission(actor.role, "org:manage_users") && (
             <Link href="/admin/users">Users</Link>
           )}

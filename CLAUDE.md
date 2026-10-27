@@ -248,7 +248,7 @@ but not exercised against a live Postgres instance or through
 - [x] Phase 0 — scaffolding, Docker, Prisma schema, CLAUDE.md, lint/format, CI script
 - [x] Phase 1 — auth (Auth.js v5 JWT + credentials; SSO only for pre-provisioned users), RBAC (`src/lib/auth/permissions.ts`), `proxy.ts` auth gate, audit log with secret redaction, seed, cross-org isolation tests
 - [x] Phase 2 — AI provider layer: 8 adapters (OpenAI-compatible x4, Anthropic, Gemini, Bedrock, Mock), orchestrator (validation retries, fallback chain, template fallback, caps, rate limits, usage log), encrypted keys, Admin AI UI
-- [ ] Phase 3 — wizard Steps 1–3 (intake, clarifying questions, WBS) + built-in templates
+- [x] Phase 3 — wizard Steps 1-3 (intake with autosave, clarifying questions, WBS generation + editor), 13 built-in templates, PMBOK standard items/gates enforcement
 - [ ] Phase 4 — stakeholders (library, AI suggestions, power/interest grid)
 - [ ] Phase 5 — scheduling engine + unit tests, calendar, Steps 5–6, Gantt, feasibility warning
 - [ ] Phase 6 — RACI, risk register + heat map, communication plan
@@ -281,3 +281,16 @@ but not exercised against a live Postgres instance or through
 - **Rate limit** is in-memory per process (default 10/user/min, 60/org/min via env). Multi-instance deployments need a shared store.
 - **Tests:** `tests/unit/ai/provider-contract.test.ts` runs the real SDK adapters over HTTP against `tests/helpers/fake-ai-server.ts` (OpenAI, Anthropic and Gemini wire formats). Bedrock has no fake server; it is covered by construction/region checks only, so **Bedrock and live provider behavior are unverified until run with real credentials**. Integration tests (`tests/integration/ai-admin.test.ts`) cover encryption at rest, switching provider/model with no code change, routing, fallback, caps and usage.
 - **Mock provider** uses `registerMockFixture(capability, fn)`; Phase 3 capabilities register their fixtures there.
+
+## 15. Phase 3 notes (wizard Steps 1-3)
+
+- **Plan model:** `src/lib/plan/` is pure and shared by editor, server and (Phase 5) scheduler. `types.ts` (Plan/PlanActivity, Zod `planSchema`), `ops.ts` (immutable edit ops, `renumber`, `validatePlan`, PERT, id remap), `graph.ts` (cycle detection), `standard.ts` (PMBOK items + gates), `from-ai.ts` (untrusted model output -> plan, with repairs), `templates/` (13 built-ins), `questions.ts` (no-AI fallback questions). No dates anywhere in this model.
+- **WBS codes are derived** from tree position by `renumber()`; never hand-edited. Every op returns a renumbered plan.
+- **PMBOK enforcement:** `ensureStandardItems` adds any missing standard artifact and the 4 gates (Charter Sign-off, Plan Approval, Go-Live Approval, Closure Sign-off) and wires the gate chain, for AI output and templates alike. `Activity.standardKey` marks them: they can be renamed/edited but not deleted, and the server takes `standardKey` from the DB, never from the client.
+- **AI output is untrusted.** The orchestrator has a `finalize` hook: convert + domain-validate after Zod; a throw there is re-prompted like a schema error. `planFromAI` drops unknown/self dependencies, breaks cycles (reports each repair), fixes inverted durations, and de-duplicates keys. Capability schemas address activities by model-invented `key`, never ids.
+- **savePlan security:** payload ids must belong to the project (foreign id -> Forbidden), `new-` ids get server ids, full re-validation incl. cycles, standard items cannot be removed. Mutation-tested: removing each guard makes a test fail.
+- **Wizard rules:** editing allowed only in DRAFT/PLANNING; `wizardStep` is a high-water mark (URL can't skip ahead); a foreign or missing project is a 404.
+- **Streaming:** `POST /api/wizard/generate` streams NDJSON progress (`useGenerate`). Autosave is `useAutosave` (debounced, serialised, `beforeunload` warning while unsaved).
+- **Prompts** live in `src/lib/ai/prompts/` with a version string logged as `promptVersion`.
+- **Mock provider** serves fixtures registered in `capabilities/fixtures.ts` through the real conversion pipeline.
+- **Known limits:** drag-and-drop reordering is implemented (dnd-kit) and its underlying `moveActivity` is unit-tested, but the drag gesture itself is NOT covered by a browser test. Steps 4-7 are placeholders. The 13 templates are my own authoring, not reviewed by a domain expert. "Regenerate with..." (per-generation provider override) is supported by the API/orchestrator but has no UI control yet.

@@ -78,7 +78,7 @@ export const realDeps: Deps = {
   },
 };
 
-export interface RunRequest<T> {
+export interface RunRequest<T, R = T> {
   organizationId: string;
   userId?: string | null;
   projectId?: string | null;
@@ -89,23 +89,29 @@ export interface RunRequest<T> {
   schema: ZodType<T>;
   schemaName?: string;
   /** Built-in, no-AI result used when every provider fails or none is configured. */
-  template: () => T;
+  template: () => R;
+  /**
+   * Optional post-processing of the schema-valid model output (e.g. convert to our plan model and
+   * check domain rules). Throw any Error to reject the answer: it is sent back to the model as a
+   * validation failure, exactly like a schema error.
+   */
+  finalize?: (data: T) => R;
   override?: { providerId: ProviderId; model?: string } | null;
   signal?: AbortSignal;
   /** Progress hook for the UI stream ("Generating workstreams..."). */
   onProgress?: (message: string) => void;
 }
 
-export type RunResult<T> =
+export type RunResult<R> =
   | {
       source: "ai";
-      data: T;
+      data: R;
       providerId: ProviderId;
       model: string;
       usage: Usage;
       fallbackUsed: boolean;
     }
-  | { source: "template"; data: T; notice: AINotice };
+  | { source: "template"; data: R; notice: AINotice };
 
 export type AINotice =
   { code: "NOT_CONFIGURED"; message: string } | { code: "ALL_FAILED"; message: string };
@@ -141,10 +147,10 @@ function timeoutSignal(
  *  - if nothing succeeds: the built-in template, with a friendly notice
  *  - every attempt is written to AIGenerationLog
  */
-export async function runCapability<T>(
-  req: RunRequest<T>,
+export async function runCapability<T, R = T>(
+  req: RunRequest<T, R>,
   deps: Deps = realDeps
-): Promise<RunResult<T>> {
+): Promise<RunResult<R>> {
   deps.rateLimit(req.organizationId, req.userId);
 
   const allowOverride = req.override ? await deps.allowPmOverride(req.organizationId) : false;
@@ -218,6 +224,13 @@ export async function runCapability<T>(
           capability: req.capability,
         });
         const latencyMs = Date.now() - started;
+        // Domain-level checks. A failure here is treated like a schema failure: retried with the error sent back.
+        let result: R;
+        try {
+          result = req.finalize ? req.finalize(data) : (data as unknown as R);
+        } catch (fe) {
+          throw new AIValidationError((fe as Error).message, JSON.stringify(data).slice(0, 20000));
+        }
         const costUsd = computeCostUsd(
           usage,
           await deps.getPricing(req.organizationId, t.target.providerId, t.model)
@@ -225,7 +238,7 @@ export async function runCapability<T>(
         await deps.writeLog({ ...base, usage, costUsd, latencyMs, success: true });
         return {
           source: "ai",
-          data,
+          data: result,
           providerId: t.target.providerId,
           model: t.model,
           usage,

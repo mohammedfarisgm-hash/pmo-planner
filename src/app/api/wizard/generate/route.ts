@@ -1,0 +1,119 @@
+import { z } from "zod";
+import { auth } from "@/lib/auth/auth";
+import { ForbiddenError } from "@/lib/auth/permissions";
+import { RateLimitError } from "@/lib/ai/errors";
+import { PROVIDER_IDS } from "@/lib/ai/types";
+import {
+  generatePlan,
+  generateQuestions,
+  regeneratePlanSection,
+  PlanValidationError,
+} from "@/server/wizard";
+import type { Actor } from "@/server/accounts";
+
+export const runtime = "nodejs";
+export const maxDuration = 300;
+
+const bodySchema = z
+  .discriminatedUnion("task", [
+    z.object({ task: z.literal("questions"), projectId: z.string().min(1).max(100) }),
+    z.object({ task: z.literal("plan"), projectId: z.string().min(1).max(100) }),
+    z.object({
+      task: z.literal("section"),
+      projectId: z.string().min(1).max(100),
+      mode: z.enum(["regenerate_workstream", "add_activities"]),
+      workstreamId: z.string().min(1).max(100),
+      request: z.string().max(1000).default(""),
+    }),
+  ])
+  .and(
+    z.object({
+      override: z
+        .object({ providerId: z.enum(PROVIDER_IDS), model: z.string().max(300).optional() })
+        .nullable()
+        .optional(),
+    })
+  );
+
+/**
+ * Streams generation progress as newline-delimited JSON so the UI can show
+ * "Generating workstreams..." while the model works:
+ *   {"type":"progress","message":"..."}  ...  {"type":"done", ...result}  |  {"type":"error","error":"..."}
+ * Auth is checked here (the proxy only checks a session exists); the service layer then
+ * enforces tenant scoping and project edit rights.
+ */
+export async function POST(request: Request) {
+  const session = await auth();
+  const u = session?.user;
+  if (!u?.id || !u.organizationId || !u.role) return new Response("Unauthorized", { status: 401 });
+  const actor: Actor = { userId: u.id, organizationId: u.organizationId, role: u.role };
+
+  let body: z.infer<typeof bodySchema>;
+  try {
+    body = bodySchema.parse(await request.json());
+  } catch {
+    return new Response("Bad request", { status: 400 });
+  }
+
+  const encoder = new TextEncoder();
+  const stream = new ReadableStream({
+    async start(controller) {
+      const send = (obj: unknown) => controller.enqueue(encoder.encode(JSON.stringify(obj) + "\n"));
+      const opts = {
+        override: body.override ?? null,
+        signal: request.signal,
+        onProgress: (message: string) => send({ type: "progress", message }),
+      };
+      try {
+        if (body.task === "questions") {
+          send({ type: "progress", message: "Reviewing your intake..." });
+          const r = await generateQuestions(actor, body.projectId, opts);
+          send({ type: "done", source: r.source, notice: r.notice?.message ?? null });
+        } else if (body.task === "plan") {
+          const r = await generatePlan(actor, body.projectId, opts);
+          send({
+            type: "done",
+            source: r.source,
+            notice: r.notice?.message ?? null,
+            repairs: r.repairs,
+          });
+        } else {
+          send({
+            type: "progress",
+            message:
+              body.mode === "add_activities"
+                ? "Adding activities..."
+                : "Regenerating this workstream...",
+          });
+          const r = await regeneratePlanSection(
+            actor,
+            body.projectId,
+            { mode: body.mode, workstreamId: body.workstreamId, request: body.request },
+            opts
+          );
+          send({
+            type: "done",
+            source: r.source,
+            notice: r.notice?.message ?? null,
+            repairs: r.repairs,
+            plan: r.plan,
+          });
+        }
+      } catch (e) {
+        if (e instanceof ForbiddenError)
+          send({ type: "error", error: "You do not have permission to do that." });
+        else if (e instanceof RateLimitError) send({ type: "error", error: e.message });
+        else if (e instanceof PlanValidationError) send({ type: "error", error: e.message });
+        else {
+          console.error("generation failed:", e);
+          send({ type: "error", error: "Generation failed. Please try again." });
+        }
+      } finally {
+        controller.close();
+      }
+    },
+  });
+  return new Response(stream, {
+    headers: { "content-type": "application/x-ndjson; charset=utf-8", "cache-control": "no-store" },
+  });
+}

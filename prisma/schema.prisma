@@ -307,7 +307,8 @@ model Project {
   owner          User          @relation("ProjectOwner", fields: [ownerId], references: [id])
   name           String
   description    String        @db.Text
-  type           String // enum-like string incl. "Custom"
+  type           String // one of PROJECT_TYPES (src/lib/plan/project-types.ts)
+  customType     String? // free text when type is "Other" / "Custom"
   departmentUnit String?
   budgetAmount   Decimal?      @db.Decimal(14, 2)
   currency       String        @default("USD")
@@ -353,6 +354,8 @@ model IntakeAnswer {
   question  String   @db.Text
   answer    String?  @db.Text
   skipped   Boolean  @default(false)
+  rationale String?  @db.Text // why the AI asked (what it would change in the plan)
+  options   Json? // optional suggested answers
   order     Int      @default(0)
   createdAt DateTime @default(now())
 
@@ -390,6 +393,7 @@ model Activity {
   name         String
   description  String?        @db.Text
   deliverable  String?
+  standardKey  String? // PMBOK standard artifact / gate id (src/lib/plan/standard.ts), stable across renames
   processGroup ProcessGroup
   durationO    Decimal?       @db.Decimal(6, 2) // optimistic (working days)
   durationM    Decimal?       @db.Decimal(6, 2) // most likely
@@ -428,7 +432,7 @@ model Activity {
   progressUpdates ProgressUpdate[]
   comments        Comment[]
 
-  @@unique([projectId, wbsCode])
+  @@index([projectId, wbsCode])
   @@index([projectId])
   @@index([workstreamId])
   @@index([parentId])
