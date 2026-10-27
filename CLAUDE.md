@@ -1,0 +1,258 @@
+# CLAUDE.md — PMO Planner
+
+This file is the living architecture and conventions reference for this
+codebase. Keep it updated at the end of every phase.
+
+## 1. What this is
+
+A multi-tenant, AI-assisted project planning web app for Project Managers in
+private-sector organizations. A PM describes a project/event in plain
+language; the app produces a full PMI/PMBOK-aligned plan — WBS, stakeholders,
+RACI, risks, communication plan — and a deterministic, working-day schedule
+that fits a given start/finish window, ending in an approved baseline that
+can be tracked, re-planned, and exported.
+
+Full functional spec: see the original build brief (project creation
+wizard, AI capabilities, scheduling engine, features, data model, screens,
+phases, acceptance criteria). This document captures the *as-built*
+architecture and the conventions every contributor (human or AI) must
+follow.
+
+## 2. Tech stack (as built)
+
+| Concern | Choice | Notes |
+|---|---|---|
+| Framework | Next.js 16 (App Router), TypeScript strict | See §3 "Next.js 16 conventions" below — this version has real breaking changes vs. older docs/training data. |
+| UI | Tailwind CSS v4 + shadcn/ui (`base-nova` style, `@base-ui/react`), lucide-react, Recharts | See §4 "shadcn/ui conventions". |
+| Gantt | `gantt-task-react`, wrapped in `src/components/gantt/` | Only maintained Gantt libs declare a React 18 peer dep; see §5 "Known dependency tradeoffs". |
+| Database | PostgreSQL + Prisma ORM **v6** (not v7) | See §5 — Prisma 7's breaking changes aren't yet compatible with `@auth/prisma-adapter` and broader tooling. |
+| Auth | Auth.js (NextAuth) v5 beta, email/password (bcryptjs) + optional Google / Microsoft Entra ID | `src/lib/auth/`. |
+| AI | Provider-agnostic layer, server-only, `/lib/ai/` | `@anthropic-ai/sdk`, `openai`, `@google/genai`, AWS Bedrock SDKs, OpenRouter (OpenAI-compatible), Ollama (OpenAI-compatible), Mock. |
+| Validation | Zod v4 | Every API input and every AI output. |
+| Secrets | AES-256-GCM via Node `crypto`, key from `ENCRYPTION_KEY` | `src/lib/crypto/encryption.ts`. |
+| Exports | `exceljs`, `pptxgenjs`, `@react-pdf/renderer`, custom XML/CSV writers | `src/lib/exports/`. |
+| i18n | `next-intl`, English default + Arabic/RTL | `messages/en.json`, `messages/ar.json`. |
+| Testing | Vitest (unit — scheduler, AI adapters, crypto), Playwright (E2E) | `tests/unit/`, `tests/e2e/`. |
+| DevOps | Docker Compose (app + Postgres, optional Ollama profile), `.env.example`, seed script | `docker-compose.yml`, `Dockerfile`, `prisma/seed.ts`. |
+
+## 3. Next.js 16 conventions (read before writing App Router code)
+
+Next.js 16 ships with `node_modules/next/dist/docs/` — **always check those
+version-matched docs** before assuming App Router behavior from training
+data. Key differences from Next.js 13–15 that affect this codebase:
+
+- **`proxy.ts`, not `middleware.ts`.** The file and exported function are
+  both renamed (`export function proxy(request)`). We use this for
+  tenant/session/locale routing guards.
+- **Async Request APIs are fully async, no sync fallback.** `params`,
+  `searchParams`, `cookies()`, `headers()`, `draftMode()` are all
+  `Promise`-based in Server Components, layouts, route handlers, and
+  generated metadata/image functions. Always `await` them.
+- **No `next lint`.** Lint via the ESLint CLI directly: `npm run lint` runs
+  `eslint .` using the flat config in `eslint.config.mjs`
+  (`eslint-config-next`'s flat presets).
+- **Turbopack is the default** for both `next dev` and `next build`. We do
+  not use a custom Webpack config.
+- **We disable Cache Components / PPR** (`cacheComponents`,
+  `partialPrefetching` are *not* set in `next.config.ts`, even though the
+  scaffold enabled them by default). Rationale: this app is almost entirely
+  per-organization, DB-driven, dynamic content; adopting the
+  cache-boundaries-everywhere model would add complexity with no benefit for
+  a multi-tenant SaaS where nothing should be cached across tenants by
+  default. Revisit only if a specific route needs aggressive caching.
+- `next.config.ts` sets `output: "standalone"` for the Docker image.
+
+## 4. shadcn/ui conventions
+
+This project was initialized with the **current (`base-nova`) shadcn/ui
+style**, which differs from older shadcn tutorials/training data:
+
+- Primitives are built on **`@base-ui/react`**, not `@radix-ui/react-*`
+  directly (though some individual Radix packages are still pulled in as
+  transitive deps by specific components).
+- Class-name merging uses the **`cn` npm package** (a compiled
+  clsx+tailwind-merge replacement), imported as `import { cn } from
+"@/lib/utils"` — `src/lib/utils.ts` re-exports it. Don't hand-roll
+  clsx/tailwind-merge call sites.
+- **Forms use the `Field` / `FieldLabel` / `FieldError` / `FieldGroup`
+  components** (`src/components/ui/field.tsx`) composed directly with
+  `react-hook-form`'s `useForm()` — **not** the older `Form` / `FormField` /
+  `useFormField` wrapper pattern from classic shadcn docs. Example pattern:
+
+  ```tsx
+  const form = useForm<Schema>({ resolver: zodResolver(schema) });
+  <FieldGroup>
+    <Field>
+      <FieldLabel htmlFor="name">Name</FieldLabel>
+      <Input id="name" {...form.register("name")} />
+      <FieldError errors={[form.formState.errors.name]} />
+    </Field>
+  </FieldGroup>
+  ```
+
+- Add components via `npx shadcn@latest add <name>` (the CLI writes into
+  `src/components/ui/`); don't hand-copy from the classic shadcn docs site
+  without checking the installed version's actual output first.
+- `src/components/ui/**` is excluded from ESLint and treated as
+  generated/vendored code — do not hand-edit beyond what the CLI produces,
+  except for the `form.tsx`-style files we had to hand-fetch (see git log
+  for why, if ever relevant).
+
+## 5. Known dependency tradeoffs
+
+- **`.npmrc` sets `legacy-peer-deps=true`** project-wide. Both maintained
+  Gantt libraries we evaluated (`gantt-task-react`, `wx-react-gantt`)
+  currently declare a strict `react: ^18.x` peer dependency, while Next.js
+  16 requires React 19. React 19 is backward compatible for the
+  non-concurrent-feature APIs these libraries use, so this is a pragmatic
+  tradeoff, not a correctness issue — but re-check peer deps when upgrading
+  either the Gantt library or React.
+- **Prisma is pinned to v6.x, not the newly-released v7.** Prisma 7
+  introduces a required custom client output path, a new
+  `prisma.config.ts`, and drops the classic `@prisma/client` default
+  import — the ecosystem (`@auth/prisma-adapter`, most tutorials/tooling)
+  hasn't caught up yet. Revisit this pin periodically.
+- Node.js: developed against Node 22 LTS (Next 16 requires >= 20.9).
+
+## 6. Multi-tenancy (critical — read before touching any query)
+
+Every Organization is an isolated workspace. **No query may ever cross an
+organization boundary.** Two layers of defense:
+
+1. **Explicit scoping in every route handler / server action.** Always pass
+   `organizationId` (from the authenticated session) into whatever query
+   you write. This is the primary mechanism and the one to default to.
+2. **`forOrg(organizationId)` Prisma Client Extension**
+   (`src/lib/db/tenant.ts`) as defense-in-depth. It auto-injects
+   `organizationId` into `where`/`data` for models that carry that column
+   directly (`Project`, `Membership`, `Calendar`,
+   `StakeholderLibraryEntry`, `Template`, `AIProviderConfig`,
+   `AIModelPricing`, `AICapabilityRouting`, `AIGenerationLog`, `AuditLog`).
+   Use `forOrg(session.organizationId).project.findMany()` instead of the
+   raw `prisma` client in application code for these models.
+3. **For models that hang off a `Project` instead of carrying
+   `organizationId` directly** (Activity, Workstream, Stakeholder,
+   Dependency, Risk, RaciAssignment, CommPlanItem, Baseline,
+   ProgressUpdate, Comment) — call `assertProjectInOrg(projectId, orgId)`
+   or `getProjectOrThrow(projectId, orgId)` from `src/lib/db/guards.ts`
+   before trusting a client-supplied `projectId`/child ID.
+4. The raw `prisma` client (`src/lib/db/prisma.ts`) remains necessary for:
+   NextAuth's Prisma adapter (operates on `User`/`Account`/`Session` before
+   an org context exists), migrations, and `prisma/seed.ts`.
+
+Every create/update/delete must also write an `AuditLog` row (who, what,
+when, before/after). AI settings changes are logged but credential/key
+*values* are never written to `AuditLog.before`/`after` — only metadata
+(provider enabled/disabled, model changed, etc.).
+
+## 7. AI layer rules
+
+- **No AI model name is ever hardcoded** anywhere in `src/`, `prisma/`,
+  `tests/`, or docs. Model IDs always come from `AIProviderConfig` /
+  `AICapabilityRouting` (DB) or env vars, read at runtime. Enforced by
+  `npm run check:no-hardcoded-models` (`scripts/check-no-hardcoded-models.mjs`),
+  which is part of `npm run ci`.
+- Priority for resolving provider+model: **org DB settings → env vars →
+  Mock provider (dev only; never silently used in production — if nothing
+  is configured in production, AI features show "Configure an AI provider"
+  and the wizard still works via built-in templates)**.
+- All AI calls are server-side only (route handlers / server actions under
+  `src/lib/ai/`). Keys never reach the client.
+- Every provider adapter in `src/lib/ai/providers/` implements the same
+  `LLMProvider` interface (`listModels`, `testConnection`,
+  `generateStructured`, `stream`). Structured output uses each provider's
+  native mechanism; Zod schemas in `src/lib/ai/schema/` are converted to
+  JSON Schema once and reused.
+- Every capability in `src/lib/ai/capabilities/` validates its output
+  against a Zod schema, retries up to 2x on validation failure (sending the
+  error back to the model), then falls through the org's fallback chain,
+  then to the matching built-in template in `src/lib/templates/`.
+- Every AI call is logged to `AIGenerationLog` (provider, model, prompt
+  version, tokens, cost, latency, success, fallback used).
+- **The AI never calculates dates.** It proposes structure, durations
+  (O/M/P), and dependencies; `src/lib/scheduler/` computes all dates.
+- Adapter contract tests run against the Mock provider in CI. Live
+  per-provider tests run only when the matching env key is present
+  locally — never in CI by default.
+
+## 8. Scheduling engine rules
+
+Pure TypeScript, `src/lib/scheduler/`, no AI, unit-tested to ≥90% coverage.
+See module docstrings for the calendar, CPM, PERT, fit-to-window, gates, and
+re-plan/diff algorithms. Key invariants:
+
+- No activity is ever scheduled on a weekend day (configurable, default
+  Fri+Sat) or a holiday/blackout date.
+- Circular dependencies are detected and rejected with an error naming the
+  cycle before any scheduling is attempted.
+- The baseline is immutable once set; re-baselining requires a reason and
+  is logged.
+
+## 9. Folder structure
+
+```
+src/
+  app/                    Next.js App Router: (auth), (app)/[locale], api/
+  components/
+    ui/                   shadcn/ui primitives (generated — see §4)
+    gantt/                Our Gantt wrapper around gantt-task-react
+    wizard/, stakeholders/, raci/, risks/, charts/
+  lib/
+    ai/                   providers/, capabilities/, prompts/, schema/
+    scheduler/            calendar, graph/CPM, PERT, fit-to-window, gates, replan
+    auth/                 NextAuth config, RBAC/permission helpers
+    crypto/               AES-256-GCM encrypt/decrypt
+    db/                   prisma.ts (raw client), tenant.ts (forOrg), guards.ts
+    audit/                audit log writer
+    exports/              excel/, pdf/, pptx/, msproject-xml/, csv/
+    templates/            built-in templates per project type (AI fallback)
+    validation/           shared Zod schemas for API input
+  server/                 service layer called by route handlers
+  hooks/, types/
+prisma/                   schema.prisma, seed.ts, migrations/
+tests/
+  unit/                   Vitest — scheduler, AI mock adapters, crypto
+  e2e/                    Playwright — full wizard -> baseline -> progress -> export
+messages/                 next-intl: en.json, ar.json
+scripts/                  ci-test.sh, check-no-hardcoded-models.mjs
+```
+
+## 10. Coding conventions
+
+- TypeScript strict mode everywhere; no `any` without a comment justifying
+  it.
+- Every Prisma query in application code goes through `forOrg()` or a
+  `guards.ts` check — see §6. Code review should reject a raw
+  `prisma.<tenantModel>.findMany()` call from inside a route handler.
+- Every API input and AI output is validated with Zod before use.
+- Conventional commits (`feat:`, `fix:`, `chore:`, `test:`, `docs:`, ...).
+- Run `npm run ci` (format check, typecheck, lint, hardcoded-model guard,
+  Prisma validate+generate, unit tests w/ coverage, Playwright) before
+  considering a phase done. `SKIP_E2E=1 npm run ci` skips Playwright when a
+  dev server / browsers aren't available in the current environment.
+
+## 11. Environment / sandbox notes (development history)
+
+The sandbox this project was originally built in had no Node.js, Docker, or
+PostgreSQL pre-installed, and no admin rights for MSI installers. A portable
+Node.js 22 LTS was installed under a non-admin path and prepended to `PATH`
+(see shell history / README "Local development" section) specifically to
+scaffold and run unit tests without Docker/Postgres. Docker Compose and the
+Prisma Postgres config are written for a normal host machine and were
+validated for schema correctness (`prisma validate`, `prisma generate`)
+but not exercised against a live Postgres instance or through
+`docker compose up` in that original sandbox — do so on first real setup.
+
+## 12. Build phases status
+
+- [x] Phase 0 — scaffolding, Docker, Prisma schema, CLAUDE.md, lint/format, CI script
+- [ ] Phase 1 — auth, organizations, roles, permissions middleware, audit log, seed data
+- [ ] Phase 2 — AI provider layer, adapters, Mock provider, encrypted keys, Admin AI Settings
+- [ ] Phase 3 — wizard Steps 1–3 (intake, clarifying questions, WBS) + built-in templates
+- [ ] Phase 4 — stakeholders (library, AI suggestions, power/interest grid)
+- [ ] Phase 5 — scheduling engine + unit tests, calendar, Steps 5–6, Gantt, feasibility warning
+- [ ] Phase 6 — RACI, risk register + heat map, communication plan
+- [ ] Phase 7 — baseline, progress tracking, dashboard, auto re-planning diff
+- [ ] Phase 8 — exports (Excel, PDF, PPTX, MS Project XML, CSV)
+- [ ] Phase 9 — template library
+- [ ] Phase 10 — Arabic/RTL, accessibility, performance, Playwright E2E for full flow

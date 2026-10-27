@@ -1,0 +1,10 @@
+.next
+node_modules
+coverage
+playwright-report
+test-results
+prisma/migrations
+prisma/schema.prisma
+scripts/*.sh
+CLAUDE.md
+*.md

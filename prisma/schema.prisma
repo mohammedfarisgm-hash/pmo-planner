@@ -1,0 +1,733 @@
+// PMO Planner — Prisma schema
+// See CLAUDE.md for architecture notes and conventions.
+//
+// Tenancy rule: every tenant-scoped model carries an `organizationId` with an
+// index; all application queries MUST be scoped through the `forOrg()` helper
+// in `src/lib/db/tenant.ts`. Never query these models without a tenant filter.
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ---------- Enums ----------
+
+enum OrgRole {
+  ORG_ADMIN
+  PROJECT_MANAGER
+  TEAM_MEMBER
+  VIEWER
+}
+
+enum ProjectRole {
+  OWNER
+  EDITOR
+  CONTRIBUTOR
+  VIEWER
+}
+
+enum ProjectStatus {
+  DRAFT
+  PLANNING
+  BASELINED
+  EXECUTING
+  CLOSED
+}
+
+enum ProjectScale {
+  SMALL
+  MEDIUM
+  LARGE
+  ENTERPRISE
+}
+
+enum ProcessGroup {
+  INITIATING
+  PLANNING
+  EXECUTING
+  MONITORING_CONTROLLING
+  CLOSING
+}
+
+enum DependencyType {
+  FS
+  SS
+  FF
+  SF
+}
+
+enum ActivityStatus {
+  NOT_STARTED
+  IN_PROGRESS
+  BLOCKED
+  DONE
+}
+
+enum RaciRole {
+  RESPONSIBLE
+  ACCOUNTABLE
+  CONSULTED
+  INFORMED
+}
+
+enum StakeholderAttitude {
+  SUPPORTER
+  NEUTRAL
+  RESISTANT
+}
+
+enum StakeholderQuadrant {
+  MANAGE_CLOSELY
+  KEEP_SATISFIED
+  KEEP_INFORMED
+  MONITOR
+}
+
+enum RiskCategory {
+  SCOPE
+  SCHEDULE
+  COST
+  QUALITY
+  RESOURCE
+  STAKEHOLDER
+  TECHNICAL
+  EXTERNAL
+  COMPLIANCE
+}
+
+enum RiskStrategy {
+  AVOID
+  MITIGATE
+  TRANSFER
+  ACCEPT
+  EXPLOIT
+}
+
+enum RiskStatus {
+  OPEN
+  MITIGATING
+  CLOSED
+  OCCURRED
+}
+
+enum AIProviderId {
+  ANTHROPIC
+  OPENAI
+  GEMINI
+  AZURE_OPENAI
+  BEDROCK
+  OPENROUTER
+  OLLAMA
+  MOCK
+}
+
+enum AICapability {
+  CLARIFYING_QUESTIONS
+  GENERATE_WBS
+  SUGGEST_STAKEHOLDERS
+  GENERATE_RACI
+  GENERATE_RISKS
+  GENERATE_COMM_PLAN
+  ESTIMATE_FEASIBILITY
+  REGENERATE_SECTION
+  STATUS_SUMMARY
+}
+
+enum TemplateVisibility {
+  PRIVATE
+  ORG_SHARED
+  BUILT_IN
+}
+
+enum AuditAction {
+  CREATE
+  UPDATE
+  DELETE
+}
+
+// ---------- Core tenancy ----------
+
+model Organization {
+  id              String   @id @default(cuid())
+  name            String
+  defaultCurrency String   @default("USD")
+  logoUrl         String?
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  memberships         Membership[]
+  users               User[]
+  projects            Project[]
+  calendars           Calendar[]
+  stakeholderLibrary  StakeholderLibraryEntry[]
+  templates           Template[]
+  aiProviderConfigs   AIProviderConfig[]
+  aiModelPricing      AIModelPricing[]
+  aiCapabilityRouting AICapabilityRouting[]
+  aiGenerationLogs    AIGenerationLog[]
+  auditLogs           AuditLog[]
+
+  @@index([id])
+}
+
+model User {
+  id             String       @id @default(cuid())
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  name           String
+  email          String       @unique
+  passwordHash   String?
+  image          String?
+  locale         String       @default("en")
+  createdAt      DateTime     @default(now())
+  updatedAt      DateTime     @updatedAt
+
+  memberships        Membership[]
+  projectMembers     ProjectMember[]
+  ownedProjects      Project[]        @relation("ProjectOwner")
+  assignedActivities Activity[]       @relation("ActivityAssignee")
+  progressUpdates    ProgressUpdate[]
+  comments           Comment[]
+  auditLogs          AuditLog[]
+  accounts           Account[]
+  sessions           Session[]
+
+  @@index([organizationId])
+}
+
+// NextAuth (Auth.js) required models
+model Account {
+  id                String  @id @default(cuid())
+  userId            String
+  user              User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  type              String
+  provider          String
+  providerAccountId String
+  refresh_token     String? @db.Text
+  access_token      String? @db.Text
+  expires_at        Int?
+  token_type        String?
+  scope             String?
+  id_token          String? @db.Text
+  session_state     String?
+
+  @@unique([provider, providerAccountId])
+  @@index([userId])
+}
+
+model Session {
+  id           String   @id @default(cuid())
+  sessionToken String   @unique
+  userId       String
+  user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  expires      DateTime
+
+  @@index([userId])
+}
+
+model VerificationToken {
+  identifier String
+  token      String   @unique
+  expires    DateTime
+
+  @@unique([identifier, token])
+}
+
+model Membership {
+  id             String       @id @default(cuid())
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  userId         String
+  user           User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  role           OrgRole      @default(TEAM_MEMBER)
+  createdAt      DateTime     @default(now())
+
+  @@unique([organizationId, userId])
+  @@index([organizationId])
+}
+
+model ProjectMember {
+  id        String      @id @default(cuid())
+  projectId String
+  project   Project     @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  userId    String
+  user      User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  role      ProjectRole @default(VIEWER)
+  createdAt DateTime    @default(now())
+
+  @@unique([projectId, userId])
+  @@index([projectId])
+}
+
+// ---------- Calendar ----------
+
+model Calendar {
+  id             String       @id @default(cuid())
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  name           String
+  weekendDays    Int[]        @default([5, 6]) // 0=Sun..6=Sat; default Fri(5)+Sat(6)
+  createdAt      DateTime     @default(now())
+  updatedAt      DateTime     @updatedAt
+
+  holidays Holiday[]
+  projects Project[]
+
+  @@index([organizationId])
+}
+
+model Holiday {
+  id         String    @id @default(cuid())
+  calendarId String
+  calendar   Calendar  @relation(fields: [calendarId], references: [id], onDelete: Cascade)
+  name       String
+  date       DateTime
+  isBlackout Boolean   @default(false) // false=public holiday, true=custom blackout
+  projectId  String? // null = org-wide; set = project-specific blackout
+  project    Project?  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@index([calendarId])
+  @@index([projectId])
+}
+
+// ---------- Project ----------
+
+model Project {
+  id             String        @id @default(cuid())
+  organizationId String
+  organization   Organization  @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  ownerId        String
+  owner          User          @relation("ProjectOwner", fields: [ownerId], references: [id])
+  name           String
+  description    String        @db.Text
+  type           String // enum-like string incl. "Custom"
+  departmentUnit String?
+  budgetAmount   Decimal?      @db.Decimal(14, 2)
+  currency       String        @default("USD")
+  scale          ProjectScale  @default(MEDIUM)
+  teamSize       Int?
+  constraints    String?       @db.Text
+  deliverables   String?       @db.Text
+  pmPosition     String        @default("Project Manager")
+  status         ProjectStatus @default(DRAFT)
+  startDate      DateTime?
+  finishDate     DateTime?
+  calendarId     String?
+  calendar       Calendar?     @relation(fields: [calendarId], references: [id])
+  bufferPct      Decimal       @default(10) @db.Decimal(5, 2)
+  wizardStep     Int           @default(1)
+  wizardDraft    Json?
+  createdAt      DateTime      @default(now())
+  updatedAt      DateTime      @updatedAt
+
+  intakeAnswers    IntakeAnswer[]
+  members          ProjectMember[]
+  workstreams      Workstream[]
+  activities       Activity[]
+  dependencies     Dependency[]
+  stakeholders     Stakeholder[]
+  raciAssignments  RaciAssignment[]
+  risks            Risk[]
+  commPlanItems    CommPlanItem[]
+  baselines        Baseline[]
+  progressUpdates  ProgressUpdate[]
+  comments         Comment[]
+  holidays         Holiday[]
+  aiGenerationLogs AIGenerationLog[]
+
+  @@index([organizationId])
+  @@index([status])
+}
+
+model IntakeAnswer {
+  id        String   @id @default(cuid())
+  projectId String
+  project   Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  question  String   @db.Text
+  answer    String?  @db.Text
+  skipped   Boolean  @default(false)
+  order     Int      @default(0)
+  createdAt DateTime @default(now())
+
+  @@index([projectId])
+}
+
+// ---------- WBS ----------
+
+model Workstream {
+  id          String   @id @default(cuid())
+  projectId   String
+  project     Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  name        String
+  description String?  @db.Text
+  order       Int      @default(0)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  activities Activity[]
+
+  @@index([projectId])
+}
+
+model Activity {
+  id           String      @id @default(cuid())
+  projectId    String
+  project      Project     @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  workstreamId String?
+  workstream   Workstream? @relation(fields: [workstreamId], references: [id], onDelete: SetNull)
+  parentId     String?
+  parent       Activity?   @relation("ActivityHierarchy", fields: [parentId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  children     Activity[]  @relation("ActivityHierarchy")
+
+  wbsCode      String
+  name         String
+  description  String?        @db.Text
+  deliverable  String?
+  processGroup ProcessGroup
+  durationO    Decimal?       @db.Decimal(6, 2) // optimistic (working days)
+  durationM    Decimal?       @db.Decimal(6, 2) // most likely
+  durationP    Decimal?       @db.Decimal(6, 2) // pessimistic
+  effortHours  Decimal?       @db.Decimal(8, 2)
+  ownerRole    String?
+  assigneeId   String?
+  assignee     User?          @relation("ActivityAssignee", fields: [assigneeId], references: [id], onDelete: SetNull)
+  isMilestone  Boolean        @default(false)
+  isGate       Boolean        @default(false)
+  order        Int            @default(0)
+
+  plannedStart    DateTime?
+  plannedFinish   DateTime?
+  baselineStart   DateTime?
+  baselineFinish  DateTime?
+  actualStart     DateTime?
+  actualFinish    DateTime?
+  percentComplete Int            @default(0)
+  status          ActivityStatus @default(NOT_STARTED)
+
+  earlyStart  DateTime?
+  earlyFinish DateTime?
+  lateStart   DateTime?
+  lateFinish  DateTime?
+  totalFloat  Int? // working days
+  isCritical  Boolean   @default(false)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  predecessors    Dependency[]       @relation("SuccessorActivity")
+  successors      Dependency[]       @relation("PredecessorActivity")
+  raciAssignments RaciAssignment[]
+  riskLinks       RiskActivityLink[]
+  progressUpdates ProgressUpdate[]
+  comments        Comment[]
+
+  @@unique([projectId, wbsCode])
+  @@index([projectId])
+  @@index([workstreamId])
+  @@index([parentId])
+}
+
+model Dependency {
+  id            String         @id @default(cuid())
+  projectId     String
+  project       Project        @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  predecessorId String
+  predecessor   Activity       @relation("PredecessorActivity", fields: [predecessorId], references: [id], onDelete: Cascade)
+  successorId   String
+  successor     Activity       @relation("SuccessorActivity", fields: [successorId], references: [id], onDelete: Cascade)
+  type          DependencyType @default(FS)
+  lagDays       Int            @default(0)
+  createdAt     DateTime       @default(now())
+
+  @@unique([predecessorId, successorId])
+  @@index([projectId])
+}
+
+// ---------- Stakeholders ----------
+
+model StakeholderLibraryEntry {
+  id              String       @id @default(cuid())
+  organizationId  String
+  organization    Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  roleName        String
+  isExternal      Boolean      @default(false)
+  defaultConcerns String?      @db.Text
+  createdAt       DateTime     @default(now())
+  updatedAt       DateTime     @updatedAt
+
+  @@index([organizationId])
+}
+
+model Stakeholder {
+  id                 String              @id @default(cuid())
+  projectId          String
+  project            Project             @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  name               String
+  roleTitle          String
+  isExternal         Boolean             @default(false)
+  power              Int                 @default(3) // 1-5
+  interest           Int                 @default(3) // 1-5
+  attitude           StakeholderAttitude @default(NEUTRAL)
+  concerns           String?             @db.Text
+  engagementStrategy String?             @db.Text
+  quadrant           StakeholderQuadrant @default(MONITOR)
+  linkedUserId       String? // mapped to a real user/contact, optional
+  contactEmail       String?
+  createdAt          DateTime            @default(now())
+  updatedAt          DateTime            @updatedAt
+
+  raciAssignments RaciAssignment[]
+  commPlanItems   CommPlanItem[]
+
+  @@index([projectId])
+}
+
+// ---------- RACI ----------
+
+model RaciAssignment {
+  id            String      @id @default(cuid())
+  projectId     String
+  project       Project     @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  activityId    String
+  activity      Activity    @relation(fields: [activityId], references: [id], onDelete: Cascade)
+  stakeholderId String
+  stakeholder   Stakeholder @relation(fields: [stakeholderId], references: [id], onDelete: Cascade)
+  role          RaciRole
+  createdAt     DateTime    @default(now())
+
+  @@unique([activityId, stakeholderId])
+  @@index([projectId])
+}
+
+// ---------- Risks ----------
+
+model Risk {
+  id                 String       @id @default(cuid())
+  projectId          String
+  project            Project      @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  workstreamId       String?
+  title              String
+  description        String       @db.Text
+  category           RiskCategory
+  cause              String?      @db.Text
+  likelihood         Int // 1-5
+  impact             Int // 1-5
+  score              Int // likelihood * impact
+  strategy           RiskStrategy
+  mitigationActions  String?      @db.Text
+  ownerRole          String?
+  status             RiskStatus   @default(OPEN)
+  trigger            String?
+  createdAt          DateTime     @default(now())
+  updatedAt          DateTime     @updatedAt
+
+  activityLinks RiskActivityLink[]
+
+  @@index([projectId])
+}
+
+model RiskActivityLink {
+  id         String   @id @default(cuid())
+  riskId     String
+  risk       Risk     @relation(fields: [riskId], references: [id], onDelete: Cascade)
+  activityId String
+  activity   Activity @relation(fields: [activityId], references: [id], onDelete: Cascade)
+
+  @@unique([riskId, activityId])
+}
+
+// ---------- Communication plan ----------
+
+model CommPlanItem {
+  id                 String       @id @default(cuid())
+  projectId          String
+  project            Project      @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  stakeholderId      String?
+  stakeholder        Stakeholder? @relation(fields: [stakeholderId], references: [id], onDelete: SetNull)
+  audienceLabel      String // fallback label if not tied to one stakeholder (e.g. "Steering Committee")
+  informationNeeded  String       @db.Text
+  format             String // e.g. "Status report", "Meeting", "Email"
+  frequency          String // e.g. "Weekly", "Bi-weekly", "Milestone-based"
+  channel            String // e.g. "Email", "Teams", "In-person"
+  ownerRole          String
+  isRecurringMeeting Boolean      @default(false)
+  createdAt          DateTime     @default(now())
+  updatedAt          DateTime     @updatedAt
+
+  @@index([projectId])
+}
+
+// ---------- Baseline / progress ----------
+
+model Baseline {
+  id          String   @id @default(cuid())
+  projectId   String
+  project     Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  version     Int
+  snapshot    Json // full schedule snapshot at baseline time
+  reason      String?  @db.Text
+  createdById String
+  createdAt   DateTime @default(now())
+
+  @@unique([projectId, version])
+  @@index([projectId])
+}
+
+model ProgressUpdate {
+  id              String         @id @default(cuid())
+  projectId       String
+  project         Project        @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  activityId      String
+  activity        Activity       @relation(fields: [activityId], references: [id], onDelete: Cascade)
+  userId          String
+  user            User           @relation(fields: [userId], references: [id])
+  percentComplete Int
+  status          ActivityStatus
+  actualStart     DateTime?
+  actualFinish    DateTime?
+  comment         String?        @db.Text
+  createdAt       DateTime       @default(now())
+
+  @@index([projectId])
+  @@index([activityId])
+}
+
+model Comment {
+  id         String    @id @default(cuid())
+  projectId  String
+  project    Project   @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  activityId String?
+  activity   Activity? @relation(fields: [activityId], references: [id], onDelete: Cascade)
+  userId     String
+  user       User      @relation(fields: [userId], references: [id])
+  body       String    @db.Text
+  createdAt  DateTime  @default(now())
+
+  @@index([projectId])
+  @@index([activityId])
+}
+
+// ---------- Templates ----------
+
+model Template {
+  id               String             @id @default(cuid())
+  organizationId   String? // null = global built-in template
+  organization     Organization?      @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  name             String
+  projectType      String
+  visibility       TemplateVisibility @default(PRIVATE)
+  structure        Json // workstreams/activities/dependencies (no dates/names of real people)
+  stakeholderRoles Json?
+  risks            Json?
+  createdById      String?
+  createdAt        DateTime           @default(now())
+  updatedAt        DateTime           @updatedAt
+
+  @@index([organizationId])
+}
+
+// ---------- AI configuration & logging ----------
+
+model AIProviderConfig {
+  id                   String       @id @default(cuid())
+  organizationId       String
+  organization         Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  providerId           AIProviderId
+  enabled              Boolean      @default(false)
+  encryptedCredentials String?      @db.Text // AES-256-GCM ciphertext (JSON blob of keys)
+  baseUrl              String? // ollama / openai-compatible
+  endpoint             String? // azure
+  region               String? // bedrock
+  deployment           String? // azure deployment name
+  apiVersion           String? // azure api version
+  defaultModel         String?
+  temperature          Decimal?     @db.Decimal(3, 2)
+  maxTokens            Int?
+  timeoutMs            Int?         @default(60000)
+  monthlyCapUsd        Decimal?     @db.Decimal(10, 2)
+  isOrgDefault         Boolean      @default(false)
+  createdAt            DateTime     @default(now())
+  updatedAt            DateTime     @updatedAt
+
+  @@unique([organizationId, providerId])
+  @@index([organizationId])
+}
+
+model AIModelPricing {
+  id             String       @id @default(cuid())
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  providerId     AIProviderId
+  modelId        String
+  inputCostPerM  Decimal      @db.Decimal(10, 4) // cost per 1M input tokens
+  outputCostPerM Decimal      @db.Decimal(10, 4)
+  createdAt      DateTime     @default(now())
+  updatedAt      DateTime     @updatedAt
+
+  @@unique([organizationId, providerId, modelId])
+  @@index([organizationId])
+}
+
+model AICapabilityRouting {
+  id             String       @id @default(cuid())
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  capability     AICapability
+  providerId     AIProviderId
+  modelId        String?
+  fallbackOrder  Int          @default(0) // 0 = primary, 1 = first fallback, etc.
+  createdAt      DateTime     @default(now())
+  updatedAt      DateTime     @updatedAt
+
+  @@unique([organizationId, capability, fallbackOrder])
+  @@index([organizationId])
+}
+
+model AIGenerationLog {
+  id               String       @id @default(cuid())
+  organizationId   String
+  organization     Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  projectId        String?
+  project          Project?     @relation(fields: [projectId], references: [id], onDelete: SetNull)
+  userId           String?
+  capability       AICapability
+  providerId       AIProviderId
+  modelId          String
+  promptVersion    String
+  tokensIn         Int?
+  tokensOut        Int?
+  estimatedCostUsd Decimal?     @db.Decimal(10, 4)
+  latencyMs        Int?
+  success          Boolean
+  fallbackUsed     Boolean      @default(false)
+  errorMessage     String?      @db.Text
+  createdAt        DateTime     @default(now())
+
+  @@index([organizationId])
+  @@index([projectId])
+  @@index([createdAt])
+}
+
+// ---------- Audit ----------
+
+model AuditLog {
+  id             String       @id @default(cuid())
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  userId         String?
+  user           User?        @relation(fields: [userId], references: [id], onDelete: SetNull)
+  entityType     String // e.g. "Project", "Activity", "AIProviderConfig"
+  entityId       String
+  action         AuditAction
+  before         Json?
+  after          Json? // for AIProviderConfig, credential fields are redacted
+  createdAt      DateTime     @default(now())
+
+  @@index([organizationId])
+  @@index([entityType, entityId])
+  @@index([createdAt])
+}
