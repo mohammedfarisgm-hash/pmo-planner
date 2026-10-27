@@ -1,0 +1,170 @@
+"use server";
+
+import { revalidatePath } from "next/cache";
+import { requireActor } from "@/lib/auth/session";
+import { ForbiddenError } from "@/lib/auth/permissions";
+import {
+  listProviderModels,
+  removePricing,
+  removeProviderConfig,
+  saveChain,
+  saveRouting,
+  savePricing,
+  saveProviderConfig,
+  testProviderConnection,
+} from "@/server/ai-admin";
+import { CAPABILITIES, PROVIDER_IDS, type ProviderId } from "@/lib/ai/types";
+
+export interface AIActionState {
+  ok?: boolean;
+  message?: string;
+}
+
+const str = (fd: FormData, k: string) => {
+  const v = fd.get(k);
+  return typeof v === "string" ? v : "";
+};
+const num = (fd: FormData, k: string) => {
+  const v = str(fd, k).trim();
+  return v === "" ? null : Number(v);
+};
+const provider = (fd: FormData): ProviderId => {
+  const p = str(fd, "providerId") as ProviderId;
+  if (!PROVIDER_IDS.includes(p)) throw new Error("Unknown provider");
+  return p;
+};
+
+function fail(e: unknown): AIActionState {
+  if (e instanceof ForbiddenError)
+    return { ok: false, message: "You do not have permission to do that." };
+  // Zod and service errors here are admin-facing and contain no secrets.
+  return {
+    ok: false,
+    message: e instanceof Error ? e.message.slice(0, 300) : "Something went wrong",
+  };
+}
+
+export async function saveProviderAction(_p: AIActionState, fd: FormData): Promise<AIActionState> {
+  try {
+    const actor = await requireActor();
+    await saveProviderConfig(actor, {
+      providerId: provider(fd),
+      enabled: fd.get("enabled") === "on",
+      apiKey: str(fd, "apiKey"),
+      accessKeyId: str(fd, "accessKeyId"),
+      secretAccessKey: str(fd, "secretAccessKey"),
+      baseUrl: str(fd, "baseUrl"),
+      endpoint: str(fd, "endpoint"),
+      region: str(fd, "region"),
+      deployment: str(fd, "deployment"),
+      apiVersion: str(fd, "apiVersion"),
+      defaultModel: str(fd, "defaultModel"),
+      temperature: num(fd, "temperature"),
+      maxTokens: num(fd, "maxTokens"),
+      timeoutMs: num(fd, "timeoutMs"),
+      monthlyCapUsd: num(fd, "monthlyCapUsd"),
+      monthlyTokenCap: num(fd, "monthlyTokenCap"),
+    });
+    revalidatePath("/admin/ai");
+    return { ok: true, message: "Saved." };
+  } catch (e) {
+    return fail(e);
+  }
+}
+
+export async function testConnectionAction(
+  _p: AIActionState,
+  fd: FormData
+): Promise<AIActionState> {
+  try {
+    const actor = await requireActor();
+    const r = await testProviderConnection(actor, provider(fd));
+    return r.ok
+      ? { ok: true, message: `Connected (${r.latencyMs} ms).` }
+      : { ok: false, message: r.error ?? "Connection failed." };
+  } catch (e) {
+    return fail(e);
+  }
+}
+
+/** Returns model ids for the dropdown; the client component calls this on demand. */
+export async function loadModelsAction(
+  providerId: string
+): Promise<{ models: { id: string; name?: string }[]; error: string | null }> {
+  try {
+    const actor = await requireActor();
+    if (!PROVIDER_IDS.includes(providerId as ProviderId))
+      return { models: [], error: "Unknown provider" };
+    const r = await listProviderModels(actor, providerId as ProviderId);
+    return { models: r.models.map((m) => ({ id: m.id, name: m.name })), error: r.error };
+  } catch (e) {
+    return { models: [], error: fail(e).message ?? "Failed" };
+  }
+}
+
+export async function removeProviderAction(fd: FormData): Promise<void> {
+  const actor = await requireActor();
+  await removeProviderConfig(actor, provider(fd));
+  revalidatePath("/admin/ai");
+}
+
+export async function saveChainAction(_p: AIActionState, fd: FormData): Promise<AIActionState> {
+  try {
+    const actor = await requireActor();
+    const def = str(fd, "defaultProvider");
+    const fallbacks = [str(fd, "fallback1"), str(fd, "fallback2"), str(fd, "fallback3")].filter(
+      Boolean
+    ) as ProviderId[];
+    await saveChain(actor, {
+      defaultProvider: def ? (def as ProviderId) : null,
+      fallbacks,
+      allowPmOverride: fd.get("allowPmOverride") === "on",
+    });
+    revalidatePath("/admin/ai");
+    return { ok: true, message: "Provider order saved." };
+  } catch (e) {
+    return fail(e);
+  }
+}
+
+export async function saveRoutingAction(_p: AIActionState, fd: FormData): Promise<AIActionState> {
+  try {
+    const actor = await requireActor();
+    const capability = str(fd, "capability");
+    if (!(CAPABILITIES as readonly string[]).includes(capability))
+      throw new Error("Unknown capability");
+    const targets = [1, 2, 3]
+      .map((i) => ({
+        providerId: str(fd, `provider${i}`) as ProviderId,
+        modelId: str(fd, `model${i}`).trim() || null,
+      }))
+      .filter((t) => t.providerId);
+    await saveRouting(actor, { capability: capability as (typeof CAPABILITIES)[number], targets });
+    revalidatePath("/admin/ai");
+    return { ok: true, message: "Routing saved." };
+  } catch (e) {
+    return fail(e);
+  }
+}
+
+export async function savePricingAction(_p: AIActionState, fd: FormData): Promise<AIActionState> {
+  try {
+    const actor = await requireActor();
+    await savePricing(actor, {
+      providerId: provider(fd),
+      modelId: str(fd, "modelId"),
+      inputCostPerM: Number(str(fd, "inputCostPerM")),
+      outputCostPerM: Number(str(fd, "outputCostPerM")),
+    });
+    revalidatePath("/admin/ai");
+    return { ok: true, message: "Pricing saved." };
+  } catch (e) {
+    return fail(e);
+  }
+}
+
+export async function removePricingAction(fd: FormData): Promise<void> {
+  const actor = await requireActor();
+  await removePricing(actor, str(fd, "id"));
+  revalidatePath("/admin/ai");
+}

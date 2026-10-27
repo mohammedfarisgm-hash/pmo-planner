@@ -1,9 +1,14 @@
+import { fileURLToPath } from "node:url";
 import { defineConfig } from "vitest/config";
 
 // Integration tests hit a real PostgreSQL (DATABASE_URL). Run with
 // `npm run test:integration` after `npm run db:local` (or docker compose).
+const serverOnlyStub = fileURLToPath(
+  new URL("./tests/helpers/server-only-stub.ts", import.meta.url)
+);
+
 export default defineConfig({
-  resolve: { tsconfigPaths: true },
+  resolve: { tsconfigPaths: true, alias: { "server-only": serverOnlyStub } },
   test: {
     environment: "node",
     include: ["tests/integration/**/*.test.ts"],

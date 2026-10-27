@@ -247,7 +247,7 @@ but not exercised against a live Postgres instance or through
 
 - [x] Phase 0 — scaffolding, Docker, Prisma schema, CLAUDE.md, lint/format, CI script
 - [x] Phase 1 — auth (Auth.js v5 JWT + credentials; SSO only for pre-provisioned users), RBAC (`src/lib/auth/permissions.ts`), `proxy.ts` auth gate, audit log with secret redaction, seed, cross-org isolation tests
-- [ ] Phase 2 — AI provider layer, adapters, Mock provider, encrypted keys, Admin AI Settings
+- [x] Phase 2 — AI provider layer: 8 adapters (OpenAI-compatible x4, Anthropic, Gemini, Bedrock, Mock), orchestrator (validation retries, fallback chain, template fallback, caps, rate limits, usage log), encrypted keys, Admin AI UI
 - [ ] Phase 3 — wizard Steps 1–3 (intake, clarifying questions, WBS) + built-in templates
 - [ ] Phase 4 — stakeholders (library, AI suggestions, power/interest grid)
 - [ ] Phase 5 — scheduling engine + unit tests, calendar, Steps 5–6, Gantt, feasibility warning
@@ -268,3 +268,16 @@ but not exercised against a live Postgres instance or through
 - **Tests:** `npm test` = pure unit tests (no DB). `npm run test:integration` = real-DB tenant isolation tests. `npm run ci` runs both (`SKIP_INTEGRATION=1`, `SKIP_E2E=1` to skip).
 - **Seed:** `npm run db:seed` (idempotent). Logins admin@/pm@/member@/viewer@demo.test, password `Demo1234!`. Demo only; change before any real deployment.
 - **Known limits:** no rate limiting or account lockout on login yet; no email verification or password reset (needs an email provider decision). Both are tracked for Phase 10 hardening.
+
+## 14. Phase 2 notes (AI layer)
+
+- **Layout:** `src/lib/ai/` — `types.ts` (interface), `providers/` (one file per SDK; `openai-compatible.ts` serves OpenAI, Azure, OpenRouter, Ollama), `config.ts` (resolve chain: DB routing -> org default/`chainOrder` -> env -> Mock non-production only), `orchestrator.ts` (`runCapability`), `cost.ts`, `rate-limit.ts`, `json.ts` (Zod 4 `z.toJSONSchema`, no extra package). Admin logic is `src/server/ai-admin.ts`; UI is `src/app/(app)/admin/ai/`.
+- **Capabilities (Phase 3+) must call `runCapability`**, never a provider directly. It owns retries (up to 2 validation retries with the error sent back), fallback, template fallback, caps, rate limits and `AIGenerationLog`. Pass a `template()` that returns the built-in result.
+- **Schemas:** use `.nullable()` instead of `.optional()` in capability output schemas so strict structured-output modes accept them.
+- **Structured output per provider:** OpenAI/Azure/OpenRouter `json_schema` (auto-degrades to JSON prompting if rejected); Ollama `json_object` + schema in prompt; Anthropic and Bedrock forced tool call (non-object schemas are wrapped as `{result}`); Gemini `responseJsonSchema`.
+- **Secrets:** credentials are one AES-256-GCM blob in `encryptedCredentials`; the UI gets only `ProviderConfigView` (hint like `sk-a...wxyz`). Blank key on save keeps the stored key. `redactSecrets` also protects the audit log. Provider error text is scrubbed of the keys.
+- **Env bootstrap needs a model:** an env provider is used only if its `*_MODEL` (or Azure deployment) is set. We never guess a model.
+- **Costs:** only from admin-entered `AIModelPricing`; no price means tokens logged, cost null.
+- **Rate limit** is in-memory per process (default 10/user/min, 60/org/min via env). Multi-instance deployments need a shared store.
+- **Tests:** `tests/unit/ai/provider-contract.test.ts` runs the real SDK adapters over HTTP against `tests/helpers/fake-ai-server.ts` (OpenAI, Anthropic and Gemini wire formats). Bedrock has no fake server; it is covered by construction/region checks only, so **Bedrock and live provider behavior are unverified until run with real credentials**. Integration tests (`tests/integration/ai-admin.test.ts`) cover encryption at rest, switching provider/model with no code change, routing, fallback, caps and usage.
+- **Mock provider** uses `registerMockFixture(capability, fn)`; Phase 3 capabilities register their fixtures there.

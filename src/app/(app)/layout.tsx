@@ -16,6 +16,9 @@ export default async function AppLayout({ children }: { children: React.ReactNod
           {hasOrgPermission(actor.role, "org:manage_users") && (
             <Link href="/admin/users">Users</Link>
           )}
+          {hasOrgPermission(actor.role, "org:manage_ai") && (
+            <Link href="/admin/ai">AI providers</Link>
+          )}
         </nav>
         <form action={logoutAction} className="flex items-center gap-3 text-sm">
           <span className="text-muted-foreground">

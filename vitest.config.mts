@@ -1,10 +1,17 @@
+import { fileURLToPath } from "node:url";
 import { defineConfig } from "vitest/config";
 import react from "@vitejs/plugin-react";
+
+// `server-only` throws outside React Server environments; tests run in plain Node.
+const serverOnlyStub = fileURLToPath(
+  new URL("./tests/helpers/server-only-stub.ts", import.meta.url)
+);
 
 export default defineConfig({
   plugins: [react()],
   resolve: {
     tsconfigPaths: true,
+    alias: { "server-only": serverOnlyStub },
   },
   test: {
     environment: "node",

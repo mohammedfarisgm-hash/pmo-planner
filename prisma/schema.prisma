@@ -156,6 +156,8 @@ model Organization {
   name            String
   defaultCurrency String   @default("USD")
   logoUrl         String?
+  // When true, non-admin PMs may pick a provider/model for a single generation.
+  aiAllowPmOverride Boolean @default(false)
   createdAt       DateTime @default(now())
   updatedAt       DateTime @updatedAt
 
@@ -651,6 +653,9 @@ model AIProviderConfig {
   timeoutMs            Int?         @default(60000)
   monthlyCapUsd        Decimal?     @db.Decimal(10, 2)
   isOrgDefault         Boolean      @default(false)
+  chainOrder           Int? // fallback position after the default provider (1..n); null = not in chain
+  monthlyTokenCap      Int?
+  credentialHint       String? // e.g. "••••abcd"; the only thing about a key the UI ever sees
   createdAt            DateTime     @default(now())
   updatedAt            DateTime     @updatedAt
 
