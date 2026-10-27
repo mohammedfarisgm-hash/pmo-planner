@@ -16,29 +16,36 @@ set -euo pipefail
 
 cd "$(dirname "$0")/.."
 
-echo "==> [1/7] Prettier format check"
+echo "==> [1/8] Prettier format check"
 npm run format:check
 
-echo "==> [2/7] TypeScript type-check"
+echo "==> [2/8] TypeScript type-check"
 npm run typecheck
 
-echo "==> [3/7] ESLint"
+echo "==> [3/8] ESLint"
 npm run lint
 
-echo "==> [4/7] No hardcoded AI model names"
+echo "==> [4/8] No hardcoded AI model names"
 npm run check:no-hardcoded-models
 
-echo "==> [5/7] Prisma schema validate + generate"
+echo "==> [5/8] Prisma schema validate + generate"
 npx prisma validate
 npx prisma generate
 
-echo "==> [6/7] Unit tests (Vitest, coverage)"
+echo "==> [6/8] Unit tests (Vitest, coverage)"
 npm run test:coverage
 
-if [ "${SKIP_E2E:-}" = "1" ]; then
-  echo "==> [7/7] Playwright E2E — SKIPPED (SKIP_E2E=1)"
+if [ "${SKIP_INTEGRATION:-}" = "1" ]; then
+  echo "==> [7/8] Integration tests — SKIPPED (SKIP_INTEGRATION=1)"
 else
-  echo "==> [7/7] Playwright E2E"
+  echo "==> [7/8] Integration tests (needs PostgreSQL at DATABASE_URL)"
+  npm run test:integration
+fi
+
+if [ "${SKIP_E2E:-}" = "1" ]; then
+  echo "==> [8/8] Playwright E2E — SKIPPED (SKIP_E2E=1)"
+else
+  echo "==> [8/8] Playwright E2E"
   npm run test:e2e
 fi
 

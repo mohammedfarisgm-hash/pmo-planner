@@ -246,7 +246,7 @@ but not exercised against a live Postgres instance or through
 ## 12. Build phases status
 
 - [x] Phase 0 — scaffolding, Docker, Prisma schema, CLAUDE.md, lint/format, CI script
-- [ ] Phase 1 — auth, organizations, roles, permissions middleware, audit log, seed data
+- [x] Phase 1 — auth (Auth.js v5 JWT + credentials; SSO only for pre-provisioned users), RBAC (`src/lib/auth/permissions.ts`), `proxy.ts` auth gate, audit log with secret redaction, seed, cross-org isolation tests
 - [ ] Phase 2 — AI provider layer, adapters, Mock provider, encrypted keys, Admin AI Settings
 - [ ] Phase 3 — wizard Steps 1–3 (intake, clarifying questions, WBS) + built-in templates
 - [ ] Phase 4 — stakeholders (library, AI suggestions, power/interest grid)
@@ -256,3 +256,15 @@ but not exercised against a live Postgres instance or through
 - [ ] Phase 8 — exports (Excel, PDF, PPTX, MS Project XML, CSV)
 - [ ] Phase 9 — template library
 - [ ] Phase 10 — Arabic/RTL, accessibility, performance, Playwright E2E for full flow
+
+## 13. Phase 1 notes
+
+- **One user = one organization.** `Membership.userId` is unique. `User.organizationId` and the single `Membership` row must agree; `Membership.role` is the org role.
+- **Auth:** Auth.js v5, JWT sessions (12h). Role and org are re-read from the DB in the `jwt` callback on every request, so role changes apply immediately. Google / Entra ID only sign in users that an Org Admin already created (matching email); SSO never creates an org.
+- **Authorization layers:** `proxy.ts` only checks a session exists. Real checks live in `src/server/*` services (`assertOrgPermission`, `loadProjectAccess` + `assertProjectPermission`). Foreign and missing project ids return the same `ForbiddenError`.
+- **Service layer pattern:** `src/server/*.ts` take an `Actor {userId, organizationId, role}` as the first argument. Server actions / route handlers call `requireActor()` then a service. Never query tenant data directly from a page.
+- **Audit:** `writeAudit()` in `src/lib/audit/audit.ts` redacts any key matching password/secret/token/apiKey/credentials. Pass the transaction client so the audit row commits atomically with the change.
+- **Local database without Docker:** `npm run db:local` starts embedded Postgres (UTF8) on port 54329. Point `DATABASE_URL` at it. Docker Compose remains the real target.
+- **Tests:** `npm test` = pure unit tests (no DB). `npm run test:integration` = real-DB tenant isolation tests. `npm run ci` runs both (`SKIP_INTEGRATION=1`, `SKIP_E2E=1` to skip).
+- **Seed:** `npm run db:seed` (idempotent). Logins admin@/pm@/member@/viewer@demo.test, password `Demo1234!`. Demo only; change before any real deployment.
+- **Known limits:** no rate limiting or account lockout on login yet; no email verification or password reset (needs an email provider decision). Both are tracked for Phase 10 hardening.

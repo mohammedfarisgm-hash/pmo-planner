@@ -246,7 +246,8 @@ model Membership {
   role           OrgRole      @default(TEAM_MEMBER)
   createdAt      DateTime     @default(now())
 
-  @@unique([organizationId, userId])
+  // One user belongs to exactly one organization (see CLAUDE.md §6).
+  @@unique([userId])
   @@index([organizationId])
 }
 
