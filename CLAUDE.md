@@ -206,7 +206,8 @@ src/
     wizard/               [built]   shell, intake form, questions, WBS editor, hooks
     gantt/                [built]   gantt-chart.tsx (our wrapper around gantt-task-react)
     stakeholders/         [built]   power-interest-grid.tsx
-    raci/, risks/, charts/   [planned, empty dirs]
+    raci/, risks/, comms/ [built]   raci-grid, risk-register (+heat map), comm-plan (+meeting timeline)
+    charts/               [planned] empty dir
   lib/
     ai/                   [built]   providers/, capabilities/ (+fixtures, context),
                                     prompts/, schema/, orchestrator, config, cost, rate-limit
@@ -215,8 +216,10 @@ src/
     auth/                 [built]   auth.ts, permissions.ts, session.ts
     crypto/, db/, audit/  [built]   encryption; prisma/tenant/guards; audit writer
     scheduler/            [built]   calendar, schedule (CPM), fit, options, replan, view-types
+    raci/, risks/, comms/ [built]   pure models, from-ai mappers, template fallbacks and repair
     exports/              [planned] excel, pdf, pptx, msproject-xml, csv (empty dirs)
-  server/                 [built]   accounts, projects, wizard, ai-admin (take an Actor)
+  server/                 [built]   accounts, projects, wizard, ai-admin, stakeholders, schedule,
+                                    governance (RACI, risks, comms) (take an Actor)
 prisma/                   schema.prisma, seed.ts, migrations/ (4 so far)
 tests/
   unit/                   Vitest: plan, ai, auth, audit, crypto (no DB)
@@ -282,7 +285,7 @@ Detailed history, decisions, known bugs and the next-phase starting point are in
 - [x] Pre-Phase-4 hardening — Docker migrations, AUTH_URL, savePlan standard-item enforcement, live-test script, org settings/onboarding/calendars/team/theme (see section 16)
 - [x] Phase 4 — stakeholders (library, AI suggestions, power/interest grid; see section 18)
 - [x] Phase 5 — scheduling engine + unit tests, calendar, Steps 5–6, Gantt, feasibility warning (see section 19)
-- [ ] Phase 6 — RACI, risk register + heat map, communication plan
+- [x] Phase 6 — RACI, risk register + heat map, communication plan, wizard Step 7 (see section 20)
 - [ ] Phase 7 — baseline, progress tracking, dashboard, auto re-planning diff
 - [ ] Phase 8 — exports (Excel, PDF, PPTX, MS Project XML, CSV)
 - [ ] Phase 9 — template library
@@ -365,3 +368,14 @@ Detailed history, decisions, known bugs and the next-phase starting point are in
 - **Prompt**: `generate-wbs@3` asks for explicit delivery activities after Go-Live Approval ("Execute Day 1", ...); `ensureStandardItems` makes the closing items wait for them.
 - **Saving**: `computeScheduleView` is read-only; `commitSchedule` writes planned/early/late dates, float and the critical flag, and never touches baseline fields.
 - **Browser tests** seed plans straight into the database (`tests/e2e/schedule.spec.ts`); they must not change org-wide settings (the demo organization is shared).
+
+## 20. Phase 6 notes (RACI, risks, communication plan, Step 7)
+
+- **Layout:** pure logic in `src/lib/raci/`, `src/lib/risks/`, `src/lib/comms/` (`model.ts` rules + template/default, `from-ai.ts` untrusted AI output -> rows); capabilities in `src/lib/ai/capabilities/raci-risks-comms.ts` (`generateRACI`, `generateRisks`, `generateCommPlan`); one service file `src/server/governance.ts`; actions in `src/app/(app)/projects/governance-actions.ts`; UI in `src/components/{raci,risks,comms}/` and `src/components/wizard/review-step.tsx` (Step 7).
+- **Same rules as the stakeholder register:** payload ids are untrusted and must belong to the project (foreign = missing = `ForbiddenError`), writes go through `loadEditable`, every save is audited, generation only ADDS what is missing unless `replace` is passed (the UI asks for confirmation). Each guard in `governance.ts` was mutation-checked.
+- **The AI sees keys, not ids** ("a1", "s2", "w3") and never produces dates or scores. Results are repaired deterministically after validation (`completeRaci`, `risksFromAI`, `commsFromAI`), so what is saved always satisfies the invariants. Score = likelihood x impact is computed on save and on read, never stored from a client value.
+- **RACI invariants:** exactly one Accountable and at least one Responsible per leaf activity and gate; one role per person per activity. Drafts may be saved with violations (they are returned and shown); the Phase 7 baseline must refuse them (`validateRaci`).
+- **The Project Manager is a RACI column**: `generateRaci` adds a "Project Manager" stakeholder (internal, power 4, interest 5, linked to the project owner) when none exists.
+- **Meetings:** recurring meetings are dates computed on read by `meetingDates` with the project's work calendar (`loadSchedulingWindow` in `src/server/schedule.ts`); they always sit on working days. They are shown as a strip in the communication tab, not on the Gantt.
+- **UI:** each Step 7 tab remounts on its own `key` after a generation (the chosen tab is kept), autosaves with `useAutosave`, and registers its `flush` with the container so "Save and go to dashboard" waits for pending saves.
+- **E2E:** `tests/e2e/governance.spec.ts` seeds plans with `tests/helpers/seed-plan.ts`. The Playwright dev server runs with a high AI rate limit (see `playwright.config.ts`) because all tests share one demo user.

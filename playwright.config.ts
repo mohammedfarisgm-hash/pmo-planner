@@ -34,6 +34,10 @@ export default defineConfig({
       // (Next.js does not override variables that are already defined, even as empty strings).
       ...Object.fromEntries(PROVIDER_ENV_VARS.map((n) => [n, ""])),
       AI_DEFAULT_PROVIDER: "MOCK",
+      // Many tests generate as the same demo user within a minute; the production default (10 per
+      // user per minute) would make them fail each other. The limiter itself is covered by unit tests.
+      AI_RATE_LIMIT_USER_PER_MIN: "1000",
+      AI_RATE_LIMIT_ORG_PER_MIN: "1000",
     },
   },
 });

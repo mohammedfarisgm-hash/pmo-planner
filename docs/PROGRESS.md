@@ -1,6 +1,6 @@
 # PMO Planner: Progress Log
 
-Status: Phases 0 to 5 are complete, plus a pre-Phase-4 hardening pass (section 1a) and the real-provider fixes (section 1b). Phase 6 (RACI, risk register and heat map, communication plan) is next and has not been started.
+Status: Phases 0 to 6 are complete, plus a pre-Phase-4 hardening pass (section 1a) and the real-provider fixes (section 1b). Phase 7 (baseline, progress tracking, dashboard, auto re-planning diff) is next and has not been started.
 For architecture and conventions read `CLAUDE.md`; the functional spec is `docs/SPEC.md` (verbatim copy of the original brief); this file is the project history, open issues and next steps.
 
 ## 1. Summary
@@ -13,18 +13,19 @@ For architecture and conventions read `CLAUDE.md`; the functional spec is `docs/
 | 3 | `a22d66e` | Wizard Steps 1-3, WBS editor, 13 templates, PMBOK enforcement | Done |
 | 4 | see git log | Stakeholder library screen, AI stakeholder suggestions, power/interest grid, wizard Step 4 | Done (section 1c) |
 | 5 | see git log | Scheduling engine, calendar, wizard Steps 5-6, Gantt chart, feasibility warning, WBS prompt v3 | Done (section 1d) |
-| 6-10 | n/a | RACI/risks, baseline/tracking, exports, templates, i18n/E2E | Not started |
+| 6 | see git log | RACI matrix, risk register with heat map, communication plan, wizard Step 7 | Done (section 1e) |
+| 7-10 | n/a | Baseline/tracking, exports, templates, i18n/E2E | Not started |
 
 Phase 2 was amended after its first commit (to remove a stray `.dev.log`), so its hash is `16bb6fc`, not the `e73ad5c` quoted earlier in chat. The Phase 1 commit still contains that `.dev.log` in history; harmless, `*.log` is now gitignored.
 
-**Test status after the hardening pass** (full `npm run ci`, all green, run on this machine):
-- 645 unit tests passed, 2 skipped (22 files); scheduler coverage 99% statements, 95% branches, 100% functions and lines
-- 155 integration tests passed against a real PostgreSQL (7 files)
-- 26 Playwright tests passed in real Chromium
-- `npm run test:live` (not part of ci): last run (before Phase 4) 6 tests passed against real Gemini. A stakeholder-schema live test was added in Phase 4 and has **not been run** (no live AI calls were made in Phase 4, as instructed).
+**Test status after Phase 6** (full `npm run ci`, all green, run on this machine):
+- 757 unit tests passed, 2 skipped (25 files); scheduler coverage 99% statements, 95% branches, 100% functions and lines
+- 176 integration tests passed against a real PostgreSQL (8 files)
+- 29 Playwright tests passed in real Chromium
+- `npm run test:live` (not part of ci): last run (before Phase 4) 6 tests passed against real Gemini. Live tests for the stakeholder schema (Phase 4) and for the RACI, risk and communication-plan schemas (Phase 6) have **not been run** (no live AI calls were made, as instructed).
 - typecheck, ESLint, Prettier, the hardcoded-model guard and `prisma validate` and `next build` all pass
 
-Tests added per phase: Phase 1 = 21 unit + 18 integration; Phase 2 = 112 unit (+2 skipped) + 20 integration; Phase 3 = 169 unit + 26 integration + 2 E2E. The smoke test is from Phase 0. The hardening pass added 11 unit, 26 integration and 5 E2E tests.
+Tests added per phase: Phase 1 = 21 unit + 18 integration; Phase 2 = 112 unit (+2 skipped) + 20 integration; Phase 3 = 169 unit + 26 integration + 2 E2E. The smoke test is from Phase 0. The hardening pass added 11 unit, 26 integration and 5 E2E tests. Phase 6 added 82 unit, 21 integration and 3 E2E tests.
 
 ## 1a. Pre-Phase-4 hardening (after the Phase 0-3 audit against `docs/SPEC.md`)
 
@@ -141,6 +142,36 @@ Verified on real output: the first re-run removed 10 of 11 duplicates and expose
 - A per-workstream buffer (project-level only).
 - Real-model verification of the new prompt (`generate-wbs@3`): not run.
 
+## 1e. Phase 6: RACI, risk register and heat map, communication plan
+
+**What is built** (wizard Step 7 "Review", three tabs, each autosaves on its own):
+- **RACI matrix.** Leaf activities and gates down, stakeholders across. A cell cycles empty, R, A, C, I on click or Enter/Space; making someone Accountable demotes the previous Accountable to Responsible. Violations (no Accountable, several Accountable, no Responsible) are recomputed live with the same rules the server uses, the row is highlighted with a text reason, and a summary lists them. Saving never refuses an incomplete draft; the violations are returned and shown so the Phase 7 baseline step can block on them.
+- **Risk register.** 2 to 4 risks per workstream (AI, with a template fallback), each with description, category, cause, likelihood and impact (1-5), score, response strategy, mitigation actions, owner role, status, trigger and linked activities. Score and level are always computed (score = likelihood x impact; Low <= 4, Medium <= 9, High <= 14, Critical above), never typed or trusted from a client. A 5x5 heat map counts open risks per cell; clicking a cell filters the register; closed risks are left off the map.
+- **Communication plan.** One item per stakeholder (plus the project team) from the stakeholder quadrants: information needed, format, frequency, channel, owner. Recurring meetings (daily, weekly, bi-weekly, monthly) are expanded into dates by the scheduler's working-day calendar and drawn as markers on a timeline strip in the tab. **Meeting dates are never chosen by the AI** and never fall on a weekend day, holiday or blackout (property-tested, and checked in the browser).
+
+**Layout**: `src/lib/raci/`, `src/lib/risks/`, `src/lib/comms/` (pure: model, `from-ai`, template/default and repair), `src/lib/ai/{schema,prompts,capabilities}/` (`raci.ts`, `risks.ts`, `comms.ts`, `raci-risks-comms.ts`), `src/server/governance.ts` (load/save/generate for all three), `src/app/(app)/projects/governance-actions.ts`, `src/components/{raci,risks,comms}/`, `src/components/wizard/{review-step,governance-parts}.tsx`. Generation is three more tasks (`raci`, `risks`, `comms`) on the existing `POST /api/wizard/generate` stream. Prompt versions: `generate-raci@1`, `generate-risks@1`, `generate-comm-plan@1`.
+
+**Design decisions**
+- **AI refers to things by short keys** ("a12", "s3", "w2"), never ids, names or dates; the answer is mapped back through those keys, then **repaired by deterministic code** so a saved result always obeys the rules: `completeRaci` guarantees one Accountable and at least one Responsible per activity (a randomised test found a repair gap here: two Responsible, nobody Accountable); `risksFromAI` keeps 2-4 per workstream (tops up from the template); `commsFromAI` covers every stakeholder and the project team and strips "recurring" from a frequency that cannot repeat.
+- **The Project Manager is a RACI column.** The PM is not in the stakeholder register by default, so generating a RACI adds a "Project Manager" stakeholder (internal, power 4, interest 5, linked to the project owner) if none exists. It then appears in the register like any other.
+- **Generation only fills gaps**: RACI for activities with no row, risks for workstreams with fewer than 2, comm items for stakeholders with none. "Regenerate all" replaces everything and needs a confirmation in the UI. Edits are never overwritten by accident. Pending edits are flushed to the server before a generation merges.
+- One role per person per activity (DB unique `[activityId, stakeholderId]`, enforced in the validator too).
+- Meeting markers are on a strip in the communication tab, **not on the Step 6 Gantt**: a weekly series is 40+ markers and would drown the chart. Revisit if a combined view is wanted.
+
+**Security**: every id in a payload is untrusted. Existing RACI activities and stakeholders, risk ids, risk workstreams and linked activities, comm item ids and comm stakeholders must belong to **this project**; foreign and missing ids give the same `ForbiddenError`. Saves need edit rights and a DRAFT or PLANNING project (`loadEditable`), reads need view rights, every save is audited (entity types `RaciMatrix`, `RiskRegister`, `CommunicationPlan`). **Mutation-checked**: removing each of seven guards (RACI foreign ids, risk ownership, risk workstream, risk activity, comm ownership, comm stakeholder, computed score) makes an integration test fail.
+
+**Tests added**: 82 unit (RACI 33, risks and comms 49, including 300 random AI answers that must repair to a valid RACI, and meeting dates that must always be working days), 21 integration (`tests/integration/governance.test.ts`), 3 Playwright (`tests/e2e/governance.spec.ts`). The three schemas are covered by the Gemini sanitizer tests automatically. The three capabilities are in `tests/live/providers.live.test.ts` and **have not been run** (no live AI calls were made, as instructed).
+
+**Test-infrastructure fix found on the way**: the Playwright dev server shares the 10-per-user-per-minute AI rate limit with every test, which made an older stakeholder test fail once the suite grew ("AI rate limit reached for this user"). E2E now raises the limits (`playwright.config.ts`); the limiter itself is still unit-tested at its real defaults.
+
+**Not done (deliberate)**
+- Real-model verification of the three prompts (live test written, not run).
+- Risk and RACI **export** (Phase 8), the baseline check that blocks on RACI violations (Phase 7), per-risk history and a risk-owner link to people (owners are roles).
+- The Step 7 "Milestones and Gates" tab from the spec is not built (gates and milestones are already visible in the Step 6 schedule).
+- Drag-and-drop or bulk edit in the RACI grid; filtering the grid by stakeholder.
+- The RACI grid is a plain table of buttons (keyboard and screen-reader friendly, tested by label) but has no virtualisation: a 300-activity plan renders about 300 x columns buttons.
+- Meeting dates are computed on load, not stored; "Daily" meetings produce a marker per working day (capped at 200 per series).
+
 ## 2. What was built
 
 ### Phase 0: foundation
@@ -221,6 +252,12 @@ Items 1, 2, 7, 8, 9, 13 from the earlier list are fixed (see section 1a). What r
 11. **Logo is stored as a data URL in the database column** (max 150 KB). Fine for V1; move to object storage if logos get larger or are needed in exports at scale.
 12. **Playwright E2E and the dev server share the demo org.** The admin E2E test restores the settings it changes and deletes the orgs it creates, but a crash mid-test could leave the demo threshold at 5 or a leftover org; re-seeding fixes the demo org.
 
+**Phase 6 follow-ups**
+- Real-model output for RACI, risks and communication plans is untried (section 1e); expect a first-contact surprise like the Gemini one in section 1b.
+- The baseline must refuse a RACI with violations (`validateRaci`); Phase 7 owns that.
+- Step 7's "Milestones and Gates" tab is not built; the RACI grid is not virtualised; risk owners are roles, not people.
+- An empty new risk or comm item fails validation until its required fields are filled; the tab shows "Not saved" until then.
+
 **Phase 5 follow-ups**
 - The `estimateFeasibility` AI capability, per-workstream buffer, chart weekend shading and drag-to-reschedule are not built (section 1d).
 - The demo organization's seeded holidays are made-up dates (2027-02-22, 2027-05-17, 2027-09-23): they land inside some test windows, which is why browser tests check dates against the calendar rather than hard-coded totals.
@@ -259,24 +296,24 @@ npx prisma migrate deploy && npm run db:seed
 npm run ci                # SKIP_E2E=1 / SKIP_INTEGRATION=1 to skip steps
 ```
 
-## 6. What Phase 6 should start with
+## 6. What Phase 7 should start with
 
-Phase 6 scope (spec): RACI matrix, risk register with 5x5 heat map, communication plan.
+Phase 7 scope (spec): baseline ("Approve & Baseline" locks version 1 and moves the project to Execution/Tracking), progress tracking, dashboard, auto re-planning with a before/after diff, drag-to-reschedule, baseline-versus-actual bars, today line.
 
 **Before writing code**
-1. Run the baseline and confirm `npm run ci` is green on a clean checkout.
-2. Run `npm run test:live` once to check the stakeholder schema and the new prompt version against a real model (neither has been run), and look at a real plan for "Execute Day 1 / Day 2" style delivery activities.
+1. Run `npm run ci` on a clean checkout and confirm it is green (start `npm run db:local` first).
+2. Run `npm run test:live` once if a real key is available, to see the stakeholder, RACI, risk and comm-plan schemas and the `generate-wbs@3` prompt against a real model (none has been run).
 
 **Build order**
-1. **Pure logic first** in `src/lib/raci/` and `src/lib/risks/` with unit tests: RACI validation (exactly one A and at least one R per activity, violations listed), risk score (likelihood x impact, both 1-5), heat-map bucketing, comm-plan generation from stakeholder quadrants (`quadrantFor` and the org threshold already exist), recurring meetings expanded into dates by the scheduler's calendar (never by the AI).
-2. **Data**: the models `RaciAssignment`, `Risk`, `RiskActivityLink`, `CommPlanItem` already exist in the schema. Stakeholders are the RACI columns; gate approvers (`Activity.approverStakeholderId`) are a ready-made "A" for gates.
-3. **AI capabilities** `generateRACI`, `generateRisks`, `generateCommPlan` through `runCapability`, each with a Zod schema in `src/lib/ai/schema/` (the Gemini sanitizer tests discover it automatically), a versioned prompt, a Mock fixture, a template fallback, and a case in `tests/live/providers.live.test.ts` (do not run live tests unless asked). The AI must refer to activities and stakeholders by the keys you give it, never by invented ids, and never produce dates.
-4. **Services** in `src/server/` following `src/server/stakeholders.ts` (untrusted ids, same-project checks, `loadEditable`, audit, tenant isolation tests with mutation checks).
-5. **UI**: the wizard's Step 7 review tabs are still a placeholder (RACI, Risks, Communication, Milestones and Gates all belong there), so decide whether Phase 6 builds those tabs or standalone project pages first.
+1. **Pure logic first** (`src/lib/baseline/` or similar): snapshot shape (activities with planned dates, dependencies, RACI, risks), immutability, version numbering, re-baseline needs a reason, plus progress rules (percent complete, actual start/finish, status).
+2. **Approve & Baseline gate**: refuse while `validateRaci` reports violations, while the plan fails `validatePlan`, while there is no schedule, or the finish date is missed without an explicit acknowledgement. Models `Baseline`, `ProgressUpdate`, `Activity.baselineStart/Finish`, `actualStart/Finish`, `percentComplete` already exist.
+3. **Re-planning**: `diffSchedules` and `detectConflicts` exist in `src/lib/scheduler/replan.ts` and are tested; build the confirm-the-diff UI and the actions around them. The scheduler never reads or writes baseline fields; keep it that way.
+4. **Gantt**: baseline bars, actual bars, today line, drag to change dates (re-plans), weekend/holiday shading if the library allows; the wrapper in `src/components/gantt/` takes plain rows.
+5. **Dashboard and tracking screens**, then the project status change to BASELINED/EXECUTING (note that `loadEditable` blocks edits outside DRAFT/PLANNING; tracking needs its own permission path).
 
-**Things Phase 5 leaves for later phases**
-- Phase 7 owns baselining, progress, drag-to-reschedule, baseline-versus-actual bars and the re-plan diff UI; `diffSchedules` and `detectConflicts` already exist and are tested.
-- The scheduler never reads or writes baseline fields; baselines must stay immutable once set.
+**Things Phase 6 leaves for later phases**
+- Phase 8 owns exports: RACI, risk register and communication plan need Excel/PDF/PPTX/CSV writers (the data is ready in the `src/server/governance.ts` loaders).
+- Meeting dates are computed on read, not stored; a baseline snapshot should store whatever it needs from them.
 
 ## 7. Decisions (resolved)
 
