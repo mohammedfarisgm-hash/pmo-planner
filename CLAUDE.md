@@ -190,31 +190,40 @@ re-plan/diff algorithms. Key invariants:
 
 ## 9. Folder structure
 
+Legend: `[built]` exists today, `[planned]` not yet created. The routes are
+NOT under a `[locale]` segment yet (i18n is Phase 10).
+
 ```
 src/
-  app/                    Next.js App Router: (auth), (app)/[locale], api/
+  proxy.ts                [built]   auth gate (Next 16 `proxy`, formerly middleware)
+  app/
+    (auth)/               [built]   login, signup, server actions
+    (app)/                [built]   dashboard, admin/users, admin/ai (+usage),
+                                    projects/new, projects/[projectId]/wizard/[step]
+    api/                  [built]   auth/[...nextauth], wizard/generate (NDJSON stream)
   components/
-    ui/                   shadcn/ui primitives (generated — see §4)
-    gantt/                Our Gantt wrapper around gantt-task-react
-    wizard/, stakeholders/, raci/, risks/, charts/
+    ui/                   [built]   shadcn/ui primitives (generated; see §4)
+    wizard/               [built]   shell, intake form, questions, WBS editor, hooks
+    gantt/, stakeholders/, raci/, risks/, charts/   [planned, empty dirs]
   lib/
-    ai/                   providers/, capabilities/, prompts/, schema/
-    scheduler/            calendar, graph/CPM, PERT, fit-to-window, gates, replan
-    auth/                 NextAuth config, RBAC/permission helpers
-    crypto/               AES-256-GCM encrypt/decrypt
-    db/                   prisma.ts (raw client), tenant.ts (forOrg), guards.ts
-    audit/                audit log writer
-    exports/              excel/, pdf/, pptx/, msproject-xml/, csv/
-    templates/            built-in templates per project type (AI fallback)
-    validation/           shared Zod schemas for API input
-  server/                 service layer called by route handlers
-  hooks/, types/
-prisma/                   schema.prisma, seed.ts, migrations/
+    ai/                   [built]   providers/, capabilities/ (+fixtures, context),
+                                    prompts/, schema/, orchestrator, config, cost, rate-limit
+    plan/                 [built]   types, ops, graph, standard (PMBOK), from-ai,
+                                    questions, project-types, templates/ (13 built-ins)
+    auth/                 [built]   auth.ts, permissions.ts, session.ts
+    crypto/, db/, audit/  [built]   encryption; prisma/tenant/guards; audit writer
+    scheduler/            [planned] calendar, CPM, PERT, fit-to-window, gates, replan
+    exports/              [planned] excel, pdf, pptx, msproject-xml, csv (empty dirs)
+  server/                 [built]   accounts, projects, wizard, ai-admin (take an Actor)
+prisma/                   schema.prisma, seed.ts, migrations/ (4 so far)
 tests/
-  unit/                   Vitest — scheduler, AI mock adapters, crypto
-  e2e/                    Playwright — full wizard -> baseline -> progress -> export
-messages/                 next-intl: en.json, ar.json
-scripts/                  ci-test.sh, check-no-hardcoded-models.mjs
+  unit/                   Vitest: plan, ai, auth, audit, crypto (no DB)
+  integration/            Vitest against real Postgres (tenant isolation, ai-admin, wizard)
+  e2e/                    Playwright: smoke + wizard flow (full flow lands in Phase 10)
+  helpers/                fake-ai-server (OpenAI/Anthropic/Gemini wire formats), server-only stub
+messages/                 en.json, ar.json (placeholder stubs; next-intl not wired yet)
+docs/PROGRESS.md          phase history, decisions, known bugs, next steps
+scripts/                  ci-test.sh, check-no-hardcoded-models.mjs, local-db.mjs
 ```
 
 ## 10. Coding conventions
@@ -226,24 +235,43 @@ scripts/                  ci-test.sh, check-no-hardcoded-models.mjs
   `prisma.<tenantModel>.findMany()` call from inside a route handler.
 - Every API input and AI output is validated with Zod before use.
 - Conventional commits (`feat:`, `fix:`, `chore:`, `test:`, `docs:`, ...).
-- Run `npm run ci` (format check, typecheck, lint, hardcoded-model guard,
-  Prisma validate+generate, unit tests w/ coverage, Playwright) before
-  considering a phase done. `SKIP_E2E=1 npm run ci` skips Playwright when a
-  dev server / browsers aren't available in the current environment.
+- Run `npm run ci` (format, typecheck, lint, hardcoded-model guard, Prisma
+  validate+generate, unit tests w/ coverage, integration tests, Playwright)
+  before considering a phase done. Integration and E2E need PostgreSQL
+  (`npm run db:local`, or Docker Compose) and a seeded DB. Use
+  `SKIP_INTEGRATION=1` / `SKIP_E2E=1` only when those are unavailable, and say
+  so in the phase summary.
+- Source files over a few dozen lines: write them with the editor tool, not
+  bash heredocs (they get truncated here). After Prettier has run, prefer the
+  edit tool over `sed` for patches.
+- Security-relevant guards must have a test that fails when the guard is
+  removed (mutation-check it once by hand, as done for `savePlan`).
+- Always read `docs/PROGRESS.md` ("Known bugs" and "What Phase N should start
+  with") before starting a phase, and update it at the end of each phase.
 
 ## 11. Environment / sandbox notes (development history)
 
-The sandbox this project was originally built in had no Node.js, Docker, or
-PostgreSQL pre-installed, and no admin rights for MSI installers. A portable
-Node.js 22 LTS was installed under a non-admin path and prepended to `PATH`
-(see shell history / README "Local development" section) specifically to
-scaffold and run unit tests without Docker/Postgres. Docker Compose and the
-Prisma Postgres config are written for a normal host machine and were
-validated for schema correctness (`prisma validate`, `prisma generate`)
-but not exercised against a live Postgres instance or through
-`docker compose up` in that original sandbox — do so on first real setup.
+The sandbox this project was built in had no Docker and no admin rights.
+Node.js 22 is a portable install at `C:\Users\kille\tools\node-v22.14.0-win-x64`
+and is NOT on the default PATH: run
+`export PATH="/c/Users/kille/tools/node-v22.14.0-win-x64:$PATH"` in each new
+bash session. PostgreSQL runs through `npm run db:local` (embedded Postgres,
+UTF-8, port 54329) and does not auto-start. Playwright Chromium is installed.
+
+**Docker Compose and the Dockerfile have never been run.** They are
+schema/config-valid only, and there is a known defect: the image does not
+apply migrations (see `docs/PROGRESS.md`, bug 1). Fix and test on a machine
+with Docker before relying on them.
+
+Verified live here: real Postgres (migrations, seed, integration tests), the
+running Next app (login, RBAC, key-secrecy scan), and real Chromium (Playwright).
+NOT verified: any real AI provider (adapters were tested against a local fake
+server; Bedrock only by construction checks), Google/Entra SSO, Docker.
 
 ## 12. Build phases status
+
+Detailed history, decisions, known bugs and the next-phase starting point are in
+`docs/PROGRESS.md`. Keep this checklist and that file in sync at the end of each phase.
 
 - [x] Phase 0 — scaffolding, Docker, Prisma schema, CLAUDE.md, lint/format, CI script
 - [x] Phase 1 — auth (Auth.js v5 JWT + credentials; SSO only for pre-provisioned users), RBAC (`src/lib/auth/permissions.ts`), `proxy.ts` auth gate, audit log with secret redaction, seed, cross-org isolation tests
