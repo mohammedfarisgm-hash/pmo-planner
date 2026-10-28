@@ -16,7 +16,7 @@ For architecture and conventions read `CLAUDE.md`; the functional spec is `docs/
 Phase 2 was amended after its first commit (to remove a stray `.dev.log`), so its hash is `16bb6fc`, not the `e73ad5c` quoted earlier in chat. The Phase 1 commit still contains that `.dev.log` in history; harmless, `*.log` is now gitignored.
 
 **Test status after the hardening pass** (full `npm run ci`, all green, run on this machine):
-- 385 unit tests passed, 2 skipped (12 files)
+- 407 unit tests passed, 2 skipped (13 files)
 - 90 integration tests passed against a real PostgreSQL (5 files)
 - 8 Playwright tests passed in real Chromium
 - `npm run test:live` (not part of ci): 6 tests passed against real Gemini, 30 skipped (providers without keys)
@@ -69,7 +69,12 @@ First contact with a real provider (Gemini, key in the local `.env`) found that 
 
 **Trial result** ("a 2-day company conference for 300 employees", `gemini-3.5-flash-lite`, 25.7 s): `source=ai`, no fallback, no repairs, validation clean. 9 workstreams, 41 activities, 4 gates, 15 of 15 PMBOK standard items. Reads like a real conference plan (venue RFP, AV, registration portal, speaker briefing, day 1 and day 2 execution, feedback survey).
 
-**Quality problem the trial exposed (not fixed):** the 11 standard artifacts were all **duplicated**. The model wrote verb-led names as the prompt asks ("Draft Project Charter", "Develop Stakeholder Register", "Compile Risk Register"), `ensureStandardItems` only adopts an activity as a standard item on an **exact name match**, so it added its own "Project Charter", "Stakeholder Register", ... in the Project Management workstream as well. The 4 gates matched (the prompt gives their exact names). Fix options: tell the model the exact standard names, or match on key phrases. Do this before relying on real AI output.
+**Quality problem the trial exposed, now fixed:** the 11 standard artifacts came back duplicated. The model wrote verb-led names as the prompt asks ("Draft Project Charter"), and `ensureStandardItems` adopted an AI activity as a standard item only on an exact name match, so it added its own copies. Fix, in two layers:
+1. **Matcher** (`src/lib/plan/standard-match.ts`, pure): an activity is adopted as a standard item when its normalised name (case, punctuation, "&" to "and", leading action verbs and fillers such as Draft/Develop/Compile/Conduct/Weekly removed) EQUALS a listed alias. Deliberately no substring or fuzzy matching ("Weekly risk register review" is not the Risk Register). Gates and artifacts never match each other ("Formal Closure and Sign-off" is the closure artifact, not the Closure Sign-off gate). Exact name still wins. Add aliases there when a real run shows a new wording.
+2. **Prompt** (`generate-wbs@2`): asks for the standard items under their exact names, once each. Prompt version is logged per call.
+Verified on real output: the first re-run removed 10 of 11 duplicates and exposed one more wording ("Formal Closure/Sign-off", the SPEC's own phrase), now an alias with a regression test; the next real run had 15 of 15 standard items, no duplicates, no stray "Project Management" workstream (`source=ai`, 34 activities, 5 workstreams, 27 s). Unit tests use the names the real model returned.
+
+**What the real plans are like:** sensible and conference-specific (venue RFP and contract, registration portal, speaker recruitment, AV procurement, catering), with realistic three-point durations and role owners. Weaknesses seen on the lighter model: no explicit "run the event, day 1 and day 2" activity in one run, and some on-site activities lumped into single tasks. These are prompt-quality items to judge on a stronger model, not validation failures.
 
 **Free-tier quota note:** Gemini's free tier is about 20 requests per day per model and 5 per minute. A day of testing exhausted `gemini-3.5-flash`; quotas are per model, so the trial ran on another model. Models are set in `.env`, never in code. A paid key avoids this. The key that was pasted into chat for the trial should be rotated.
 
@@ -187,7 +192,7 @@ Phase 4 scope (spec): stakeholder library, AI suggestions, power/interest grid, 
 **Before writing code**
 1. Run the baseline above and confirm `npm run ci` is green on a clean checkout.
 2. Real-provider check: done once for Gemini (section 1b). Re-run `npm run test:live` after any prompt, schema or adapter change.
-3. Fix the duplicated standard artifacts found by the real trial (section 1b): give the model the exact standard names, or match AI activities to standard items on key phrases, then re-run the trial. Phase 4 builds on this plan.
+3. Duplicated standard artifacts: fixed (section 1b). Optional: judge plan quality on a stronger model than the lighter one used for the trial.
 
 **Build order**
 1. **Pure logic first, with unit tests** in `src/lib/stakeholders/`: quadrant from power/interest as a deterministic function that takes the org's `quadrantThreshold` (default 4, already stored; never the AI), validation (power and interest are integers 1-5), and mapping of the AI/library output to `Stakeholder` rows. The AI may suggest a quadrant, but the stored value is always recomputed from power and interest.

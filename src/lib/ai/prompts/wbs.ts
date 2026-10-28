@@ -1,6 +1,6 @@
 import { CONTEXT_HEADER, PERSONA } from "./common";
 
-export const WBS_PROMPT_VERSION = "generate-wbs@1";
+export const WBS_PROMPT_VERSION = "generate-wbs@2";
 export const SECTION_PROMPT_VERSION = "regenerate-section@1";
 
 const ACTIVITY_RULES = `Activity rules:
@@ -19,7 +19,7 @@ export const WBS_SYSTEM = `${PERSONA}
 TASK: Produce a Work Breakdown Structure for the project, organised into 5 to 10 WORKSTREAMS (functional areas such as "Venue & Logistics", "Marketing & Registration", "Finance & Procurement", chosen to fit THIS project), each containing activities. Workstreams cut across the five PMBOK process groups; every activity carries its own processGroup.
 
 Coverage:
-- Include the PM-standard artifacts and phase approvals: Project Charter, Stakeholder Register, Scope Statement, Work Breakdown Structure, Schedule & Budget Baseline, Risk Register, Communication Plan, Change Control, Status Reporting, Lessons Learned, Formal Closure/Sign-off, plus gates "Charter Sign-off", "Plan Approval", "Go-Live Approval" and "Closure Sign-off". (If you omit any, the system adds it, so concentrate on the project-specific work.)
+- Include the PM-standard artifacts and phase approvals: Project Charter, Stakeholder Register, Scope Statement, Work Breakdown Structure, Schedule & Budget Baseline, Risk Register, Communication Plan, Change Control, Status Reporting, Lessons Learned, Formal Closure/Sign-off, plus gates "Charter Sign-off", "Plan Approval", "Go-Live Approval" and "Closure Sign-off". Give these items EXACTLY those names, with no verb in front (write "Project Charter", not "Draft Project Charter"; "Risk Register", not "Compile Risk Register") and list each only once. Every other activity should still be verb-led. (If you omit any, the system adds it, so concentrate on the project-specific work.)
 - Spread work across all five process groups, with most activities in Executing.
 - Take the project's scale, team size, budget, constraints, known deliverables and the clarifying answers fully into account: drop work that is out of scope, add work the answers reveal.
 - Aim for roughly 25 to 70 meaningful activities in total depending on scale (Small ~25, Medium ~40, Large ~55, Enterprise ~70).

@@ -1,5 +1,6 @@
 import { findCycle } from "./graph";
 import { newId, renumber } from "./ops";
+import { matchesStandardItem } from "./standard-match";
 import type { Plan, PlanActivity, ProcessGroup } from "./types";
 
 /**
@@ -212,8 +213,9 @@ const find = (plan: Plan, key: string) => plan.activities.find((a) => a.standard
  *   Plan Approval     <- Charter Sign-off + all planning artifacts + (every Planning-phase task)
  *   Go-Live Approval  <- every Executing-phase leaf activity
  *   Closure Sign-off  <- Go-Live, Lessons Learned, Formal Closure
- * Items already present (matched by `standardKey`, or by exact name for AI
- * output that omitted the key) are kept, not duplicated. Existing dependencies
+ * Items already present (matched by `standardKey`, or for AI output that
+ * omitted the key by exact name or a known alias, see standard-match.ts) are kept,
+ * not duplicated. Existing dependencies
  * are never removed; links that would create a cycle are skipped.
  */
 export function ensureStandardItems(input: Plan): Plan {
@@ -222,12 +224,14 @@ export function ensureStandardItems(input: Plan): Plan {
     activities: input.activities.map((a) => ({ ...a })),
   };
 
-  // 1) Adopt unlabelled matches by exact (case-insensitive) name.
+  // 1) Adopt unlabelled activities that ARE a standard item: exact name first, then the same item
+  //    under another wording ("Draft Project Charter"), so models' verb-led names do not duplicate it.
   for (const item of STANDARD_ITEMS) {
     if (find(plan, item.key)) continue;
-    const match = plan.activities.find(
-      (a) => !a.standardKey && a.name.trim().toLowerCase() === item.name.toLowerCase()
-    );
+    const free = plan.activities.filter((a) => !a.standardKey);
+    const match =
+      free.find((a) => a.name.trim().toLowerCase() === item.name.toLowerCase()) ??
+      free.find((a) => matchesStandardItem(item.key, !!item.isGate, a));
     if (match) match.standardKey = item.key;
   }
 
