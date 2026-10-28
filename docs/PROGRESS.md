@@ -1,7 +1,7 @@
 # PMO Planner: Progress Log
 
-Status as of commit `a22d66e` (end of Phase 3). Phases 0 to 3 are complete. Phase 4 is next.
-For architecture and conventions read `CLAUDE.md`; this file is the project history, open issues and next steps.
+Status: Phases 0 to 3 are complete, plus a pre-Phase-4 hardening pass (section 1a). Phase 4 is next and has not been started.
+For architecture and conventions read `CLAUDE.md`; the functional spec is `docs/SPEC.md` (verbatim copy of the original brief); this file is the project history, open issues and next steps.
 
 ## 1. Summary
 
@@ -15,13 +15,47 @@ For architecture and conventions read `CLAUDE.md`; this file is the project hist
 
 Phase 2 was amended after its first commit (to remove a stray `.dev.log`), so its hash is `16bb6fc`, not the `e73ad5c` quoted earlier in chat. The Phase 1 commit still contains that `.dev.log` in history; harmless, `*.log` is now gitignored.
 
-**Test status at `a22d66e`** (last full `npm run ci`, all green):
-- 302 unit tests passed, 2 skipped (9 files)
-- 64 integration tests passed against a real PostgreSQL (3 files)
-- 3 Playwright tests passed in real Chromium
-- typecheck, ESLint, Prettier, the hardcoded-model guard, `prisma validate` and `next build` all pass
+**Test status after the hardening pass** (full `npm run ci`, all green, run on this machine):
+- 313 unit tests passed, 2 skipped (10 files); `npm run test:live` adds 1 test and skips 21 provider tests because no keys are configured
+- 90 integration tests passed against a real PostgreSQL (5 files)
+- 8 Playwright tests passed in real Chromium
+- typecheck, ESLint, Prettier, the hardcoded-model guard and `prisma validate` and `next build` all pass
 
-Tests added per phase: Phase 1 = 21 unit + 18 integration; Phase 2 = 112 unit (+2 skipped) + 20 integration; Phase 3 = 169 unit + 26 integration + 2 E2E. The third Playwright test is the Phase 0 smoke test.
+Tests added per phase: Phase 1 = 21 unit + 18 integration; Phase 2 = 112 unit (+2 skipped) + 20 integration; Phase 3 = 169 unit + 26 integration + 2 E2E. The smoke test is from Phase 0. The hardening pass added 11 unit, 26 integration and 5 E2E tests.
+
+## 1a. Pre-Phase-4 hardening (after the Phase 0-3 audit against `docs/SPEC.md`)
+
+Fixed, in the order requested:
+1. **Docker applies migrations before starting.** `scripts/docker-entrypoint.sh` runs `prisma migrate deploy` and then `exec node server.js`, so a failed migration stops the container instead of serving an empty schema. The Prisma CLI is installed in its own `/prisma-cli` directory in the image (copying only `prisma`, `dotenv` and `@prisma` was tried first and failed with `MODULE_NOT_FOUND: effect`, because the CLI's dependencies are hoisted). Also added `.dockerignore` (previously `COPY . .` would have put `.env` into the build stage), `openssl` for Prisma on Alpine, and `.gitattributes` forcing LF on shell scripts.
+   **Not verified in Docker**: this machine has no Docker. What was verified: the same entrypoint logic against an empty database (a new database, with the CLI installed standalone) applied every migration. The `Dockerfile`, `docker compose up` on a fresh volume, and the standalone image have still never been run. Do that on a machine with Docker.
+2. **`AUTH_URL` everywhere** (`.env.example`, `docker-compose.yml`, docs). `NEXTAUTH_URL` is no longer referenced.
+3. **`savePlan` enforces the PMBOK standard items** (`validatePlan(trusted, STANDARD_KEYS)` replaced the dead `[]`). Integration test: a hand-built plan without standard items is rejected and nothing is written; a stored plan whose standard keys were lost cannot be saved as-is. Mutation-checked (reverting the fix makes it fail).
+4. **`npm run test:live`** (`tests/live/`, `vitest.live.config.mts`): minimal smoke test per real provider (connection, model list, one structured call). Providers without a key and model in the environment are skipped. Models come only from env. Never part of `npm run ci`.
+5. **E2E wizard test deletes the project it creates.**
+6. **Coverage includes `src/lib/plan/`** (92% statements).
+
+Decisions applied:
+- **Quadrant threshold** is an Org Admin setting, `Organization.quadrantThreshold`, default 4, allowed 2-5, edited at `/admin/settings` (permission `org:manage_settings`, Org Admin only), audited. The quadrant function itself is Phase 4.
+- **Rate limiting** sits behind a `RateLimitStore` interface (`src/lib/ai/rate-limit.ts`); `enforceRateLimit` is async. A Redis store only needs `get` and `increment` and a call to `setRateLimitStore()`. The default is in-memory (single instance for V1).
+- **Real-AI trial**: you will put a key in your local `.env`. Nothing in the repo asks for or stores keys; `.env` is gitignored and `.dockerignore`d.
+
+Spec gaps closed (from the audit):
+- **Org onboarding** (`/onboarding`) with the skippable "connect an AI provider" step; new signups land there, a banner reminds admins until finished or skipped. Existing orgs were backfilled as onboarded.
+- **Light/dark mode** (`next-themes` provider mounted, toggle in the header, persists).
+- **Projects list**: search, status and type filters. RAG shows "n/a" until baseline and progress exist (Phase 7).
+- **Admin: Calendars and holidays** (`/admin/calendars`): weekend days, public holidays and blackouts per calendar; cannot delete the last calendar or one a project uses.
+- **Admin: Organization settings** (`/admin/settings`): name, default currency, quadrant threshold, logo (PNG/JPEG/WebP data URL up to 150 KB, magic-byte checked, no SVG; the image itself is never written to the audit log). The logo shows in the header.
+- **Team page** (`/projects/[id]/team`): add, re-role and remove members (Editor, Contributor, Viewer), owner shown separately and protected, people must belong to the same org. Linked from the projects list. The full project workspace tabs do not exist yet; this is a standalone page.
+- **Automated "keys never reach the browser" browser test**: saves a canary key through the UI, then scans every document, fetch and XHR body and the live DOM for it.
+- **Browser drag test**: a real pointer drag reorders a task in the WBS editor, renumbers it, and survives a reload. Also gave `DndContext` a stable `id` (it caused a dev hydration warning).
+- App title was still "Create Next App"; now "PMO Planner".
+
+Still not done (deliberately left):
+- Stakeholder library admin screen: it is Phase 4 item 2.
+- "Regenerate with..." provider picker in the UI (optional in the spec; API supports it).
+- My Tasks (needs assignments and progress, Phase 7), Template Library (Phase 9), the rest of the project workspace tabs (built phase by phase), dashboards.
+- Keyboard-accessible alternative for the WBS drag (dnd-kit's keyboard sensor is enabled but untested).
+- The key-leak browser test has no negative control (no case proving it fails when a key does leak); the static code scan in `tests/unit/ai/key-secrecy.test.ts` remains the other half.
 
 ## 2. What was built
 
@@ -85,36 +119,31 @@ Tests added per phase: Phase 1 = 21 unit + 18 integration; Phase 2 = 112 unit (+
 
 ## 4. Known bugs and gaps
 
-Ordered roughly by how likely they are to bite.
+Items 1, 2, 7, 8, 9, 13 from the earlier list are fixed (see section 1a). What remains, roughly by how likely it is to bite:
 
 **Probably broken, unverified**
-1. **Docker image does not apply migrations.** The `Dockerfile` `CMD` only runs `node server.js`, and nothing runs `prisma migrate deploy`. A fresh `docker compose up` will start the app against an empty database. Needs a migrate step (entrypoint script or compose one-shot service). The Dockerfile and compose file have never been run.
-2. **`NEXTAUTH_URL` vs `AUTH_URL`.** `.env.example` and compose use `NEXTAUTH_URL`; Auth.js v5 reads `AUTH_URL` (my local `.env` uses `AUTH_URL`). `trustHost: true` is set so it may work anyway, but it has not been tested with the documented variable.
-3. **Bedrock adapter has never made a real call.** Only its constructor/region checks are tested; there is no fake server for the AWS protocol.
-4. **The other adapters were tested against my fake server**, which copies the OpenAI, Anthropic and Gemini wire formats. That is not a live call. No real provider has been exercised.
-5. **Real AI output quality is unknown.** All wizard runs used the Mock provider, so the WBS prompt has never produced real model output.
-6. **`gantt-task-react` has never been rendered.** It is installed but unused until Phase 5, and it declares a React 18 peer dependency. It may not work on React 19; check first thing in Phase 5.
+1. **Docker has never been run.** The entrypoint migration logic was verified outside Docker (section 1a), but the `Dockerfile`, `docker compose up` on a fresh volume, and the standalone image are untested because there is no Docker here. First thing to do on a machine with Docker: `docker compose up --build` on a fresh volume, then log in with the seeded demo user (seed is not run by the container; run `npm run db:seed` against it or sign up).
+2. **Bedrock adapter has never made a real call.** Only its constructor/region checks are tested; there is no fake server for the AWS protocol. Coverage for `bedrock.ts` is about 12%.
+3. **The other adapters were tested against a fake server** that copies the OpenAI, Anthropic and Gemini wire formats. No real provider has been exercised yet. `npm run test:live` is ready for the first real key.
+4. **Real AI output quality is unknown.** All wizard runs used the Mock provider, so the WBS prompt has never produced real model output.
+5. **`gantt-task-react` has never been rendered.** It is installed but unused until Phase 5, and it declares a React 18 peer dependency. Check this first in Phase 5.
 
 **Known defects in committed code**
-7. **`.env.example` mentions `npm run test:live`, which does not exist.** The optional live per-provider tests (spec section 4.3) were never written. Remove the line or implement them.
-8. **`savePlan` does not require standard items to exist.** `src/server/wizard.ts` calls `validatePlan(trusted, ownAct.size ? [] : [])`, a dead expression that is always `[]`. Existing standard items cannot be deleted, but a project that has none could be saved without them via the API. Generation always adds them, so the UI path is safe.
-9. **Playwright runs leave data behind.** `tests/e2e/wizard.spec.ts` creates a project named `E2E Conference <timestamp>` in the demo org on every run and never deletes it. Re-seeding wipes it. I could not count how many exist because the DB was not running when I checked.
-10. **Embedded Postgres does not auto-start and was stopped** when I last checked (nothing listening on 54329). `npm run ci` steps 7 and 8 fail without it.
-11. **`@auth/prisma-adapter` is installed but unused** (JWT sessions). The `Account`, `Session` and `VerificationToken` tables exist but are never written.
-12. **Seed holidays are made-up placeholder dates.**
-13. **Coverage config omits `src/lib/plan/`**, the most heavily tested module. `include` only lists scheduler, ai and crypto.
-14. **No browser test for the drag gesture.** The move logic is unit-tested; the dnd-kit gesture itself is not.
+6. **Embedded Postgres does not auto-start.** `npm run db:local` must be running for integration and E2E tests (it is stopped at the end of each session).
+7. **`@auth/prisma-adapter` is installed but unused** (JWT sessions). The `Account`, `Session` and `VerificationToken` tables exist but are never written.
+8. **Seed holidays are made-up placeholder dates.**
+9. **No keyboard test for the WBS drag** (the pointer drag is covered).
+10. **Rate limiter is in-memory.** Fine for one instance; swap the store for several (see section 1a).
+11. **Logo is stored as a data URL in the database column** (max 150 KB). Fine for V1; move to object storage if logos get larger or are needed in exports at scale.
+12. **Playwright E2E and the dev server share the demo org.** The admin E2E test restores the settings it changes and deletes the orgs it creates, but a crash mid-test could leave the demo threshold at 5 or a leftover org; re-seeding fixes the demo org.
 
 **Security/hardening not done**
-15. No login rate limiting or account lockout, no email verification, no password reset (needs an email provider decision).
-16. Demo seed password `Demo1234!` is public in the repo.
+13. No login rate limiting or account lockout, no email verification, no password reset (needs an email provider decision).
+14. Demo seed password `Demo1234!` is public in the repo.
 
 **Spec items not yet built (not assigned to a phase)**
-- Org onboarding with the skippable "connect an AI provider" step.
-- Light/dark mode toggle. `next-themes` is installed but no `ThemeProvider` is mounted.
-- Projects list filters, status and RAG.
-- My Tasks screen, branding/logo upload, ProjectMember (Team tab) management UI.
-- "Regenerate with..." per-generation provider picker. The API and orchestrator support it; there is no UI control.
+- "Regenerate with..." per-generation provider picker (API and orchestrator support it).
+- My Tasks, Template Library, the project workspace tabs other than Team (built phase by phase).
 - `next-intl` is installed but not wired; `messages/` holds placeholder stubs (Phase 10).
 
 **Caveats on content**
@@ -141,28 +170,24 @@ Phase 4 scope (spec): stakeholder library, AI suggestions, power/interest grid, 
 
 **Before writing code**
 1. Run the baseline above and confirm `npm run ci` is green on a clean checkout.
-2. Settle the open decision (below) on the real-AI trial.
-3. Decide the quadrant thresholds (below).
+2. Run `npm run test:live` once with a key in your local `.env` (and a `*_MODEL` for that provider), then run the wizard once against the real provider to judge WBS quality.
 
 **Build order**
-1. **Pure logic first, with unit tests** in `src/lib/stakeholders/`: quadrant from power/interest as a deterministic function (never the AI), validation (power and interest are integers 1-5), and mapping of the AI/library output to `Stakeholder` rows. The AI may suggest a quadrant, but the stored value is always recomputed from power and interest.
+1. **Pure logic first, with unit tests** in `src/lib/stakeholders/`: quadrant from power/interest as a deterministic function that takes the org's `quadrantThreshold` (default 4, already stored; never the AI), validation (power and interest are integers 1-5), and mapping of the AI/library output to `Stakeholder` rows. The AI may suggest a quadrant, but the stored value is always recomputed from power and interest.
 2. **Stakeholder library admin** (`StakeholderLibraryEntry` model and the 19 seeded entries already exist): CRUD page under `/admin`, permission `org:manage_library` (already defined), audit-logged, tenant-scoped.
 3. **`suggestStakeholders` capability**, using `runCapability` (never call a provider directly). `ProjectContext.stakeholderLibrary` already exists for passing library roles. Output schema uses `.nullable()`. Add a type/scale-aware template fallback (Board for Enterprise, Regulators where relevant) and register a Mock fixture in `capabilities/fixtures.ts`. Library entries first, then private-sector defaults.
 4. **Service layer** in `src/server/` taking an `Actor`, reusing `loadProjectAccess` and the wizard's DRAFT/PLANNING guard. Treat client-supplied ids as untrusted, as `savePlan` does.
 5. **Step 4 UI**: accept/edit/remove/add stakeholders, map to a real user (`linkedUserId` has no Prisma relation yet; add one or validate it is in the same org), engagement strategy and concerns. Replace the placeholder branch in `src/app/(app)/projects/[projectId]/wizard/[step]/page.tsx`, and have Step 3 "Next" already navigate there.
-6. **Power/interest 2x2 grid** with draggable stakeholders that update the register (reuse `@dnd-kit`). Add a keyboard path and a browser test this time.
+6. **Power/interest 2x2 grid** with draggable stakeholders that update the register (reuse `@dnd-kit`, with a stable `DndContext id`). Add a keyboard path and a browser test (the WBS pointer-drag test in `tests/e2e/wizard.spec.ts` is the pattern).
 7. **Isolation and mutation tests** like Phase 3: another org cannot read or edit stakeholders; each guard removed makes a test fail.
 
 **Design notes for later phases**
 - Phase 5 gates need "an approver from the stakeholders", and Phase 6 RACI needs stakeholders as columns. `PlanActivity.ownerRole` is free text; consider matching it to `Stakeholder.roleTitle` so owners resolve to stakeholders.
-- Add `src/lib/plan/**` to the coverage `include` while you are in `vitest.config.mts`.
+- Phase 5 calendars: the calendar admin stores holidays as UTC-midnight dates; the scheduler should read them as calendar days (`toISOString().slice(0, 10)`), never through local time.
 
-**Cheap cleanups to fold into Phase 4**
-- Fix issue 1 (Docker migrations) and issue 7 (`test:live` line), and make the E2E test delete the project it creates.
+## 7. Decisions (resolved)
 
-## 7. Open decisions for you
-
-1. **Real-AI trial.** Give me a key for any provider (env vars are fine) and I will run the real WBS prompt once to check quality before Phase 4 builds on it. Otherwise AI quality is tested in Phase 10.
-2. **Quadrant thresholds.** On a 1-5 scale I propose "high" means 3 or above (moderate counts as high, the conservative choice for a PM), as a single named constant. The alternative is 4 or above. Which do you want?
-3. **Live provider tests.** Add the optional per-provider live tests now, or in Phase 10?
-4. **Rate limiting scope.** Are you deploying a single instance? If not, I will add a shared store (Redis) for the AI rate limiter.
+1. **Real-AI trial:** yes; the user puts a key in their own `.env`. Never ask for keys in chat, never commit `.env`.
+2. **Quadrant threshold:** "high" = 4 or above, as an Org Admin setting (default 4, range 2-5).
+3. **Live provider tests:** minimal `npm run test:live` added now; full coverage stays in Phase 10.
+4. **Rate limiting:** single instance for V1, behind a store interface so Redis can be added without changing callers.

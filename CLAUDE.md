@@ -277,6 +277,7 @@ Detailed history, decisions, known bugs and the next-phase starting point are in
 - [x] Phase 1 — auth (Auth.js v5 JWT + credentials; SSO only for pre-provisioned users), RBAC (`src/lib/auth/permissions.ts`), `proxy.ts` auth gate, audit log with secret redaction, seed, cross-org isolation tests
 - [x] Phase 2 — AI provider layer: 8 adapters (OpenAI-compatible x4, Anthropic, Gemini, Bedrock, Mock), orchestrator (validation retries, fallback chain, template fallback, caps, rate limits, usage log), encrypted keys, Admin AI UI
 - [x] Phase 3 — wizard Steps 1-3 (intake with autosave, clarifying questions, WBS generation + editor), 13 built-in templates, PMBOK standard items/gates enforcement
+- [x] Pre-Phase-4 hardening — Docker migrations, AUTH_URL, savePlan standard-item enforcement, live-test script, org settings/onboarding/calendars/team/theme (see section 16)
 - [ ] Phase 4 — stakeholders (library, AI suggestions, power/interest grid)
 - [ ] Phase 5 — scheduling engine + unit tests, calendar, Steps 5–6, Gantt, feasibility warning
 - [ ] Phase 6 — RACI, risk register + heat map, communication plan
@@ -306,7 +307,7 @@ Detailed history, decisions, known bugs and the next-phase starting point are in
 - **Secrets:** credentials are one AES-256-GCM blob in `encryptedCredentials`; the UI gets only `ProviderConfigView` (hint like `sk-a...wxyz`). Blank key on save keeps the stored key. `redactSecrets` also protects the audit log. Provider error text is scrubbed of the keys.
 - **Env bootstrap needs a model:** an env provider is used only if its `*_MODEL` (or Azure deployment) is set. We never guess a model.
 - **Costs:** only from admin-entered `AIModelPricing`; no price means tokens logged, cost null.
-- **Rate limit** is in-memory per process (default 10/user/min, 60/org/min via env). Multi-instance deployments need a shared store.
+- **Rate limit** (default 10/user/min, 60/org/min via env) uses a `RateLimitStore` interface in `src/lib/ai/rate-limit.ts`; the default store is in-memory (single instance). For several instances, implement `get`/`increment` on Redis and call `setRateLimitStore()`; callers (`enforceRateLimit`, async) do not change.
 - **Tests:** `tests/unit/ai/provider-contract.test.ts` runs the real SDK adapters over HTTP against `tests/helpers/fake-ai-server.ts` (OpenAI, Anthropic and Gemini wire formats). Bedrock has no fake server; it is covered by construction/region checks only, so **Bedrock and live provider behavior are unverified until run with real credentials**. Integration tests (`tests/integration/ai-admin.test.ts`) cover encryption at rest, switching provider/model with no code change, routing, fallback, caps and usage.
 - **Mock provider** uses `registerMockFixture(capability, fn)`; Phase 3 capabilities register their fixtures there.
 
@@ -321,4 +322,15 @@ Detailed history, decisions, known bugs and the next-phase starting point are in
 - **Streaming:** `POST /api/wizard/generate` streams NDJSON progress (`useGenerate`). Autosave is `useAutosave` (debounced, serialised, `beforeunload` warning while unsaved).
 - **Prompts** live in `src/lib/ai/prompts/` with a version string logged as `promptVersion`.
 - **Mock provider** serves fixtures registered in `capabilities/fixtures.ts` through the real conversion pipeline.
-- **Known limits:** drag-and-drop reordering is implemented (dnd-kit) and its underlying `moveActivity` is unit-tested, but the drag gesture itself is NOT covered by a browser test. Steps 4-7 are placeholders. The 13 templates are my own authoring, not reviewed by a domain expert. "Regenerate with..." (per-generation provider override) is supported by the API/orchestrator but has no UI control yet.
+- **Known limits:** drag-and-drop reordering is implemented (dnd-kit) and its underlying `moveActivity` is unit-tested, and the drag gesture is covered by a real-pointer browser test in `tests/e2e/wizard.spec.ts`. Steps 4-7 are placeholders. The 13 templates are my own authoring, not reviewed by a domain expert. "Regenerate with..." (per-generation provider override) is supported by the API/orchestrator but has no UI control yet.
+
+## 16. Pre-Phase-4 hardening notes
+
+- **Environment variable is `AUTH_URL`** (Auth.js v5), not `NEXTAUTH_URL`.
+- **Docker:** `scripts/docker-entrypoint.sh` runs `prisma migrate deploy` (CLI installed standalone in `/prisma-cli`) and then the server. `.dockerignore` keeps `.env` out of the build. Docker itself has not been run on the dev machine; verify `docker compose up` on a fresh volume on a host that has it.
+- **Never commit or ask for API keys.** Real keys live only in the developer's local `.env` (gitignored). `npm run test:live` exercises only providers whose key and model are in the environment, and is not part of `npm run ci`.
+- **Org settings** (`src/server/org-settings.ts`, `src/lib/org/settings.ts`): `quadrantThreshold` (default 4, range 2-5) is the power/interest score counted as "high"; Phase 4 must pass it into the quadrant function. Permission `org:manage_settings` is Org Admin only. Logos are PNG/JPEG/WebP data URLs (no SVG), size- and magic-byte-checked, and never written to the audit log.
+- **Calendars/holidays** (`src/server/calendars.ts`): holidays are stored as UTC-midnight calendar days; read them as `YYYY-MM-DD`, never through local time. A calendar in use by a project, or the last calendar, cannot be deleted.
+- **Team** (`src/server/team.ts`): project creation adds an OWNER `ProjectMember` row; the team list excludes it and it cannot be edited or removed. Members must belong to the same organization.
+- **Onboarding:** `Organization.onboardingCompletedAt`; signup redirects to `/onboarding`, which is fully skippable.
+- **Tests:** E2E tests clean up what they create; `tests/e2e/admin.spec.ts` also scans every response for a canary API key. Use a stable `id` on every `DndContext` (avoids a hydration mismatch).

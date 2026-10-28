@@ -621,7 +621,12 @@ export function WbsEditor({
                 {globalErrors.length === 0 && <div>See the highlighted activities below.</div>}
               </div>
             )}
-            <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={onDragEnd}>
+            <DndContext
+              id="wbs-dnd"
+              sensors={sensors}
+              collisionDetection={closestCenter}
+              onDragEnd={onDragEnd}
+            >
               <SortableContext
                 items={plan.activities.map((a) => a.id)}
                 strategy={verticalListSortingStrategy}

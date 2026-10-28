@@ -1,16 +1,30 @@
 import Link from "next/link";
+import Image from "next/image";
 import { Button } from "@/components/ui/button";
+import { ThemeToggle } from "@/components/theme-toggle";
 import { logoutAction } from "@/app/(auth)/actions";
 import { requireActor } from "@/lib/auth/session";
 import { hasOrgPermission } from "@/lib/auth/permissions";
+import { getOrgSettings } from "@/server/org-settings";
 
 export default async function AppLayout({ children }: { children: React.ReactNode }) {
   const actor = await requireActor();
+  const org = await getOrgSettings(actor);
   return (
     <div className="min-h-screen">
       <header className="flex items-center justify-between border-b px-6 py-3">
-        <nav className="flex items-center gap-4 text-sm">
-          <Link href="/dashboard" className="font-semibold">
+        <nav className="flex flex-wrap items-center gap-4 text-sm" aria-label="Main">
+          <Link href="/dashboard" className="flex items-center gap-2 font-semibold">
+            {org.logoUrl && (
+              <Image
+                src={org.logoUrl}
+                alt=""
+                width={96}
+                height={28}
+                unoptimized
+                className="h-7 w-auto object-contain"
+              />
+            )}
             PMO Planner
           </Link>
           {hasOrgPermission(actor.role, "project:create") && (
@@ -19,11 +33,18 @@ export default async function AppLayout({ children }: { children: React.ReactNod
           {hasOrgPermission(actor.role, "org:manage_users") && (
             <Link href="/admin/users">Users</Link>
           )}
+          {hasOrgPermission(actor.role, "org:manage_calendars") && (
+            <Link href="/admin/calendars">Calendars</Link>
+          )}
           {hasOrgPermission(actor.role, "org:manage_ai") && (
             <Link href="/admin/ai">AI providers</Link>
           )}
+          {hasOrgPermission(actor.role, "org:manage_settings") && (
+            <Link href="/admin/settings">Settings</Link>
+          )}
         </nav>
         <form action={logoutAction} className="flex items-center gap-3 text-sm">
+          <ThemeToggle />
           <span className="text-muted-foreground">
             {actor.name} ({actor.role})
           </span>

@@ -20,6 +20,7 @@ export type Permission =
   | "org:manage_ai"
   | "org:view_ai_usage"
   | "org:manage_branding"
+  | "org:manage_settings"
   | "project:create"
   | "template:use"
   // project-level
@@ -41,6 +42,7 @@ const ORG_PERMISSIONS: Record<OrgRole, ReadonlySet<Permission>> = {
     "org:manage_ai",
     "org:view_ai_usage",
     "org:manage_branding",
+    "org:manage_settings",
     "project:create",
     "template:use",
     "project:view",

@@ -110,6 +110,26 @@ test("PM can run intake -> clarifying questions -> WBS and edit it", async ({ pa
   await expect(page.locator('input[value="Renamed in the browser"]')).toBeVisible();
   await expect(page.getByTestId("activity-row")).toHaveCount(before + 1);
 
+  // Real pointer drag: pull the second task of workstream 2 above the first; codes renumber and it persists.
+  const names = page.getByLabel(/^Name of 2\.\d+$/);
+  const first = await names.nth(0).inputValue();
+  const second = await names.nth(1).inputValue();
+  const handle = await page
+    .getByRole("button", { name: `Drag ${second}`, exact: true })
+    .boundingBox();
+  const target = await names.nth(0).boundingBox();
+  expect(handle && target).toBeTruthy();
+  await page.mouse.move(handle!.x + handle!.width / 2, handle!.y + handle!.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(handle!.x + 4, handle!.y - 10, { steps: 5 });
+  await page.mouse.move(handle!.x + 4, target!.y - 4, { steps: 15 });
+  await page.mouse.up();
+  await expect(names.nth(0)).toHaveValue(second);
+  await expect(names.nth(1)).toHaveValue(first);
+  await expect(page.getByText("Draft saved")).toBeVisible({ timeout: 10_000 });
+  await page.reload();
+  await expect(page.getByLabel(/^Name of 2\.\d+$/).nth(0)).toHaveValue(second);
+
   // The project shows on the dashboard with a resume link
   await page.goto("/dashboard");
   await expect(page.getByText(name)).toBeVisible();

@@ -158,6 +158,10 @@ model Organization {
   logoUrl         String?
   // When true, non-admin PMs may pick a provider/model for a single generation.
   aiAllowPmOverride Boolean @default(false)
+  // Power/interest score at or above which a stakeholder counts as "high" (1-5 scale). Org Admin setting.
+  quadrantThreshold Int @default(4)
+  // Set when an Org Admin finishes or skips the first-run onboarding.
+  onboardingCompletedAt DateTime?
   createdAt       DateTime @default(now())
   updatedAt       DateTime @updatedAt
 
