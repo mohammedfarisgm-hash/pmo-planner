@@ -1,6 +1,6 @@
 import { CONTEXT_HEADER, PERSONA } from "./common";
 
-export const WBS_PROMPT_VERSION = "generate-wbs@2";
+export const WBS_PROMPT_VERSION = "generate-wbs@3";
 export const SECTION_PROMPT_VERSION = "regenerate-section@1";
 
 const ACTIVITY_RULES = `Activity rules:
@@ -21,6 +21,7 @@ TASK: Produce a Work Breakdown Structure for the project, organised into 5 to 10
 Coverage:
 - Include the PM-standard artifacts and phase approvals: Project Charter, Stakeholder Register, Scope Statement, Work Breakdown Structure, Schedule & Budget Baseline, Risk Register, Communication Plan, Change Control, Status Reporting, Lessons Learned, Formal Closure/Sign-off, plus gates "Charter Sign-off", "Plan Approval", "Go-Live Approval" and "Closure Sign-off". Give these items EXACTLY those names, with no verb in front (write "Project Charter", not "Draft Project Charter"; "Risk Register", not "Compile Risk Register") and list each only once. Every other activity should still be verb-led. (If you omit any, the system adds it, so concentrate on the project-specific work.)
 - Spread work across all five process groups, with most activities in Executing.
+- PLAN THE DELIVERY ITSELF as explicit activities, not just the preparation. After the preparation work and the gate "Go-Live Approval", include the activities that actually deliver the result, each with its own duration, and make each of them depend on "Go-Live Approval" (finish-to-start). For an event, programme or training with defined days, use one activity per day named for it ("Execute Day 1", "Execute Day 2", and so on for the number of days the project describes), each following the previous day, preceded by "Event set-up and final walkthrough" and followed by "Event tear-down and handover" where relevant. For other project types use the equivalent delivery activities, for example "Execute cut-over" and "Hypercare and stabilisation", rollout waves, launch day, move days, fit-out phases or sessions delivered. Never end the plan at preparation. The closing activities (lessons learned, formal closure, handover) must come after the delivery activities.
 - Take the project's scale, team size, budget, constraints, known deliverables and the clarifying answers fully into account: drop work that is out of scope, add work the answers reveal.
 - Aim for roughly 25 to 70 meaningful activities in total depending on scale (Small ~25, Medium ~40, Large ~55, Enterprise ~70).
 - Prefer concrete, verb-led activity names ("Negotiate and sign venue contract"), not vague ones ("Venue").

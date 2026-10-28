@@ -7,9 +7,12 @@ import { IntakeForm } from "@/components/wizard/intake-form";
 import { QuestionsStep } from "@/components/wizard/questions-step";
 import { WbsEditor } from "@/components/wizard/wbs-editor";
 import { StakeholdersStep } from "@/components/wizard/stakeholders-step";
+import { TimelineStep } from "@/components/wizard/timeline-step";
+import { ScheduleStep } from "@/components/wizard/schedule-step";
 import { WizardShell, STEP_TITLES } from "@/components/wizard/wizard-shell";
 import { loadPlan, loadWizard, WIZARD_STEPS } from "@/server/wizard";
 import { loadStakeholders } from "@/server/stakeholders";
+import { computeScheduleView, loadTimeline } from "@/server/schedule";
 import type { ProjectScaleName, ProjectType } from "@/lib/plan/project-types";
 
 export default async function WizardStepPage({
@@ -107,7 +110,30 @@ export default async function WizardStepPage({
     );
   }
 
-  // Steps 5-7 arrive in later phases; the shell and navigation already exist.
+  if (step === 5) {
+    const timeline = await loadTimeline(actor, projectId);
+    return (
+      <TimelineStep
+        // A blackout added or removed refreshes the page; a new key remounts the form with fresh data.
+        key={timeline.projectBlackouts.map((b) => b.id).join(",") || "none"}
+        projectId={project.id}
+        initial={{ ...timeline, canEdit: timeline.canEdit && editable }}
+        reached={project.wizardStep}
+      />
+    );
+  }
+  if (step === 6) {
+    const view = await computeScheduleView(actor, projectId);
+    return (
+      <ScheduleStep
+        projectId={project.id}
+        initial={{ ...view, canEdit: view.canEdit && editable }}
+        reached={project.wizardStep}
+      />
+    );
+  }
+
+  // Step 7 arrives in a later phase; the shell and navigation already exist.
   return (
     <WizardShell projectId={project.id} step={step} reached={project.wizardStep}>
       <div className="max-w-xl space-y-4">

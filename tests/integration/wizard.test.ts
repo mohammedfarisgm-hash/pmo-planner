@@ -257,7 +257,7 @@ describe("Step 3: WBS generation, persistence and editing", () => {
     });
     expect(log).toMatchObject({
       success: true,
-      promptVersion: "generate-wbs@2",
+      promptVersion: "generate-wbs@3",
       providerId: "MOCK",
     });
   });

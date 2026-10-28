@@ -1,0 +1,402 @@
+import { pertExpected } from "@/lib/plan/ops";
+import { findCycle } from "@/lib/plan/graph";
+import { WorkAxis, type Day, type WorkCalendar } from "./calendar";
+
+/**
+ * Critical Path Method over working days. Pure TypeScript, no AI, no I/O.
+ *
+ * MODEL
+ *  - Time is a line of whole WORKING days numbered from 0 (see `WorkAxis`). A "boundary" `t`
+ *    is the start of working day `t`. An activity occupies [start, finish) in boundaries, so
+ *    it works on days start .. finish-1 and `finish = start + duration`. Because the line only
+ *    contains working days, no activity can ever land on a weekend day, holiday or blackout.
+ *  - Durations are rounded UP to whole working days (a 2.4-day PERT estimate takes 3 days).
+ *    Milestones and gates take 0 days. A summary activity (one with children) has no duration
+ *    of its own: it spans its leaf descendants.
+ *  - A zero-duration activity (milestone or gate) is an event at a boundary. It is shown on the
+ *    last working day BEFORE that boundary (the end of the work it follows), or on day 0 when it
+ *    sits at the very start. Its successors then begin on the next working day.
+ *  - FS, SS, FF and SF links with lag (positive) or lead (negative) are all honoured.
+ *  - Links to or from a summary activity use its rolled-up start and finish. A summary that is a
+ *    SUCCESSOR constrains every one of its leaves; a summary that is a PREDECESSOR of a start-based
+ *    link (SS, SF) is driven by its earliest-starting leaf.
+ *  - `bufferBefore[id]` adds that many working days of lead-in to every incoming link of an
+ *    activity: contingency placed before a key milestone.
+ *
+ * OUTPUT
+ *  - Early dates (the ASAP schedule), late dates and total float (late start minus early start,
+ *    in working days) from the backward pass, and the critical path (zero float).
+ *    The backward pass is bounded by the project's own finish, so the critical path is the
+ *    longest chain. `deadlineFloat` additionally measures slack against the requested finish.
+ */
+
+export type DurationBasis = "MOST_LIKELY" | "PERT";
+export type LinkType = "FS" | "SS" | "FF" | "SF";
+
+export interface SchedDependency {
+  predecessorId: string;
+  type: LinkType;
+  /** Working days; negative is a lead. */
+  lagDays: number;
+}
+
+export interface SchedActivity {
+  id: string;
+  parentId: string | null;
+  name: string;
+  wbsCode: string;
+  workstreamId: string;
+  durationO: number;
+  durationM: number;
+  durationP: number;
+  isMilestone: boolean;
+  isGate: boolean;
+  /** PMBOK standard items: scope options never propose removing these. */
+  protected?: boolean;
+  dependencies: SchedDependency[];
+}
+
+export interface ScheduleOptions {
+  calendar: WorkCalendar;
+  /** Project start; the schedule begins on the first working day on or after it. */
+  startDay: Day;
+  /** Requested finish, used only for `deadlineFloat` and `deadlineIndex`. */
+  deadlineDay?: Day | null;
+  basis?: DurationBasis;
+  bufferBefore?: Readonly<Record<string, number>>;
+}
+
+export interface ScheduledActivity {
+  id: string;
+  isSummary: boolean;
+  /** True for a zero-duration leaf (milestone or gate). */
+  isEvent: boolean;
+  /** Scheduled whole working days; for a summary, the length of its span. */
+  duration: number;
+  /** Working-day boundaries: the activity works on days startIndex .. finishIndex - 1. */
+  startIndex: number;
+  finishIndex: number;
+  /** First and last working day of the work (the same day for an event). */
+  start: Day;
+  finish: Day;
+  lateStartIndex: number;
+  lateFinishIndex: number;
+  lateStart: Day;
+  lateFinish: Day;
+  /** Working days the activity can slip without delaying the project's finish. */
+  totalFloat: number;
+  /** Float measured against the requested finish; negative means it cannot make the date. */
+  deadlineFloat: number | null;
+  isCritical: boolean;
+  bufferBefore: number;
+}
+
+export interface ScheduleResult {
+  activities: ScheduledActivity[];
+  byId: Record<string, ScheduledActivity>;
+  /** First working day of the schedule. */
+  startDay: Day;
+  /** Length of the schedule in working days. */
+  finishIndex: number;
+  /** Last working day of the schedule. */
+  finishDay: Day;
+  /** Working days in [start, requested finish], or null without a deadline. */
+  deadlineIndex: number | null;
+  /** Ids of the critical leaf activities in schedule order. */
+  criticalPath: string[];
+}
+
+export class ScheduleError extends Error {
+  constructor(
+    message: string,
+    /** Ids along a dependency cycle (first repeated at the end), when the problem is a cycle. */
+    public readonly cycle: string[] = []
+  ) {
+    super(message);
+    this.name = "ScheduleError";
+  }
+}
+
+/** Whole working days the activity takes: 0 for milestones and gates, else the rounded-up estimate. */
+export function scheduledDuration(
+  a: Pick<SchedActivity, "isMilestone" | "isGate" | "durationO" | "durationM" | "durationP">,
+  basis: DurationBasis = "MOST_LIKELY"
+): number {
+  if (a.isMilestone || a.isGate) return 0;
+  const raw = basis === "PERT" ? pertExpected(a.durationO, a.durationM, a.durationP) : a.durationM;
+  if (!Number.isFinite(raw) || raw < 0) throw new ScheduleError(`Invalid duration ${raw}`);
+  // The epsilon keeps 3.0000000000000004 (floating point) from becoming 4 days.
+  // Math.max also turns the -0 that rounding a tiny negative number gives into a plain 0.
+  return Math.max(0, Math.ceil(raw - 1e-9));
+}
+
+interface Edge {
+  type: LinkType;
+  lag: number;
+  predLeaves: string[];
+  succLeaves: string[];
+  /** For SS and SF from a group: the earliest-starting predecessor leaf (set in the forward pass). */
+  driver: string | null;
+}
+
+const nameOf = (byId: Map<string, SchedActivity>, id: string) => byId.get(id)?.name ?? id;
+
+/** Schedules the activities. Throws `ScheduleError` on a cycle or inconsistent input. */
+export function schedulePlan(
+  activities: readonly SchedActivity[],
+  opts: ScheduleOptions
+): ScheduleResult {
+  const basis = opts.basis ?? "MOST_LIKELY";
+  const buffer = opts.bufferBefore ?? {};
+  const axis = new WorkAxis(opts.calendar, opts.startDay);
+
+  // ---- validate and index -------------------------------------------------------------
+  const byId = new Map<string, SchedActivity>();
+  const order = new Map<string, number>();
+  activities.forEach((a, i) => {
+    if (byId.has(a.id)) throw new ScheduleError(`Duplicate activity id ${a.id}`);
+    byId.set(a.id, a);
+    order.set(a.id, i);
+  });
+  for (const a of activities) {
+    if (a.parentId !== null && !byId.has(a.parentId))
+      throw new ScheduleError(`"${a.name}" has a parent that does not exist`);
+    if (a.parentId === a.id) throw new ScheduleError(`"${a.name}" is its own parent`);
+    for (const d of a.dependencies) {
+      if (!byId.has(d.predecessorId))
+        throw new ScheduleError(`"${a.name}" depends on an activity that does not exist`);
+      if (d.predecessorId === a.id) throw new ScheduleError(`"${a.name}" depends on itself`);
+      if (!Number.isInteger(d.lagDays))
+        throw new ScheduleError(`"${a.name}" has a lag that is not a whole number`);
+    }
+  }
+  const planCycle = findCycle([...activities]);
+  if (planCycle)
+    throw new ScheduleError(
+      `Circular dependency: ${planCycle.map((id) => `"${nameOf(byId, id)}"`).join(" -> ")}`,
+      planCycle
+    );
+
+  // ---- hierarchy: leaves and summaries --------------------------------------------------
+  const children = new Map<string, string[]>();
+  for (const a of activities)
+    if (a.parentId) children.set(a.parentId, [...(children.get(a.parentId) ?? []), a.id]);
+  const leafMemo = new Map<string, string[]>();
+  const leavesOf = (id: string, depth = 0): string[] => {
+    if (depth > activities.length)
+      throw new ScheduleError("The activity hierarchy contains a loop");
+    const memo = leafMemo.get(id);
+    if (memo) return memo;
+    const kids = children.get(id);
+    const out = kids ? kids.flatMap((k) => leavesOf(k, depth + 1)) : [id];
+    leafMemo.set(id, out);
+    return out;
+  };
+  const leafIds = activities.filter((a) => !children.has(a.id)).map((a) => a.id);
+  for (const a of activities) leavesOf(a.id);
+
+  const dur = new Map<string, number>();
+  const buf = new Map<string, number>();
+  for (const id of leafIds) {
+    dur.set(id, scheduledDuration(byId.get(id)!, basis));
+    const b = buffer[id] ?? 0;
+    if (!Number.isInteger(b) || b < 0)
+      throw new ScheduleError("Buffer must be a whole number of working days, 0 or more");
+    buf.set(id, b);
+  }
+
+  // ---- expand dependencies to leaf level and order the leaves ---------------------------
+  const edges: Edge[] = [];
+  const inEdges = new Map<string, Edge[]>(); // leaf -> edges that constrain it
+  const outEdges = new Map<string, Edge[]>(); // leaf -> edges it constrains
+  for (const id of leafIds) {
+    inEdges.set(id, []);
+    outEdges.set(id, []);
+  }
+  for (const x of activities)
+    for (const d of x.dependencies) {
+      const e: Edge = {
+        type: d.type,
+        lag: d.lagDays,
+        predLeaves: leavesOf(d.predecessorId),
+        succLeaves: leavesOf(x.id),
+        driver: null,
+      };
+      edges.push(e);
+      for (const s of e.succLeaves) inEdges.get(s)!.push(e);
+      for (const p of e.predLeaves) outEdges.get(p)!.push(e);
+    }
+  const indegree = new Map<string, number>();
+  for (const id of leafIds) {
+    let n = 0;
+    for (const e of inEdges.get(id)!) n += e.predLeaves.length;
+    indegree.set(id, n);
+  }
+  const topo: string[] = [];
+  const ready = leafIds
+    .filter((id) => indegree.get(id) === 0)
+    .sort((a, b) => order.get(a)! - order.get(b)!);
+  while (ready.length) {
+    const id = ready.shift()!;
+    topo.push(id);
+    for (const e of outEdges.get(id)!)
+      for (const s of e.succLeaves) {
+        const left = indegree.get(s)! - 1;
+        indegree.set(s, left);
+        if (left === 0) {
+          ready.push(s);
+          ready.sort((a, b) => order.get(a)! - order.get(b)!);
+        }
+      }
+  }
+  if (topo.length < leafIds.length) {
+    const stuck = leafIds.filter((id) => !topo.includes(id));
+    throw new ScheduleError(
+      `These activities cannot be ordered because of a circular or self-referencing link through a group: ${stuck
+        .slice(0, 6)
+        .map((id) => `"${nameOf(byId, id)}"`)
+        .join(", ")}`,
+      stuck
+    );
+  }
+
+  // ---- forward pass ----------------------------------------------------------------------
+  const ES = new Map<string, number>();
+  const EF = new Map<string, number>();
+  for (const id of topo) {
+    const d = dur.get(id)!;
+    const b = buf.get(id)!;
+    let es = b;
+    for (const e of inEdges.get(id)!) {
+      let v: number;
+      if (e.type === "FS" || e.type === "FF") {
+        v = Math.max(...e.predLeaves.map((p) => EF.get(p)!));
+      } else {
+        if (e.driver === null)
+          e.driver = e.predLeaves.reduce(
+            (best, p) => (ES.get(p)! < ES.get(best)! ? p : best),
+            e.predLeaves[0]
+          );
+        v = ES.get(e.driver)!;
+      }
+      const need = e.type === "FS" || e.type === "SS" ? v + e.lag + b : v + e.lag + b - d;
+      if (need > es) es = need;
+    }
+    ES.set(id, es);
+    EF.set(id, es + d);
+  }
+  const finishIndex = leafIds.length ? Math.max(...leafIds.map((id) => EF.get(id)!)) : 0;
+
+  // ---- backward pass ----------------------------------------------------------------------
+  const LS = new Map<string, number>();
+  const LF = new Map<string, number>();
+  for (const id of [...topo].reverse()) {
+    const d = dur.get(id)!;
+    let lf = finishIndex;
+    for (const e of outEdges.get(id)!)
+      for (const x of e.succLeaves) {
+        const b = buf.get(x)!;
+        const succStart = LS.get(x)! - e.lag - b;
+        const succFinish = LF.get(x)! - e.lag - b;
+        if (e.type === "FS") lf = Math.min(lf, succStart);
+        else if (e.type === "FF") lf = Math.min(lf, succFinish);
+        else if (e.driver === null || e.driver === id) {
+          // SS / SF constrain the predecessor's START (only its driving leaf, for a group).
+          lf = Math.min(lf, (e.type === "SS" ? succStart : succFinish) + d);
+        }
+      }
+    LF.set(id, lf);
+    LS.set(id, lf - d);
+  }
+
+  // ---- dates --------------------------------------------------------------------------------
+  const deadlineIndex = opts.deadlineDay ? axis.countThrough(opts.deadlineDay) : null;
+  const eventDay = (t: number) => axis.dayAt(Math.max(0, t === 0 ? 0 : t - 1));
+  const span = (s: number, f: number): { start: Day; finish: Day } =>
+    f > s
+      ? { start: axis.dayAt(Math.max(0, s)), finish: axis.dayAt(Math.max(0, f - 1)) }
+      : { start: eventDay(s), finish: eventDay(s) };
+
+  const leafResult = new Map<string, ScheduledActivity>();
+  for (const id of leafIds) {
+    const s = ES.get(id)!;
+    const f = EF.get(id)!;
+    const ls = LS.get(id)!;
+    const lf = LF.get(id)!;
+    const totalFloat = ls - s;
+    const early = span(s, f);
+    const late = span(ls, lf);
+    leafResult.set(id, {
+      id,
+      isSummary: false,
+      isEvent: f === s,
+      duration: dur.get(id)!,
+      startIndex: s,
+      finishIndex: f,
+      start: early.start,
+      finish: early.finish,
+      lateStartIndex: ls,
+      lateFinishIndex: lf,
+      lateStart: late.start,
+      lateFinish: late.finish,
+      totalFloat,
+      deadlineFloat: deadlineIndex === null ? null : totalFloat + (deadlineIndex - finishIndex),
+      isCritical: totalFloat <= 0,
+      bufferBefore: buf.get(id)!,
+    });
+  }
+  const result = new Map<string, ScheduledActivity>();
+  for (const a of activities) {
+    const own = leafResult.get(a.id);
+    if (own) {
+      result.set(a.id, own);
+      continue;
+    }
+    const ls = leavesOf(a.id).map((l) => leafResult.get(l)!);
+    const s = Math.min(...ls.map((l) => l.startIndex));
+    const f = Math.max(...ls.map((l) => l.finishIndex));
+    const lateS = Math.min(...ls.map((l) => l.lateStartIndex));
+    const lateF = Math.max(...ls.map((l) => l.lateFinishIndex));
+    const totalFloat = Math.min(...ls.map((l) => l.totalFloat));
+    const early = span(s, f);
+    const late = span(lateS, lateF);
+    result.set(a.id, {
+      id: a.id,
+      isSummary: true,
+      isEvent: false,
+      duration: f - s,
+      startIndex: s,
+      finishIndex: f,
+      start: early.start,
+      finish: early.finish,
+      lateStartIndex: lateS,
+      lateFinishIndex: lateF,
+      lateStart: late.start,
+      lateFinish: late.finish,
+      totalFloat,
+      deadlineFloat: deadlineIndex === null ? null : totalFloat + (deadlineIndex - finishIndex),
+      isCritical: ls.some((l) => l.isCritical),
+      bufferBefore: 0,
+    });
+  }
+
+  const ordered = activities.map((a) => result.get(a.id)!);
+  const criticalPath = leafIds
+    .filter((id) => leafResult.get(id)!.isCritical)
+    .sort(
+      (a, b) =>
+        leafResult.get(a)!.startIndex - leafResult.get(b)!.startIndex ||
+        order.get(a)! - order.get(b)!
+    );
+  const byIdOut: Record<string, ScheduledActivity> = {};
+  for (const r of ordered) byIdOut[r.id] = r;
+  return {
+    activities: ordered,
+    byId: byIdOut,
+    startDay: axis.first,
+    finishIndex,
+    finishDay: axis.dayAt(Math.max(0, finishIndex - 1)),
+    deadlineIndex,
+    criticalPath,
+  };
+}

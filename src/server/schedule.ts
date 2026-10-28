@@ -1,0 +1,729 @@
+import "server-only";
+import { z } from "zod";
+import { prisma } from "@/lib/db/prisma";
+import { writeAudit } from "@/lib/audit/audit";
+import {
+  assertProjectPermission,
+  ForbiddenError,
+  hasProjectPermission,
+} from "@/lib/auth/permissions";
+import { loadProjectAccess } from "@/server/projects";
+import { loadEditable, loadPlan, savePlan } from "@/server/wizard";
+import type { Actor } from "@/server/accounts";
+import { renumber } from "@/lib/plan/ops";
+import type { Plan } from "@/lib/plan/types";
+import { roleKey } from "@/lib/stakeholders/model";
+import {
+  CalendarError,
+  ScheduleError,
+  applyChanges,
+  buildOptions,
+  createCalendar,
+  detectConflicts,
+  diffSchedules,
+  fitToWindow,
+  isValidDay,
+  type Day,
+  type DurationBasis,
+  type FitInput,
+  type FitResult,
+  type GateView,
+  type OptionChange,
+  type PreviousDates,
+  type SchedActivity,
+  type ScheduleRow,
+  type ScheduleView,
+  type TimelineView,
+} from "@/lib/scheduler";
+
+/**
+ * Wizard Steps 5 (timeline) and 6 (schedule).
+ *
+ * The scheduler (`src/lib/scheduler`) is pure. This module is the only place that connects it to
+ * the database: it loads the plan, the project's calendar and holidays, runs the engine, and
+ * (on an explicit save) stores the resulting dates on the activities. Rules, as everywhere:
+ *  - every id in a payload is untrusted and checked against THIS project / organization;
+ *  - writes need edit rights and a DRAFT or PLANNING project (`loadEditable`);
+ *  - feasibility options are RE-COMPUTED here from the stored plan before anything is applied,
+ *    so a client can only ever choose among options (or change keys) the engine itself produced;
+ *  - the AI never touches dates: they all come from the engine.
+ */
+
+export class TimelineValidationError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "TimelineValidationError";
+  }
+}
+
+const toDate = (day: Day) => new Date(`${day}T00:00:00.000Z`);
+const toDay = (d: Date): Day => d.toISOString().slice(0, 10);
+
+// ---------------------------------------------------------------------------------------------
+// Step 5: timeline
+// ---------------------------------------------------------------------------------------------
+
+const dayField = z.string().refine(isValidDay, "Use a real date (YYYY-MM-DD)");
+
+export const timelineSchema = z
+  .object({
+    startDate: dayField.nullable(),
+    finishDate: dayField.nullable(),
+    calendarId: z.string().min(1).max(100).nullable(),
+    bufferPct: z
+      .number()
+      .min(0, "The buffer cannot be negative")
+      .max(50, "The buffer is limited to 50%"),
+    basis: z.enum(["MOST_LIKELY", "PERT"]),
+  })
+  .refine((v) => !v.startDate || !v.finishDate || v.finishDate >= v.startDate, {
+    message: "The finish date must be on or after the start date",
+    path: ["finishDate"],
+  });
+export type TimelineInput = z.infer<typeof timelineSchema>;
+
+const MAX_PROJECT_BLACKOUTS = 100;
+
+function editableState(status: string) {
+  return status === "DRAFT" || status === "PLANNING";
+}
+
+export async function loadTimeline(actor: Actor, projectId: string): Promise<TimelineView> {
+  const { project, ctx } = await loadProjectAccess(actor, projectId);
+  assertProjectPermission(ctx, "project:view");
+  const [calendars, blackouts] = await Promise.all([
+    prisma.calendar.findMany({
+      where: { organizationId: actor.organizationId },
+      orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+      include: { holidays: { where: { projectId: null }, orderBy: { date: "asc" } } },
+    }),
+    prisma.holiday.findMany({ where: { projectId: project.id }, orderBy: { date: "asc" } }),
+  ]);
+  return {
+    startDate: project.startDate ? toDay(project.startDate) : null,
+    finishDate: project.finishDate ? toDay(project.finishDate) : null,
+    calendarId: project.calendarId ?? calendars[0]?.id ?? null,
+    bufferPct: Number(project.bufferPct),
+    basis: project.scheduleBasis,
+    calendars: calendars.map((c) => ({
+      id: c.id,
+      name: c.name,
+      weekendDays: c.weekendDays,
+      holidays: c.holidays.map((h) => ({
+        id: h.id,
+        date: toDay(h.date),
+        name: h.name,
+        isBlackout: h.isBlackout,
+      })),
+    })),
+    projectBlackouts: blackouts.map((b) => ({ id: b.id, date: toDay(b.date), name: b.name })),
+    canEdit: hasProjectPermission(ctx, "project:edit") && editableState(project.status),
+  };
+}
+
+export async function saveTimeline(actor: Actor, projectId: string, input: unknown) {
+  const project = await loadEditable(actor, projectId);
+  const parsed = timelineSchema.safeParse(input);
+  if (!parsed.success)
+    throw new TimelineValidationError(parsed.error.issues[0]?.message ?? "Invalid timeline");
+  const t = parsed.data;
+  if (t.calendarId) {
+    // A foreign and a missing calendar look the same.
+    const cal = await prisma.calendar.findFirst({
+      where: { id: t.calendarId, organizationId: actor.organizationId },
+      select: { id: true },
+    });
+    if (!cal) throw new ForbiddenError("Calendar not found");
+  }
+  const before = {
+    startDate: project.startDate ? toDay(project.startDate) : null,
+    finishDate: project.finishDate ? toDay(project.finishDate) : null,
+    calendarId: project.calendarId,
+    bufferPct: Number(project.bufferPct),
+    basis: project.scheduleBasis,
+  };
+  await prisma.$transaction(async (tx) => {
+    await tx.project.update({
+      where: { id: project.id },
+      data: {
+        startDate: t.startDate ? toDate(t.startDate) : null,
+        finishDate: t.finishDate ? toDate(t.finishDate) : null,
+        calendarId: t.calendarId,
+        bufferPct: t.bufferPct,
+        scheduleBasis: t.basis,
+      },
+    });
+    await writeAudit(
+      {
+        organizationId: actor.organizationId,
+        userId: actor.userId,
+        entityType: "ProjectTimeline",
+        entityId: project.id,
+        action: "UPDATE",
+        before,
+        after: t,
+      },
+      tx
+    );
+  });
+}
+
+export async function addProjectBlackout(
+  actor: Actor,
+  projectId: string,
+  input: { date: string; name: string }
+) {
+  const project = await loadEditable(actor, projectId);
+  const parsed = z
+    .object({ date: dayField, name: z.string().trim().min(1, "Name the blackout").max(120) })
+    .safeParse(input);
+  if (!parsed.success)
+    throw new TimelineValidationError(parsed.error.issues[0]?.message ?? "Invalid blackout");
+  const { date, name } = parsed.data;
+  const calendarId =
+    project.calendarId ??
+    (
+      await prisma.calendar.findFirst({
+        where: { organizationId: actor.organizationId },
+        orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+        select: { id: true },
+      })
+    )?.id;
+  if (!calendarId) throw new TimelineValidationError("The organization has no calendar yet");
+  const [count, dup] = await Promise.all([
+    prisma.holiday.count({ where: { projectId: project.id } }),
+    prisma.holiday.findFirst({ where: { projectId: project.id, date: toDate(date) } }),
+  ]);
+  if (count >= MAX_PROJECT_BLACKOUTS)
+    throw new TimelineValidationError(
+      `At most ${MAX_PROJECT_BLACKOUTS} blackout dates per project`
+    );
+  if (dup) throw new TimelineValidationError("That date is already a blackout for this project");
+  await prisma.$transaction(async (tx) => {
+    const row = await tx.holiday.create({
+      data: { calendarId, projectId: project.id, name, date: toDate(date), isBlackout: true },
+    });
+    await writeAudit(
+      {
+        organizationId: actor.organizationId,
+        userId: actor.userId,
+        entityType: "ProjectBlackout",
+        entityId: row.id,
+        action: "CREATE",
+        after: { projectId: project.id, date, name },
+      },
+      tx
+    );
+  });
+}
+
+export async function removeProjectBlackout(actor: Actor, projectId: string, holidayId: string) {
+  const project = await loadEditable(actor, projectId);
+  // Only THIS project's own blackouts: an organization-wide holiday is the Org Admin's to change.
+  const row = await prisma.holiday.findFirst({ where: { id: holidayId, projectId: project.id } });
+  if (!row) throw new ForbiddenError("Blackout not found");
+  await prisma.$transaction(async (tx) => {
+    await tx.holiday.delete({ where: { id: row.id } });
+    await writeAudit(
+      {
+        organizationId: actor.organizationId,
+        userId: actor.userId,
+        entityType: "ProjectBlackout",
+        entityId: row.id,
+        action: "DELETE",
+        before: { projectId: project.id, date: toDay(row.date), name: row.name },
+      },
+      tx
+    );
+  });
+}
+
+// ---------------------------------------------------------------------------------------------
+// Step 6: schedule
+// ---------------------------------------------------------------------------------------------
+
+/** The approver suggested for a gate: the stakeholder named like its owner role, else the sponsor. */
+export function suggestApprover(
+  ownerRole: string,
+  stakeholders: readonly { id: string; name: string }[]
+): string | null {
+  const byName = (n: string) =>
+    stakeholders.find((s) => roleKey(s.name) === roleKey(n))?.id ?? null;
+  return (ownerRole.trim() ? byName(ownerRole) : null) ?? byName("Project Sponsor");
+}
+
+interface Context {
+  project: Awaited<ReturnType<typeof loadProjectAccess>>["project"];
+  canEdit: boolean;
+  plan: Plan;
+  calendar: { id: string; name: string; weekendDays: number[] } | null;
+  holidayDays: Day[];
+  stakeholders: { id: string; name: string; roleTitle: string }[];
+  stored: Map<string, { previous: PreviousDates | null; approverStakeholderId: string | null }>;
+}
+
+async function loadContext(actor: Actor, projectId: string): Promise<Context> {
+  const { project, ctx } = await loadProjectAccess(actor, projectId);
+  assertProjectPermission(ctx, "project:view");
+  const [plan, calendars, stakeholders, stored] = await Promise.all([
+    loadPlan(actor, projectId),
+    prisma.calendar.findMany({
+      where: { organizationId: actor.organizationId },
+      orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+    }),
+    prisma.stakeholder.findMany({
+      where: { projectId: project.id },
+      orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+      select: { id: true, name: true, roleTitle: true },
+    }),
+    prisma.activity.findMany({
+      where: { projectId: project.id },
+      select: {
+        id: true,
+        plannedStart: true,
+        plannedFinish: true,
+        isCritical: true,
+        approverStakeholderId: true,
+      },
+    }),
+  ]);
+  const calendar = calendars.find((c) => c.id === project.calendarId) ?? calendars[0] ?? null;
+  const holidays = calendar
+    ? await prisma.holiday.findMany({
+        where: { calendarId: calendar.id, OR: [{ projectId: null }, { projectId: project.id }] },
+        select: { date: true },
+      })
+    : [];
+  return {
+    project,
+    canEdit: hasProjectPermission(ctx, "project:edit") && editableState(project.status),
+    plan,
+    calendar: calendar && {
+      id: calendar.id,
+      name: calendar.name,
+      weekendDays: calendar.weekendDays,
+    },
+    holidayDays: [...new Set(holidays.map((h) => toDay(h.date)))].sort(),
+    stakeholders,
+    stored: new Map(
+      stored.map((s) => [
+        s.id,
+        {
+          previous:
+            s.plannedStart && s.plannedFinish
+              ? {
+                  start: toDay(s.plannedStart),
+                  finish: toDay(s.plannedFinish),
+                  isCritical: s.isCritical,
+                }
+              : null,
+          approverStakeholderId: s.approverStakeholderId,
+        },
+      ])
+    ),
+  };
+}
+
+type Prepared = { ok: true; input: FitInput } | { ok: false; reason: string };
+
+function prepare(c: Context): Prepared {
+  const { project, plan } = c;
+  if (!project.startDate || !project.finishDate)
+    return { ok: false, reason: "Set the start and finish dates in the timeline step first." };
+  if (plan.activities.length === 0)
+    return {
+      ok: false,
+      reason: "The plan has no activities yet. Generate the work breakdown first.",
+    };
+  if (!c.calendar) return { ok: false, reason: "The organization has no working calendar." };
+  try {
+    const calendar = createCalendar({
+      weekendDays: c.calendar.weekendDays,
+      holidays: c.holidayDays,
+    });
+    const activities: SchedActivity[] = plan.activities.map((a) => ({
+      id: a.id,
+      parentId: a.parentId,
+      name: a.name,
+      wbsCode: a.wbsCode,
+      workstreamId: a.workstreamId,
+      durationO: a.durationO,
+      durationM: a.durationM,
+      durationP: a.durationP,
+      isMilestone: a.isMilestone,
+      isGate: a.isGate,
+      protected: !!a.standardKey,
+      dependencies: a.dependencies.map((d) => ({ ...d })),
+    }));
+    return {
+      ok: true,
+      input: {
+        activities,
+        calendar,
+        startDay: toDay(project.startDate),
+        finishDay: toDay(project.finishDate),
+        bufferPct: Number(project.bufferPct),
+        basis: project.scheduleBasis as DurationBasis,
+      },
+    };
+  } catch (e) {
+    if (e instanceof CalendarError) return { ok: false, reason: e.message };
+    throw e;
+  }
+}
+
+function emptyView(c: Context, reason: string): ScheduleView {
+  return {
+    ready: false,
+    notReadyReason: reason,
+    basis: c.project.scheduleBasis,
+    bufferPct: Number(c.project.bufferPct),
+    calendarName: c.calendar?.name ?? "",
+    weekendDays: c.calendar?.weekendDays ?? [],
+    holidayDates: c.holidayDays,
+    rows: [],
+    feasibility: null,
+    options: [],
+    conflicts: [],
+    changes: [],
+    hasSavedSchedule: [...c.stored.values()].some((s) => s.previous),
+    gates: [],
+    stakeholders: c.stakeholders,
+    criticalCount: 0,
+    activityCount: c.plan.activities.length,
+    canEdit: c.canEdit,
+  };
+}
+
+function buildRows(c: Context, fit: FitResult): ScheduleRow[] {
+  const { plan } = c;
+  const sched = fit.schedule.byId;
+  const hasChildren = new Set(
+    plan.activities.map((a) => a.parentId).filter((v): v is string => !!v)
+  );
+  const childrenOf = (id: string | null, ws: string | null) =>
+    plan.activities.filter((a) => a.parentId === id && (id !== null || a.workstreamId === ws));
+  const rows: ScheduleRow[] = [];
+  const known = new Set(plan.workstreams.map((w) => w.id));
+
+  const emit = (parentRowId: string | null, id: string) => {
+    const a = plan.activities.find((x) => x.id === id)!;
+    const s = sched[id];
+    const kind: ScheduleRow["kind"] = hasChildren.has(id)
+      ? "summary"
+      : a.isGate
+        ? "gate"
+        : a.isMilestone || s.isEvent
+          ? "milestone"
+          : "task";
+    const parts = [`Float: ${s.totalFloat} working day${s.totalFloat === 1 ? "" : "s"}`];
+    if (s.bufferBefore > 0)
+      parts.push(
+        `Includes ${s.bufferBefore} buffer day${s.bufferBefore === 1 ? "" : "s"} before it`
+      );
+    rows.push({
+      id,
+      name: a.name,
+      code: a.wbsCode,
+      kind,
+      start: s.start,
+      end: s.finish,
+      isCritical: s.isCritical,
+      parentId: parentRowId,
+      dependsOn: a.dependencies.map((d) => d.predecessorId),
+      detail: parts.join(". "),
+    });
+    for (const child of childrenOf(id, null)) emit(id, child.id);
+  };
+
+  for (const w of plan.workstreams) {
+    const tops = childrenOf(null, w.id);
+    if (tops.length === 0) continue;
+    const starts = tops.map((t) => sched[t.id].start).sort();
+    const ends = tops.map((t) => sched[t.id].finish).sort();
+    const wsId = `ws:${w.id}`;
+    rows.push({
+      id: wsId,
+      name: w.name,
+      code: "",
+      kind: "workstream",
+      start: starts[0],
+      end: ends[ends.length - 1],
+      isCritical: tops.some((t) => sched[t.id].isCritical),
+      parentId: null,
+      dependsOn: [],
+    });
+    for (const t of tops) emit(wsId, t.id);
+  }
+  // Activities in a workstream that no longer exists are still shown, at the top level.
+  for (const a of plan.activities) if (!a.parentId && !known.has(a.workstreamId)) emit(null, a.id);
+  return rows;
+}
+
+function buildGates(c: Context, fit: FitResult): GateView[] {
+  const nameById = new Map(c.stakeholders.map((s) => [s.id, s.name]));
+  return c.plan.activities
+    .filter((a) => a.isGate)
+    .map((a) => {
+      const s = fit.schedule.byId[a.id];
+      const saved = c.stored.get(a.id)?.approverStakeholderId ?? null;
+      const suggested = saved ? null : suggestApprover(a.ownerRole, c.stakeholders);
+      const id = saved ?? suggested;
+      return {
+        id: a.id,
+        code: a.wbsCode,
+        name: a.name,
+        date: s.finish,
+        bufferBefore: s.bufferBefore,
+        approverStakeholderId: id,
+        approverName: id ? (nameById.get(id) ?? null) : null,
+        approverIsDefault: !saved && !!suggested,
+      } satisfies GateView;
+    })
+    .sort(
+      (x, y) =>
+        x.date.localeCompare(y.date) || x.code.localeCompare(y.code, undefined, { numeric: true })
+    );
+}
+
+function viewFrom(c: Context, input: FitInput): ScheduleView {
+  let fit: FitResult;
+  try {
+    fit = fitToWindow(input);
+  } catch (e) {
+    if (e instanceof ScheduleError || e instanceof CalendarError) return emptyView(c, e.message);
+    throw e;
+  }
+  const previous: Record<string, PreviousDates> = {};
+  for (const [id, s] of c.stored) if (s.previous) previous[id] = s.previous;
+  const hasSaved = Object.keys(previous).length > 0;
+  const info = { activities: input.activities, calendar: input.calendar };
+  return {
+    ready: true,
+    notReadyReason: null,
+    basis: input.basis,
+    bufferPct: input.bufferPct,
+    calendarName: c.calendar?.name ?? "",
+    weekendDays: c.calendar?.weekendDays ?? [],
+    holidayDates: c.holidayDays,
+    rows: buildRows(c, fit),
+    feasibility: fit.feasibility,
+    options: buildOptions(input, fit),
+    conflicts: detectConflicts({
+      next: fit.schedule,
+      activities: info.activities,
+      feasibility: fit.feasibility,
+      calendar: info.calendar,
+      previous: hasSaved ? previous : undefined,
+    }),
+    changes: hasSaved
+      ? diffSchedules({
+          previous,
+          next: fit.schedule,
+          activities: info.activities,
+          calendar: info.calendar,
+        })
+      : [],
+    hasSavedSchedule: hasSaved,
+    gates: buildGates(c, fit),
+    stakeholders: c.stakeholders,
+    criticalCount: fit.schedule.criticalPath.length,
+    activityCount: input.activities.length,
+    canEdit: c.canEdit,
+  };
+}
+
+/** Computes the schedule and the feasibility check without saving anything. Needs view access. */
+export async function computeScheduleView(actor: Actor, projectId: string): Promise<ScheduleView> {
+  const c = await loadContext(actor, projectId);
+  const p = prepare(c);
+  return p.ok ? viewFrom(c, p.input) : emptyView(c, p.reason);
+}
+
+/**
+ * Computes the schedule and SAVES it on the activities (planned, early and late dates, float,
+ * critical flag), plus a suggested approver on each gate that has none. The baseline is not
+ * touched. The returned view still shows what changed compared with the previous save.
+ */
+export async function commitSchedule(actor: Actor, projectId: string): Promise<ScheduleView> {
+  await loadEditable(actor, projectId);
+  const c = await loadContext(actor, projectId);
+  const p = prepare(c);
+  if (!p.ok) throw new TimelineValidationError(p.reason);
+  const view = viewFrom(c, p.input);
+  if (!view.ready)
+    throw new TimelineValidationError(view.notReadyReason ?? "The plan cannot be scheduled");
+  const fit = fitToWindow(p.input);
+  const gateSuggestions = new Map(
+    view.gates
+      .filter((g) => g.approverIsDefault && g.approverStakeholderId)
+      .map((g) => [g.id, g.approverStakeholderId!])
+  );
+  await prisma.$transaction(async (tx) => {
+    for (const a of c.plan.activities) {
+      const s = fit.schedule.byId[a.id];
+      await tx.activity.update({
+        where: { id: a.id },
+        data: {
+          plannedStart: toDate(s.start),
+          plannedFinish: toDate(s.finish),
+          earlyStart: toDate(s.start),
+          earlyFinish: toDate(s.finish),
+          lateStart: toDate(s.lateStart),
+          lateFinish: toDate(s.lateFinish),
+          totalFloat: s.totalFloat,
+          isCritical: s.isCritical,
+          ...(gateSuggestions.has(a.id)
+            ? { approverStakeholderId: gateSuggestions.get(a.id)! }
+            : {}),
+        },
+      });
+    }
+    await writeAudit(
+      {
+        organizationId: actor.organizationId,
+        userId: actor.userId,
+        entityType: "Schedule",
+        entityId: projectId,
+        action: "UPDATE",
+        before: { hadSavedSchedule: view.hasSavedSchedule },
+        after: {
+          activities: c.plan.activities.length,
+          start: fit.feasibility.startDay,
+          projectedFinish: fit.feasibility.projectedFinish,
+          requestedFinish: fit.feasibility.requestedFinish,
+          fits: fit.feasibility.fits,
+          requiredDays: fit.feasibility.requiredDays,
+          windowDays: fit.feasibility.windowDays,
+          criticalActivities: fit.schedule.criticalPath.length,
+        },
+      },
+      tx
+    );
+  });
+  return { ...view, hasSavedSchedule: true };
+}
+
+/** Maps the engine's changed activities (links, durations, removals) back onto the plan. */
+function planFromApplied(plan: Plan, applied: readonly SchedActivity[]): Plan {
+  const byId = new Map(applied.map((a) => [a.id, a]));
+  return renumber({
+    ...plan,
+    activities: plan.activities
+      .filter((a) => byId.has(a.id))
+      .map((a) => {
+        const s = byId.get(a.id)!;
+        return {
+          ...a,
+          durationO: s.durationO,
+          durationM: s.durationM,
+          durationP: s.durationP,
+          dependencies: s.dependencies.map((d) => ({ ...d })),
+        };
+      }),
+  });
+}
+
+const PLAN_CHANGES = new Set(["dependency", "duration", "remove"]);
+
+/**
+ * Applies one of the feasibility options (or a subset of its changes). The options are re-computed
+ * here from the stored plan; the caller only names an option and, optionally, change keys, and
+ * anything the engine did not itself propose is rejected. Plan changes go through `savePlan`, so
+ * all of its checks (standard items, cycles, ownership) apply. Returns the re-saved schedule.
+ */
+export async function applyFeasibilityOption(
+  actor: Actor,
+  projectId: string,
+  optionId: string,
+  changeKeys?: string[]
+): Promise<ScheduleView> {
+  const project = await loadEditable(actor, projectId);
+  const c = await loadContext(actor, projectId);
+  const p = prepare(c);
+  if (!p.ok) throw new TimelineValidationError(p.reason);
+  const fit = fitToWindow(p.input);
+  const option = buildOptions(p.input, fit).find((o) => o.id === optionId);
+  if (!option)
+    throw new TimelineValidationError("That option is no longer available. Review the plan again.");
+  let chosen: OptionChange[] = option.changes;
+  if (changeKeys) {
+    const known = new Set(option.changes.map((x) => x.key));
+    if (changeKeys.some((k) => !known.has(k)))
+      throw new TimelineValidationError("One of the selected changes is no longer available.");
+    chosen = option.changes.filter((x) => changeKeys.includes(x.key));
+  }
+  if (chosen.length === 0)
+    throw new TimelineValidationError("Select at least one change to apply.");
+
+  const planChanges = chosen.filter((x) => PLAN_CHANGES.has(x.kind));
+  if (planChanges.length) {
+    const applied = applyChanges(p.input, planChanges);
+    await savePlan(actor, projectId, planFromApplied(c.plan, applied.activities));
+  }
+  for (const ch of chosen) {
+    if (ch.kind === "finishDate") {
+      if (!isValidDay(ch.to) || ch.to < toDay(project.startDate ?? toDate(ch.to)))
+        throw new TimelineValidationError("The new finish date is not valid.");
+      await prisma.project.update({
+        where: { id: project.id },
+        data: { finishDate: toDate(ch.to) },
+      });
+    } else if (ch.kind === "buffer") {
+      await prisma.project.update({ where: { id: project.id }, data: { bufferPct: ch.pct } });
+    }
+  }
+  await writeAudit({
+    organizationId: actor.organizationId,
+    userId: actor.userId,
+    entityType: "ScheduleOption",
+    entityId: projectId,
+    action: "UPDATE",
+    before: {
+      shortfallDays: fit.feasibility.shortfallDays,
+      requiredDays: fit.feasibility.requiredDays,
+    },
+    after: { option: option.id, changes: chosen.map((x) => x.label) },
+  });
+  return commitSchedule(actor, projectId);
+}
+
+/** Chooses (or clears) the approver of a gate. The gate and the stakeholder must both be in this project. */
+export async function setGateApprover(
+  actor: Actor,
+  projectId: string,
+  activityId: string,
+  stakeholderId: string | null
+) {
+  const project = await loadEditable(actor, projectId);
+  const gate = await prisma.activity.findFirst({
+    where: { id: activityId, projectId: project.id, isGate: true },
+    select: { id: true, name: true, approverStakeholderId: true },
+  });
+  if (!gate) throw new ForbiddenError("Gate not found");
+  if (stakeholderId !== null) {
+    const s = await prisma.stakeholder.findFirst({
+      where: { id: stakeholderId, projectId: project.id },
+      select: { id: true },
+    });
+    if (!s) throw new ForbiddenError("Stakeholder not found");
+  }
+  await prisma.$transaction(async (tx) => {
+    await tx.activity.update({
+      where: { id: gate.id },
+      data: { approverStakeholderId: stakeholderId },
+    });
+    await writeAudit(
+      {
+        organizationId: actor.organizationId,
+        userId: actor.userId,
+        entityType: "GateApprover",
+        entityId: gate.id,
+        action: "UPDATE",
+        before: { approverStakeholderId: gate.approverStakeholderId },
+        after: { gate: gate.name, approverStakeholderId: stakeholderId },
+      },
+      tx
+    );
+  });
+}

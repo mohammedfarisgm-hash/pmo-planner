@@ -204,7 +204,9 @@ src/
   components/
     ui/                   [built]   shadcn/ui primitives (generated; see §4)
     wizard/               [built]   shell, intake form, questions, WBS editor, hooks
-    gantt/, stakeholders/, raci/, risks/, charts/   [planned, empty dirs]
+    gantt/                [built]   gantt-chart.tsx (our wrapper around gantt-task-react)
+    stakeholders/         [built]   power-interest-grid.tsx
+    raci/, risks/, charts/   [planned, empty dirs]
   lib/
     ai/                   [built]   providers/, capabilities/ (+fixtures, context),
                                     prompts/, schema/, orchestrator, config, cost, rate-limit
@@ -212,7 +214,7 @@ src/
                                     questions, project-types, templates/ (13 built-ins)
     auth/                 [built]   auth.ts, permissions.ts, session.ts
     crypto/, db/, audit/  [built]   encryption; prisma/tenant/guards; audit writer
-    scheduler/            [planned] calendar, CPM, PERT, fit-to-window, gates, replan
+    scheduler/            [built]   calendar, schedule (CPM), fit, options, replan, view-types
     exports/              [planned] excel, pdf, pptx, msproject-xml, csv (empty dirs)
   server/                 [built]   accounts, projects, wizard, ai-admin (take an Actor)
 prisma/                   schema.prisma, seed.ts, migrations/ (4 so far)
@@ -279,7 +281,7 @@ Detailed history, decisions, known bugs and the next-phase starting point are in
 - [x] Phase 3 — wizard Steps 1-3 (intake with autosave, clarifying questions, WBS generation + editor), 13 built-in templates, PMBOK standard items/gates enforcement
 - [x] Pre-Phase-4 hardening — Docker migrations, AUTH_URL, savePlan standard-item enforcement, live-test script, org settings/onboarding/calendars/team/theme (see section 16)
 - [x] Phase 4 — stakeholders (library, AI suggestions, power/interest grid; see section 18)
-- [ ] Phase 5 — scheduling engine + unit tests, calendar, Steps 5–6, Gantt, feasibility warning
+- [x] Phase 5 — scheduling engine + unit tests, calendar, Steps 5–6, Gantt, feasibility warning (see section 19)
 - [ ] Phase 6 — RACI, risk register + heat map, communication plan
 - [ ] Phase 7 — baseline, progress tracking, dashboard, auto re-planning diff
 - [ ] Phase 8 — exports (Excel, PDF, PPTX, MS Project XML, CSV)
@@ -351,3 +353,15 @@ Detailed history, decisions, known bugs and the next-phase starting point are in
 - **New capability schemas** go in `src/lib/ai/schema/`: the Gemini sanitizer tests discover them with a glob and cover them automatically. Add the capability to `tests/live/providers.live.test.ts` too (it must not pass while the capability fails), but do not run live tests unless asked.
 - **Grid interaction**: pointer drag (dnd-kit, give every `DndContext` a stable `id`), arrow keys on a focused chip (focus is restored after the chip moves quadrant), and the register's quadrant select. Browser tests: `tests/e2e/stakeholders.spec.ts`.
 - **E2E isolation**: tests that change org-wide settings must use their own throwaway organization (sign up in the test, delete in `afterAll`); the shared demo org's threshold must stay 4.
+
+## 19. Phase 5 notes (scheduler, Steps 5-6, Gantt)
+
+- **The scheduler is pure** (`src/lib/scheduler/`): no I/O, no AI, no `Date` in local time. Days are `YYYY-MM-DD` strings; the DB stores UTC midnight (`toISOString().slice(0, 10)` to read). Never convert a stored holiday through local time.
+- **Why nothing can land on a weekend or holiday:** the scheduler works on a line of numbered WORKING days (`WorkAxis`) and only turns an index into a date at the end. Keep it that way; do not add date arithmetic on calendar days inside `schedule.ts`. Tests: `tests/unit/scheduler/no-weekend.test.ts` (oracle written independently of the engine; 500 random plans; all 13 templates).
+- **Semantics worth knowing:** durations round UP to whole working days; milestones and gates take 0 days and are dated on the last working day before them; a link to a group constrains all its leaves; required length = critical path + buffer (buffer goes before gates, the rest at the end); `totalFloat` is measured against the project's own finish, `deadlineFloat` against the requested finish (negative = cannot make it).
+- **Feasibility options are computed, not guessed**: every preview is a real re-schedule, every candidate a real activity or link. The server re-computes them before applying (`applyFeasibilityOption`) and accepts only change keys the engine proposed. Anything an AI later does here may only SELECT among engine candidates.
+- **Gates**: each gate's approver is a stakeholder of THIS project (`Activity.approverStakeholderId`, cleared if the stakeholder is removed); suggestions come from `suggestApprover`.
+- **Gantt**: use `GanttChart` (plain rows in, no library types out). `gantt-task-react` works on React 19.3 here; its quirks are listed in docs/PROGRESS.md section 1d. The chart is read-only until Phase 7.
+- **Prompt**: `generate-wbs@3` asks for explicit delivery activities after Go-Live Approval ("Execute Day 1", ...); `ensureStandardItems` makes the closing items wait for them.
+- **Saving**: `computeScheduleView` is read-only; `commitSchedule` writes planned/early/late dates, float and the critical flag, and never touches baseline fields.
+- **Browser tests** seed plans straight into the database (`tests/e2e/schedule.spec.ts`); they must not change org-wide settings (the demo organization is shared).

@@ -212,6 +212,7 @@ const find = (plan: Plan, key: string) => plan.activities.find((a) => a.standard
  *   Charter Sign-off  <- Charter, Stakeholder Register
  *   Plan Approval     <- Charter Sign-off + all planning artifacts + (every Planning-phase task)
  *   Go-Live Approval  <- every Executing-phase leaf activity
+ *   Lessons Learned, Formal Closure <- Go-Live and every delivery activity after it
  *   Closure Sign-off  <- Go-Live, Lessons Learned, Formal Closure
  * Items already present (matched by `standardKey`, or for AI output that
  * omitted the key by exact name or a known alias, see standard-match.ts) are kept,
@@ -312,9 +313,37 @@ export function ensureStandardItems(input: Plan): Plan {
     }
   }
   link(GATE_KEYS.golive, executing);
-  link("LESSONS_LEARNED", [idOf(GATE_KEYS.golive)]);
-  link("FORMAL_CLOSURE", [idOf(GATE_KEYS.golive)]);
+  // Delivery activities (those the plan puts AFTER Go-Live Approval, e.g. "Execute Day 1") are
+  // never preparation for it. The closing items must wait for them, so the project cannot be
+  // "closed" before it has been delivered.
+  const delivery = deliveryLeafIds();
+  link("LESSONS_LEARNED", [idOf(GATE_KEYS.golive), ...delivery]);
+  link("FORMAL_CLOSURE", [idOf(GATE_KEYS.golive), ...delivery]);
   link(GATE_KEYS.closure, [GATE_KEYS.golive, "LESSONS_LEARNED", "FORMAL_CLOSURE"].map(idOf));
+
+  /** Leaf, non-gate, non-standard activities that (transitively) depend on Go-Live Approval. */
+  function deliveryLeafIds(): string[] {
+    const goLive = idOf(GATE_KEYS.golive);
+    const reach = new Set<string>([goLive]);
+    for (let grew = true; grew;) {
+      grew = false;
+      for (const x of plan.activities)
+        if (!reach.has(x.id) && x.dependencies.some((d) => reach.has(d.predecessorId))) {
+          reach.add(x.id);
+          grew = true;
+        }
+    }
+    return plan.activities
+      .filter(
+        (x) =>
+          reach.has(x.id) &&
+          x.id !== goLive &&
+          !x.isGate &&
+          !x.standardKey &&
+          !plan.activities.some((c) => c.parentId === x.id)
+      )
+      .map((x) => x.id);
+  }
 
   function link0(a: PlanActivity, predId: string) {
     if (a.dependencies.some((d) => d.predecessorId === predId)) return;

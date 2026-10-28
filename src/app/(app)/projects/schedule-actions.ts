@@ -1,0 +1,130 @@
+"use server";
+
+import { requireActor } from "@/lib/auth/session";
+import { ForbiddenError } from "@/lib/auth/permissions";
+import { CalendarError, ScheduleError, type ScheduleView } from "@/lib/scheduler";
+import {
+  TimelineValidationError,
+  addProjectBlackout,
+  applyFeasibilityOption,
+  commitSchedule,
+  computeScheduleView,
+  removeProjectBlackout,
+  saveTimeline,
+  setGateApprover,
+} from "@/server/schedule";
+
+/** What every action here returns: either data, or a message that is safe to show to the user. */
+export interface ScheduleActionResult<T = never> {
+  ok: boolean;
+  error?: string;
+  data?: T;
+}
+
+function toError(e: unknown): ScheduleActionResult<never> {
+  if (e instanceof ForbiddenError)
+    return {
+      ok: false,
+      error: e.message === "Forbidden" ? "You do not have permission to do that." : e.message,
+    };
+  if (
+    e instanceof TimelineValidationError ||
+    e instanceof ScheduleError ||
+    e instanceof CalendarError
+  )
+    return { ok: false, error: e.message };
+  // Never leak internals (stack, SQL) to the browser.
+  console.error("schedule action failed:", e);
+  return { ok: false, error: "Something went wrong. Please try again." };
+}
+
+export async function saveTimelineAction(
+  projectId: string,
+  input: unknown
+): Promise<ScheduleActionResult> {
+  try {
+    await saveTimeline(await requireActor(), projectId, input);
+    return { ok: true };
+  } catch (e) {
+    return toError(e);
+  }
+}
+
+export async function addBlackoutAction(
+  projectId: string,
+  date: string,
+  name: string
+): Promise<ScheduleActionResult> {
+  try {
+    await addProjectBlackout(await requireActor(), projectId, { date, name });
+    return { ok: true };
+  } catch (e) {
+    return toError(e);
+  }
+}
+
+export async function removeBlackoutAction(
+  projectId: string,
+  holidayId: string
+): Promise<ScheduleActionResult> {
+  try {
+    await removeProjectBlackout(await requireActor(), projectId, holidayId);
+    return { ok: true };
+  } catch (e) {
+    return toError(e);
+  }
+}
+
+/** Re-computes the schedule (nothing is saved). */
+export async function refreshScheduleAction(
+  projectId: string
+): Promise<ScheduleActionResult<{ view: ScheduleView }>> {
+  try {
+    return { ok: true, data: { view: await computeScheduleView(await requireActor(), projectId) } };
+  } catch (e) {
+    return toError(e);
+  }
+}
+
+/** Saves the schedule on the activities and returns the view, with what changed since the last save. */
+export async function saveScheduleAction(
+  projectId: string
+): Promise<ScheduleActionResult<{ view: ScheduleView }>> {
+  try {
+    return { ok: true, data: { view: await commitSchedule(await requireActor(), projectId) } };
+  } catch (e) {
+    return toError(e);
+  }
+}
+
+export async function applyOptionAction(
+  projectId: string,
+  optionId: string,
+  changeKeys?: string[]
+): Promise<ScheduleActionResult<{ view: ScheduleView }>> {
+  try {
+    const view = await applyFeasibilityOption(
+      await requireActor(),
+      projectId,
+      optionId,
+      changeKeys
+    );
+    return { ok: true, data: { view } };
+  } catch (e) {
+    return toError(e);
+  }
+}
+
+export async function setGateApproverAction(
+  projectId: string,
+  gateId: string,
+  stakeholderId: string | null
+): Promise<ScheduleActionResult<{ view: ScheduleView }>> {
+  try {
+    const actor = await requireActor();
+    await setGateApprover(actor, projectId, gateId, stakeholderId);
+    return { ok: true, data: { view: await computeScheduleView(actor, projectId) } };
+  } catch (e) {
+    return toError(e);
+  }
+}

@@ -1,6 +1,6 @@
 # PMO Planner: Progress Log
 
-Status: Phases 0 to 4 are complete, plus a pre-Phase-4 hardening pass (section 1a) and the real-provider fixes (section 1b). Phase 5 (scheduling engine, calendar, Steps 5-6, Gantt) is next and has not been started.
+Status: Phases 0 to 5 are complete, plus a pre-Phase-4 hardening pass (section 1a) and the real-provider fixes (section 1b). Phase 6 (RACI, risk register and heat map, communication plan) is next and has not been started.
 For architecture and conventions read `CLAUDE.md`; the functional spec is `docs/SPEC.md` (verbatim copy of the original brief); this file is the project history, open issues and next steps.
 
 ## 1. Summary
@@ -12,14 +12,15 @@ For architecture and conventions read `CLAUDE.md`; the functional spec is `docs/
 | 2 | `16bb6fc` | Provider-agnostic AI layer, orchestrator, Admin AI settings | Done |
 | 3 | `a22d66e` | Wizard Steps 1-3, WBS editor, 13 templates, PMBOK enforcement | Done |
 | 4 | see git log | Stakeholder library screen, AI stakeholder suggestions, power/interest grid, wizard Step 4 | Done (section 1c) |
-| 5-10 | n/a | Scheduler/Gantt, RACI/risks, baseline/tracking, exports, templates, i18n/E2E | Not started |
+| 5 | see git log | Scheduling engine, calendar, wizard Steps 5-6, Gantt chart, feasibility warning, WBS prompt v3 | Done (section 1d) |
+| 6-10 | n/a | RACI/risks, baseline/tracking, exports, templates, i18n/E2E | Not started |
 
 Phase 2 was amended after its first commit (to remove a stray `.dev.log`), so its hash is `16bb6fc`, not the `e73ad5c` quoted earlier in chat. The Phase 1 commit still contains that `.dev.log` in history; harmless, `*.log` is now gitignored.
 
 **Test status after the hardening pass** (full `npm run ci`, all green, run on this machine):
-- 465 unit tests passed, 2 skipped (15 files)
-- 115 integration tests passed against a real PostgreSQL (6 files)
-- 16 Playwright tests passed in real Chromium (run twice in a row to check stability)
+- 645 unit tests passed, 2 skipped (22 files); scheduler coverage 99% statements, 95% branches, 100% functions and lines
+- 155 integration tests passed against a real PostgreSQL (7 files)
+- 26 Playwright tests passed in real Chromium
 - `npm run test:live` (not part of ci): last run (before Phase 4) 6 tests passed against real Gemini. A stakeholder-schema live test was added in Phase 4 and has **not been run** (no live AI calls were made in Phase 4, as instructed).
 - typecheck, ESLint, Prettier, the hardcoded-model guard and `prisma validate` and `next build` all pass
 
@@ -102,6 +103,44 @@ Verified on real output: the first re-run removed 10 of 11 duplicates and expose
 
 **Not verified**: stakeholder suggestions from a REAL model have not been tried (no live calls were made). The prompt, schema and sanitizer are tested against the fake server and the real Gemini adapter code path, but real output quality, and Gemini's acceptance of this schema, are unconfirmed until `npm run test:live` is run.
 
+## 1d. Phase 5: scheduling engine, Steps 5-6, Gantt, feasibility
+
+**Gantt library check (asked for before building):** `gantt-task-react` 0.3.9 declares `react: ^18` but **works on our React 19.3**. Verified in a real browser with the real wrapper (day, week and month zoom, critical bars, milestones, dependency arrows, tooltip, no console errors) and again by the Step 6 browser tests. No library switch was needed, so none was asked about. Quirks found and handled in `src/components/gantt/gantt-chart.tsx`: the library sorts `displayOrder: 0` last (numbering starts at 1), it only hides a group's children when given `onExpanderClick`, its default list showed the exclusive end date (we draw our own list with true first and last working days), and day columns needed to be wider. The wrapper takes plain rows in and no library types out, so the library can still be swapped.
+
+**WBS prompt (`generate-wbs@3`)**: asks for the delivery itself as explicit activities: one per event day ("Execute Day 1", "Execute Day 2", ...) with set-up before and tear-down after, and equivalents for other project types (cut-over, hypercare, rollout waves, launch or move days), all depending on "Go-Live Approval", with the closing work after them. `ensureStandardItems` now also makes Lessons Learned and Formal Closure (and so Closure Sign-off) wait for every delivery activity downstream of Go-Live. Not verified against a real model (no live calls were made).
+
+**Scheduler** (`src/lib/scheduler/`, pure, no AI, no I/O):
+- `calendar.ts`: `YYYY-MM-DD` day strings and UTC day arithmetic only (no local-time conversion anywhere), `isWorkingDay`, `nextWorkingDay`/`prevWorkingDay`, `addWorkingDays`, `workingDaysBetween`/`Inclusive`, `WorkAxis` (numbered working days). Weekend days are configurable (default Friday and Saturday); holidays and blackouts are dates.
+- `schedule.ts`: CPM on working-day boundaries. Because the timeline contains only working days, **nothing can land on a weekend day, holiday or blackout by construction**. FS, SS, FF and SF with lag or lead; summaries roll up (a link to a summary constrains all its leaves; an SS or SF link from a summary is driven by its earliest-starting leaf); durations are rounded up to whole working days (PERT or most likely); milestones and gates take 0 days and are dated on the last working day before them; float, critical path, deadline float; cycles rejected by name.
+- `fit.ts`: critical path L, buffer B = ceil(L x pct), placed as lead-in before the gates in proportion to the work before each, and required = L + B. Whatever part of B did not lengthen the schedule (a gate off the critical chain) is carried at the end, so contingency is never absorbed by float. Reports window, required, slack or shortfall, projected finish, start adjusted.
+- `options.ts`: the five resolution options with previews that are real re-schedules: extend, parallelize (FS to SS with half the predecessor as lag, greedy), reduce scope (never standard items, gates, milestones or the last child of a group; successors keep their predecessors), add resources (shorten to 75%, each task at most once), remove buffer. Every candidate is a real activity or link from the plan.
+- `replan.ts`: diff against the previous saved schedule (moved, resized, became or stopped being critical, added, removed, shifts in working days) and conflicts (finish at risk, negative float, slipped milestones, start moved).
+- **Tests**: 169 unit tests, including 500 randomised plans (groups, milestones, gates, all four link types, lags, leads, random weekends, holidays and buffers) checked against an independent oracle that nothing is on a weekend day or holiday and every link is honoured; all 13 built-in templates under a Sun-Thu and a Mon-Fri calendar; a 120-task serial chain across holidays; and the hand-computed cases.
+
+**Data**: migration adds `Project.scheduleBasis` (most likely or PERT) and `Activity.approverStakeholderId` (a gate's approver, from the project's stakeholder register; cleared automatically if the stakeholder is removed).
+
+**Server** (`src/server/schedule.ts`, actions in `src/app/(app)/projects/schedule-actions.ts`): timeline load and save (validated, calendar must belong to the org, audited); project blackout dates (a project can only remove its own); `computeScheduleView` (read-only, view rights); `commitSchedule` (saves planned, early and late dates, float and the critical flag, plus a suggested approver on gates that have none; edit rights; audited); `applyFeasibilityOption` (options are **re-computed server-side** and only change keys the engine itself proposed are accepted, a forged or unknown key rejects the whole request; plan changes go through `savePlan`, so its checks apply; a preview equals what is applied); `setGateApprover`.
+
+**UI**: Step 5 (dates, calendar and weekend, live working-day count from the same calendar code, holiday list, project blackouts, PERT or most-likely, buffer, warnings; autosave). Step 6 (summary tiles, the feasibility warning in the spec's wording with every option's effect, risk note and Apply, per-change checkboxes, a confirm step for deleting scope, conflicts, changes since the last save, the Gantt chart with Day/Week/Month zoom, collapsible groups, legend, gate approvers, "Save schedule and continue").
+
+**Tests added**: 180 unit (scheduler 169, prompt 5, delivery wiring 6), 40 integration, 10 Playwright. **Mutation-checked**: disabling each of seven guards (calendar ownership, blackout scoping, approver in project, forged change keys, saving needs edit rights, timeline view permission, schedule view permission) makes a test fail, except the schedule view-permission check, which is redundant with the same check inside `loadPlan` (so removing one alone changes nothing). The forged-keys guard was first missed; a test for a valid key mixed with a forged one now catches it.
+
+**Bugs the tests found and fixed**: a zero-day estimate came out as negative zero; the greedy options could shorten the same task repeatedly (each task or link is now proposed once); the buffer was absorbed by float when gates were off the critical chain (see `fit.ts` above); the Gantt collapse did nothing without `onExpanderClick`; and a flaky integration check read audit rows written by the browser tests (now scoped to its organization).
+
+**Decisions made in this phase**
+- Dates are calendar-day strings everywhere; the database stores UTC midnight.
+- Gates and milestones are shown on the last working day before them; work after them starts on the next working day.
+- Calendars come from the org; "per project" is the choice of calendar plus project blackout dates, not a separate weekend override.
+- The schedule view is computed on demand; saving is explicit (the "Save schedule" button, or applying an option). Saving a schedule that misses the finish date is allowed ("Save anyway"), with the warning kept visible.
+- Applying "reduce scope" deletes activities from the plan (after a confirmation); it never touches PMBOK standard items or gates.
+
+**Not done (deliberate)**
+- **The `estimateFeasibility` AI capability.** The spec has the AI suggest which links to overlap and what to defer. The engine already proposes real, previewed candidates deterministically, so feasibility works with no AI at all. An AI ranker that only selects among those candidates (never invents one, never touches a date) can be added later without changing the engine; it would need its schema in `src/lib/ai/schema/` (the sanitizer tests pick it up), a Mock fixture and a live test.
+- Drag-to-reschedule and baseline-versus-actual bars (Phase 7, with re-planning). The chart is read-only.
+- Shading weekends and holidays on the chart (the library cannot; the list and the tooltip carry the dates and the page states the working week).
+- A per-workstream buffer (project-level only).
+- Real-model verification of the new prompt (`generate-wbs@3`): not run.
+
 ## 2. What was built
 
 ### Phase 0: foundation
@@ -171,7 +210,7 @@ Items 1, 2, 7, 8, 9, 13 from the earlier list are fixed (see section 1a). What r
 2. **Bedrock adapter has never made a real call.** Only its constructor/region checks are tested; there is no fake server for the AWS protocol. Coverage for `bedrock.ts` is about 12%.
 3. **Only Gemini has been exercised against a real service.** OpenAI, Anthropic, Azure, OpenRouter and Ollama were tested against a fake server that copies their wire formats; `npm run test:live` is ready for their keys. Anthropic and OpenAI have schema rules of their own (strict mode) that the fake server cannot reveal, so expect a similar first-contact surprise.
 4. **Real AI output quality: one trial only.** One Gemini run produced a sensible plan, but duplicated every standard artifact (section 1b). The clarifying-questions and section-regeneration prompts have not been judged on real output.
-5. **`gantt-task-react` has never been rendered.** It is installed but unused until Phase 5, and it declares a React 18 peer dependency. Check this first in Phase 5.
+5. **`gantt-task-react` is only verified for what we use.** It works on React 19.3 here (section 1d) but declares a React 18 peer dependency; re-check when upgrading React or the library.
 
 **Known defects in committed code**
 6. **Embedded Postgres does not auto-start.** `npm run db:local` must be running for integration and E2E tests (it is stopped at the end of each session).
@@ -181,6 +220,11 @@ Items 1, 2, 7, 8, 9, 13 from the earlier list are fixed (see section 1a). What r
 10. **Rate limiter is in-memory.** Fine for one instance; swap the store for several (see section 1a).
 11. **Logo is stored as a data URL in the database column** (max 150 KB). Fine for V1; move to object storage if logos get larger or are needed in exports at scale.
 12. **Playwright E2E and the dev server share the demo org.** The admin E2E test restores the settings it changes and deletes the orgs it creates, but a crash mid-test could leave the demo threshold at 5 or a leftover org; re-seeding fixes the demo org.
+
+**Phase 5 follow-ups**
+- The `estimateFeasibility` AI capability, per-workstream buffer, chart weekend shading and drag-to-reschedule are not built (section 1d).
+- The demo organization's seeded holidays are made-up dates (2027-02-22, 2027-05-17, 2027-09-23): they land inside some test windows, which is why browser tests check dates against the calendar rather than hard-coded totals.
+- The Gantt SVG is not keyboard-navigable; the list beside it carries every date as text.
 
 **Phase 4 follow-ups**
 - Stakeholder suggestions from a real model are untried (see section 1c).
@@ -215,21 +259,24 @@ npx prisma migrate deploy && npm run db:seed
 npm run ci                # SKIP_E2E=1 / SKIP_INTEGRATION=1 to skip steps
 ```
 
-## 6. What Phase 5 should start with
+## 6. What Phase 6 should start with
 
-Phase 5 scope (spec): scheduling engine with full unit tests, calendar, wizard Steps 5-6, Gantt, feasibility warning.
+Phase 6 scope (spec): RACI matrix, risk register with 5x5 heat map, communication plan.
 
 **Before writing code**
 1. Run the baseline and confirm `npm run ci` is green on a clean checkout.
-2. Run `npm run test:live` once to confirm Gemini accepts the stakeholder schema (the live test exists but has not been run), then re-judge real stakeholder quality.
-3. `gantt-task-react` has never been rendered and declares a React 18 peer dependency: render a tiny chart first and decide whether to keep it.
+2. Run `npm run test:live` once to check the stakeholder schema and the new prompt version against a real model (neither has been run), and look at a real plan for "Execute Day 1 / Day 2" style delivery activities.
 
 **Build order**
-1. **Pure scheduler first** in `src/lib/scheduler/` with at least 90% coverage: working-day calendar (`isWorkingDay`, `addWorkingDays`, `workingDaysBetween`; weekend days default Fri+Sat; holidays and blackouts), dependency graph (reuse `src/lib/plan/graph.ts` cycle detection), CPM forward/backward pass with total float, PERT (O+4M+P)/6 with a most-likely option, fit-to-window with buffer, feasibility warning with the five resolution previews, auto re-plan diff.
-2. **Calendar data**: holidays are stored as UTC-midnight dates (`Holiday.date`); read them as `YYYY-MM-DD` and never through local time. Project-specific blackouts use `Holiday.projectId`.
-3. **Gate approvers come from the stakeholder register** (now exists): each of the four gates needs an approver chosen from the project's stakeholders. `PlanActivity.ownerRole` is still free text; consider matching it to a stakeholder's name so owners resolve to stakeholders (Phase 6 RACI needs stakeholders as columns too).
-4. Steps 5 (timeline) and 6 (schedule + Gantt + feasibility) replace the placeholder branch in `src/app/(app)/projects/[projectId]/wizard/[step]/page.tsx`; Step 4's "Next" already navigates to step 5.
-5. Keep the AI out of dates: the AI proposes durations and links, only the scheduler computes dates. The estimateFeasibility capability (if used for the "what to defer" suggestions) must also go through `runCapability`, with its schema in `src/lib/ai/schema/` (the sanitizer tests pick it up automatically).
+1. **Pure logic first** in `src/lib/raci/` and `src/lib/risks/` with unit tests: RACI validation (exactly one A and at least one R per activity, violations listed), risk score (likelihood x impact, both 1-5), heat-map bucketing, comm-plan generation from stakeholder quadrants (`quadrantFor` and the org threshold already exist), recurring meetings expanded into dates by the scheduler's calendar (never by the AI).
+2. **Data**: the models `RaciAssignment`, `Risk`, `RiskActivityLink`, `CommPlanItem` already exist in the schema. Stakeholders are the RACI columns; gate approvers (`Activity.approverStakeholderId`) are a ready-made "A" for gates.
+3. **AI capabilities** `generateRACI`, `generateRisks`, `generateCommPlan` through `runCapability`, each with a Zod schema in `src/lib/ai/schema/` (the Gemini sanitizer tests discover it automatically), a versioned prompt, a Mock fixture, a template fallback, and a case in `tests/live/providers.live.test.ts` (do not run live tests unless asked). The AI must refer to activities and stakeholders by the keys you give it, never by invented ids, and never produce dates.
+4. **Services** in `src/server/` following `src/server/stakeholders.ts` (untrusted ids, same-project checks, `loadEditable`, audit, tenant isolation tests with mutation checks).
+5. **UI**: the wizard's Step 7 review tabs are still a placeholder (RACI, Risks, Communication, Milestones and Gates all belong there), so decide whether Phase 6 builds those tabs or standalone project pages first.
+
+**Things Phase 5 leaves for later phases**
+- Phase 7 owns baselining, progress, drag-to-reschedule, baseline-versus-actual bars and the re-plan diff UI; `diffSchedules` and `detectConflicts` already exist and are tested.
+- The scheduler never reads or writes baseline fields; baselines must stay immutable once set.
 
 ## 7. Decisions (resolved)
 
