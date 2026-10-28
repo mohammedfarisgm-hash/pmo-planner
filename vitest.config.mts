@@ -19,7 +19,13 @@ export default defineConfig({
     coverage: {
       provider: "v8",
       reporter: ["text", "html", "lcov"],
-      include: ["src/lib/scheduler/**", "src/lib/ai/**", "src/lib/crypto/**", "src/lib/plan/**"],
+      include: [
+        "src/lib/scheduler/**",
+        "src/lib/ai/**",
+        "src/lib/crypto/**",
+        "src/lib/plan/**",
+        "src/lib/stakeholders/**",
+      ],
     },
     setupFiles: ["./tests/unit/setup.ts", "./tests/helpers/clear-provider-env.ts"],
   },

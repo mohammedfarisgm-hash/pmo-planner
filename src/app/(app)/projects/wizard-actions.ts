@@ -5,6 +5,8 @@ import { requireActor } from "@/lib/auth/session";
 import { ForbiddenError } from "@/lib/auth/permissions";
 import { RateLimitError } from "@/lib/ai/errors";
 import type { Plan } from "@/lib/plan/types";
+import type { StakeholderRow } from "@/lib/stakeholders/model";
+import { saveStakeholders, StakeholderValidationError } from "@/server/stakeholders";
 import {
   createProjectFromIntake,
   generateQuestions,
@@ -33,6 +35,7 @@ function toError(e: unknown): ActionResult<never> {
       error: e.message === "Forbidden" ? "You do not have permission to do that." : e.message,
     };
   if (e instanceof RateLimitError) return { ok: false, error: e.message };
+  if (e instanceof StakeholderValidationError) return { ok: false, error: e.message };
   if (e instanceof PlanValidationError)
     return {
       ok: false,
@@ -121,6 +124,19 @@ export async function savePlanAction(
   try {
     const actor = await requireActor();
     return { ok: true, data: { plan: await savePlan(actor, projectId, plan) } };
+  } catch (e) {
+    return toError(e);
+  }
+}
+
+/** Autosave for the stakeholder register. Returns the saved rows (real ids, derived quadrants). */
+export async function saveStakeholdersAction(
+  projectId: string,
+  rows: unknown
+): Promise<ActionResult<{ rows: StakeholderRow[] }>> {
+  try {
+    const actor = await requireActor();
+    return { ok: true, data: { rows: await saveStakeholders(actor, projectId, rows) } };
   } catch (e) {
     return toError(e);
   }

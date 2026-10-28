@@ -6,6 +6,8 @@ export interface GenerateDone {
   source: "ai" | "template";
   notice: string | null;
   repairs?: string[];
+  /** Stakeholders task: how many new stakeholders were added to the register. */
+  added?: number;
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   plan?: any;
 }
@@ -13,6 +15,7 @@ export interface GenerateDone {
 type Body =
   | { task: "questions"; projectId: string }
   | { task: "plan"; projectId: string }
+  | { task: "stakeholders"; projectId: string }
   | {
       task: "section";
       projectId: string;
@@ -77,6 +80,7 @@ export function useGenerate() {
                 source: msg.source ?? "ai",
                 notice: msg.notice ?? null,
                 repairs: msg.repairs,
+                added: msg.added,
                 plan: msg.plan,
               };
           }

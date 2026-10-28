@@ -10,6 +10,10 @@ import { WBS_SYSTEM } from "@/lib/ai/prompts/wbs";
 import { planFromAI } from "@/lib/plan/from-ai";
 import { hasErrors, validatePlan } from "@/lib/plan/ops";
 import { STANDARD_KEYS } from "@/lib/plan/standard";
+import { suggestStakeholdersSchema } from "@/lib/ai/schema/stakeholders";
+import { STAKEHOLDERS_SYSTEM } from "@/lib/ai/prompts/stakeholders";
+import { stakeholdersFromAI } from "@/lib/stakeholders/suggest";
+import { stakeholderListSchema } from "@/lib/stakeholders/model";
 
 /**
  * Minimal live smoke tests against REAL providers. Run with `npm run test:live`.
@@ -117,6 +121,35 @@ for (const id of PROVIDER_IDS.filter((p): p is ProviderId => p !== "MOCK")) {
       expect(hasErrors(errors)).toBe(false);
       expect(plan.workstreams.length).toBeGreaterThanOrEqual(3);
       expect(plan.activities.length).toBeGreaterThanOrEqual(15);
+    }, 600_000);
+
+    it("accepts the real stakeholder schema and returns a valid register", async () => {
+      const library = [
+        { role: "Project Sponsor", external: false, concerns: "Business case and budget" },
+        { role: "Works Council", external: false, concerns: "Staff consultation" },
+      ];
+      const { data } = await withTransientRetry(
+        () =>
+          provider().generateStructured({
+            system: STAKEHOLDERS_SYSTEM,
+            messages: [
+              {
+                role: "user",
+                content: JSON.stringify({
+                  project: { ...projectContext, stakeholderLibrary: library, highThreshold: 4 },
+                }),
+              },
+            ],
+            schema: suggestStakeholdersSchema,
+            schemaName: "stakeholders",
+            model: resolved!.model,
+          }),
+        LIVE_RETRY
+      );
+      // Same conversion and checks as the capability's finalize step and the register's save.
+      const { rows } = stakeholdersFromAI(data, library, 4);
+      expect(rows.length).toBeGreaterThanOrEqual(3);
+      expect(stakeholderListSchema.safeParse(rows).success).toBe(true);
     }, 600_000);
   });
 }

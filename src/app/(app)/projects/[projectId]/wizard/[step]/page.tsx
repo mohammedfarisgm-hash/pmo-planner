@@ -6,8 +6,10 @@ import { ForbiddenError } from "@/lib/auth/permissions";
 import { IntakeForm } from "@/components/wizard/intake-form";
 import { QuestionsStep } from "@/components/wizard/questions-step";
 import { WbsEditor } from "@/components/wizard/wbs-editor";
+import { StakeholdersStep } from "@/components/wizard/stakeholders-step";
 import { WizardShell, STEP_TITLES } from "@/components/wizard/wizard-shell";
 import { loadPlan, loadWizard, WIZARD_STEPS } from "@/server/wizard";
+import { loadStakeholders } from "@/server/stakeholders";
 import type { ProjectScaleName, ProjectType } from "@/lib/plan/project-types";
 
 export default async function WizardStepPage({
@@ -89,7 +91,23 @@ export default async function WizardStepPage({
     );
   }
 
-  // Steps 4-7 arrive in later phases; the shell and navigation already exist.
+  if (step === 4) {
+    const reg = await loadStakeholders(actor, projectId);
+    return (
+      <StakeholdersStep
+        // A suggestion run refreshes the page; a new key remounts the editor with the new register.
+        key={reg.rows.map((r) => r.id).join(",") || "empty"}
+        projectId={project.id}
+        initial={reg.rows}
+        users={reg.users}
+        threshold={reg.threshold}
+        reached={project.wizardStep}
+        canEdit={editable}
+      />
+    );
+  }
+
+  // Steps 5-7 arrive in later phases; the shell and navigation already exist.
   return (
     <WizardShell projectId={project.id} step={step} reached={project.wizardStep}>
       <div className="max-w-xl space-y-4">

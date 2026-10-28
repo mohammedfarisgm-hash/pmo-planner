@@ -9,6 +9,7 @@ import {
   regeneratePlanSection,
   PlanValidationError,
 } from "@/server/wizard";
+import { generateStakeholders, StakeholderValidationError } from "@/server/stakeholders";
 import type { Actor } from "@/server/accounts";
 
 export const runtime = "nodejs";
@@ -18,6 +19,7 @@ const bodySchema = z
   .discriminatedUnion("task", [
     z.object({ task: z.literal("questions"), projectId: z.string().min(1).max(100) }),
     z.object({ task: z.literal("plan"), projectId: z.string().min(1).max(100) }),
+    z.object({ task: z.literal("stakeholders"), projectId: z.string().min(1).max(100) }),
     z.object({
       task: z.literal("section"),
       projectId: z.string().min(1).max(100),
@@ -69,6 +71,15 @@ export async function POST(request: Request) {
           send({ type: "progress", message: "Reviewing your intake..." });
           const r = await generateQuestions(actor, body.projectId, opts);
           send({ type: "done", source: r.source, notice: r.notice?.message ?? null });
+        } else if (body.task === "stakeholders") {
+          const r = await generateStakeholders(actor, body.projectId, opts);
+          send({
+            type: "done",
+            source: r.source,
+            notice: r.notice?.message ?? null,
+            repairs: r.notes,
+            added: r.added,
+          });
         } else if (body.task === "plan") {
           const r = await generatePlan(actor, body.projectId, opts);
           send({
@@ -103,7 +114,8 @@ export async function POST(request: Request) {
         if (e instanceof ForbiddenError)
           send({ type: "error", error: "You do not have permission to do that." });
         else if (e instanceof RateLimitError) send({ type: "error", error: e.message });
-        else if (e instanceof PlanValidationError) send({ type: "error", error: e.message });
+        else if (e instanceof PlanValidationError || e instanceof StakeholderValidationError)
+          send({ type: "error", error: e.message });
         else {
           console.error("generation failed:", e);
           send({ type: "error", error: "Generation failed. Please try again." });

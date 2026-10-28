@@ -82,11 +82,18 @@ test("a saved API key is never sent to the browser (pages, RSC payloads, actions
 test("org settings, logo, calendar holidays, theme toggle and project filters", async ({
   page,
 }) => {
-  await login(page, "admin@demo.test");
-  const demoOrg = await prisma.user.findUniqueOrThrow({ where: { email: "admin@demo.test" } });
-  const before = await prisma.organization.findUniqueOrThrow({
-    where: { id: demoOrg.organizationId! },
-  });
+  // A throwaway organization: this test changes org-wide settings (threshold, logo, holidays),
+  // which must never leak into other tests that share the demo organization.
+  const email = `settings-${tag}@example.test`;
+  createdOrgEmails.push(email);
+  await page.goto("/signup");
+  await page.getByLabel("Organization name").fill(`Settings Co ${tag}`);
+  await page.getByLabel("Your name").fill("Owner");
+  await page.getByLabel("Work email").fill(email);
+  await page.getByLabel(/^Password/).fill("password123");
+  await page.getByRole("button", { name: "Create account" }).click();
+  await page.waitForURL("**/onboarding");
+  await page.goto("/dashboard");
   try {
     // Settings: quadrant threshold, with validation message for a bad value
     await page.getByRole("link", { name: "Settings" }).click();
@@ -149,10 +156,7 @@ test("org settings, logo, calendar holidays, theme toggle and project filters", 
     await page.getByRole("link", { name: "Clear" }).click();
     await expect(page.getByText("No projects match these filters.")).toHaveCount(0);
   } finally {
-    await prisma.organization.update({
-      where: { id: before.id },
-      data: { quadrantThreshold: before.quadrantThreshold, logoUrl: before.logoUrl },
-    });
+    // Nothing to restore: the organization is deleted in afterAll.
   }
 });
 

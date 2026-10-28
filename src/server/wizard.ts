@@ -94,7 +94,7 @@ export async function createProjectFromIntake(actor: Actor, input: IntakeInput) 
 }
 
 /** Wizard edits are only allowed while the project is still being planned, never after baselining. */
-async function loadEditable(actor: Actor, projectId: string) {
+export async function loadEditable(actor: Actor, projectId: string) {
   const { project, ctx } = await loadProjectAccess(actor, projectId);
   assertProjectPermission(ctx, "project:edit");
   if (project.status !== "DRAFT" && project.status !== "PLANNING") {

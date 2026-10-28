@@ -278,7 +278,7 @@ Detailed history, decisions, known bugs and the next-phase starting point are in
 - [x] Phase 2 — AI provider layer: 8 adapters (OpenAI-compatible x4, Anthropic, Gemini, Bedrock, Mock), orchestrator (validation retries, fallback chain, template fallback, caps, rate limits, usage log), encrypted keys, Admin AI UI
 - [x] Phase 3 — wizard Steps 1-3 (intake with autosave, clarifying questions, WBS generation + editor), 13 built-in templates, PMBOK standard items/gates enforcement
 - [x] Pre-Phase-4 hardening — Docker migrations, AUTH_URL, savePlan standard-item enforcement, live-test script, org settings/onboarding/calendars/team/theme (see section 16)
-- [ ] Phase 4 — stakeholders (library, AI suggestions, power/interest grid)
+- [x] Phase 4 — stakeholders (library, AI suggestions, power/interest grid; see section 18)
 - [ ] Phase 5 — scheduling engine + unit tests, calendar, Steps 5–6, Gantt, feasibility warning
 - [ ] Phase 6 — RACI, risk register + heat map, communication plan
 - [ ] Phase 7 — baseline, progress tracking, dashboard, auto re-planning diff
@@ -341,3 +341,13 @@ Detailed history, decisions, known bugs and the next-phase starting point are in
 - **429 and 503 are retried with backoff** inside the orchestrator (`src/lib/ai/retry.ts`, `AI_RETRY_*` env vars) and are not validation failures. A provider asking for a very long wait (daily quota) falls through to the next provider immediately.
 - **Tests must never reach a real provider.** Unit and integration setups blank all provider variables (`tests/helpers/clear-provider-env.ts`); the Playwright dev server gets blank ones; only `npm run test:live` uses real keys from `.env`. File names containing `gemini-` followed by letters trip the hardcoded-model guard; name helpers `...-for-gemini` instead.
 - **Standard-item matching** (`src/lib/plan/standard-match.ts`): an AI activity is adopted as a PMBOK standard item by exact name or a known alias after stripping leading action verbs, never by substring, and never across gate/artifact. A real model's new wording for a standard item shows up as a duplicate; add the alias and a test built from the real name. The WBS prompt (`generate-wbs@2`) also asks for the exact standard names.
+
+## 18. Phase 4 notes (stakeholders)
+
+- **Layout:** `src/lib/stakeholders/` (`model.ts` pure rules, `suggest.ts` defaults/fallback/AI mapping), `src/lib/ai/schema/stakeholders.ts` + `prompts/stakeholders.ts` + `capabilities/stakeholders.ts`, `src/server/stakeholders.ts` (register) and `stakeholder-library.ts` (Org Admin CRUD), `src/components/wizard/stakeholders-step.tsx` and `src/components/stakeholders/power-interest-grid.tsx`, admin screen `/admin/library`.
+- **The quadrant is always derived** with `quadrantFor(power, interest, org.quadrantThreshold)`: on save, on every read, in the grid. Never store or trust a quadrant from the AI or the client. "High" is at or above the threshold (default 4, Org Admin setting).
+- **Register saves mirror `savePlan`**: ids in a payload are untrusted (existing ids must belong to this project, `new-` ids are created), linked users must be in the actor's org, `loadEditable` gates every write, every save is audited. Generation only ADDS roles that are missing; it never overwrites edits.
+- **AI output is untrusted**: `stakeholdersFromAI` drops duplicates, ignores a `libraryRole` that is not in the library, uses the library's canonical name and external flag, and discards the model's quadrant. Stakeholder names are roles or groups, never invented people.
+- **New capability schemas** go in `src/lib/ai/schema/`: the Gemini sanitizer tests discover them with a glob and cover them automatically. Add the capability to `tests/live/providers.live.test.ts` too (it must not pass while the capability fails), but do not run live tests unless asked.
+- **Grid interaction**: pointer drag (dnd-kit, give every `DndContext` a stable `id`), arrow keys on a focused chip (focus is restored after the chip moves quadrant), and the register's quadrant select. Browser tests: `tests/e2e/stakeholders.spec.ts`.
+- **E2E isolation**: tests that change org-wide settings must use their own throwaway organization (sign up in the test, delete in `afterAll`); the shared demo org's threshold must stay 4.

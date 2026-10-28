@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { ZodType } from "zod";
 import * as wizardSchemas from "@/lib/ai/schema/wizard";
+import { suggestStakeholdersSchema } from "@/lib/ai/schema/stakeholders";
 import { toJsonSchema } from "@/lib/ai/json";
 import { AIValidationError } from "@/lib/ai/errors";
 import { createProvider } from "@/lib/ai/providers";
@@ -12,13 +13,20 @@ import {
 import { newState, startFakeAI } from "../../helpers/fake-ai-server";
 
 /**
- * Every Zod schema exported from src/lib/ai/schema/ is covered automatically:
- * today the wizard ones (clarifying questions, WBS, section activities). The
- * stakeholder, RACI and risk schemas do not exist yet (Phases 4 and 6); when
- * they are added to that folder they join this suite with no edits.
+ * EVERY Zod schema exported from ANY file in src/lib/ai/schema/ is covered
+ * automatically (the files are discovered with a glob, not listed): today the
+ * wizard schemas (clarifying questions, WBS, section activities) and the
+ * stakeholder schema. A RACI or risk schema added to that folder in a later phase
+ * joins this suite with no edits. The test below fails if the folder is empty.
  */
-const REAL_SCHEMAS = (Object.entries(wizardSchemas) as [string, unknown][]).filter(
-  (e): e is [string, ZodType] => e[1] instanceof ZodType
+const modules = import.meta.glob("../../../src/lib/ai/schema/*.ts", { eager: true }) as Record<
+  string,
+  Record<string, unknown>
+>;
+const REAL_SCHEMAS = Object.entries(modules).flatMap(([file, mod]) =>
+  Object.entries(mod)
+    .filter((e): e is [string, ZodType] => e[1] instanceof ZodType)
+    .map(([name, schema]) => [`${file.split("/").pop()}:${name}`, schema] as [string, ZodType])
 );
 
 type Json = Record<string, unknown>;
@@ -40,12 +48,14 @@ function shape(node: unknown, path = "$", out: string[] = []): string[] {
 }
 
 describe("sanitizeSchemaForGemini: the real capability schemas", () => {
-  it("covers at least the three wizard schemas", () => {
+  it("covers the wizard schemas and the stakeholder schema", () => {
     expect(REAL_SCHEMAS.map(([n]) => n)).toEqual(
       expect.arrayContaining([
-        "clarifyingQuestionsSchema",
-        "generateWbsSchema",
-        "sectionActivitiesSchema",
+        "wizard.ts:clarifyingQuestionsSchema",
+        "wizard.ts:generateWbsSchema",
+        "wizard.ts:sectionActivitiesSchema",
+        "stakeholders.ts:suggestStakeholdersSchema",
+        "stakeholders.ts:aiStakeholderSchema",
       ])
     );
   });
@@ -210,5 +220,97 @@ describe("Gemini adapter: sanitized request, full Zod validation on the answer",
     state.answer = { workstreams: [ws(1), ws(2), ws(3)] };
     const { data } = await gemini().generateStructured(request());
     expect(data.workstreams).toHaveLength(3);
+  });
+});
+
+describe("the stakeholder schema through the sanitizer and the Gemini adapter", () => {
+  const sanitized = () =>
+    sanitizeSchemaForGemini(toJsonSchema(suggestStakeholdersSchema) as Json) as Json;
+
+  it("loses its bounds but keeps them as hints for the model", () => {
+    const text = JSON.stringify(sanitized());
+    expect(findDroppedKeywords(sanitized())).toEqual([]);
+    expect(text).toContain("3 to 25 items");
+    expect(text).toContain("value 1 to 5"); // power and interest
+    expect(text).not.toMatch(/"(minItems|maxItems|minimum|maximum|maxLength)"/);
+  });
+
+  it("keeps every field, the enums and the nullable libraryRole", () => {
+    const text = JSON.stringify(sanitized());
+    for (const f of [
+      "name",
+      "roleTitle",
+      "libraryRole",
+      "isExternal",
+      "power",
+      "interest",
+      "attitude",
+      "concerns",
+      "engagementStrategy",
+      "suggestedQuadrant",
+    ])
+      expect(text).toContain(`"${f}"`);
+    for (const e of ["SUPPORTER", "RESISTANT", "MANAGE_CLOSELY", "KEEP_INFORMED"])
+      expect(text).toContain(e);
+    expect(text).toContain('"null"');
+  });
+
+  describe("over HTTP with the real Gemini adapter", () => {
+    const state = newState();
+    let url = "";
+    let close: () => Promise<void>;
+    beforeAll(async () => {
+      const srv = await startFakeAI(state);
+      url = srv.url;
+      close = srv.close;
+    });
+    afterAll(() => close());
+
+    const gemini = () =>
+      createProvider({
+        providerId: "GEMINI",
+        credentials: { apiKey: "test-key-1234" },
+        baseUrl: url,
+      });
+    const request = () => ({
+      system: "s",
+      messages: [{ role: "user" as const, content: "stakeholders" }],
+      schema: suggestStakeholdersSchema,
+      schemaName: "stakeholders",
+      model: "any-model",
+    });
+    const one = (over: Record<string, unknown> = {}) => ({
+      name: "CFO / Finance",
+      roleTitle: "Approves budget",
+      libraryRole: null,
+      isExternal: false,
+      power: 4,
+      interest: 3,
+      attitude: "NEUTRAL",
+      concerns: "Budget",
+      engagementStrategy: "Monthly update",
+      suggestedQuadrant: "KEEP_SATISFIED",
+      ...over,
+    });
+
+    it("sends a bound-free schema and accepts a valid answer", async () => {
+      state.requests.length = 0;
+      state.answer = { stakeholders: [one(), one({ name: "Sponsor" }), one({ name: "Legal" })] };
+      const { data } = await gemini().generateStructured(request());
+      expect(data.stakeholders).toHaveLength(3);
+      const sent = state.requests.find((r) => r.path.includes(":generateContent"))!;
+      expect(findDroppedKeywords(sent.body.generationConfig.responseJsonSchema)).toEqual([]);
+    });
+
+    it("the removed rules are still enforced afterwards: too few stakeholders, and a score of 9", async () => {
+      state.answer = { stakeholders: [one(), one()] };
+      await expect(gemini().generateStructured(request())).rejects.toBeInstanceOf(
+        AIValidationError
+      );
+      state.answer = { stakeholders: [one(), one(), one({ power: 9 })] };
+      await expect(gemini().generateStructured(request())).rejects.toBeInstanceOf(
+        AIValidationError
+      );
+    });
   });
 });

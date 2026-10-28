@@ -36,6 +36,9 @@ export default async function AppLayout({ children }: { children: React.ReactNod
           {hasOrgPermission(actor.role, "org:manage_calendars") && (
             <Link href="/admin/calendars">Calendars</Link>
           )}
+          {hasOrgPermission(actor.role, "org:manage_library") && (
+            <Link href="/admin/library">Stakeholder library</Link>
+          )}
           {hasOrgPermission(actor.role, "org:manage_ai") && (
             <Link href="/admin/ai">AI providers</Link>
           )}

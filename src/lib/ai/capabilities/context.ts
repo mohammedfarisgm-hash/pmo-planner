@@ -22,8 +22,10 @@ export interface ProjectContext {
   clarifications: { question: string; answer: string }[];
   /** Working calendar summary (the AI is told this only so durations are sensible; it never computes dates). */
   calendar?: { workingDays: string; note: string };
-  /** Org stakeholder library role names (used by the stakeholder capability in Phase 4). */
-  stakeholderLibrary?: string[];
+  /** The organization's stakeholder library, offered first to the stakeholder capability. */
+  stakeholderLibrary?: { role: string; external: boolean; concerns: string | null }[];
+  /** Score (1-5) from which power or interest counts as high (the org's threshold). */
+  highThreshold?: number;
 }
 
 export interface ProjectLike {
@@ -44,7 +46,7 @@ export interface ProjectLike {
 export function buildContext(
   project: ProjectLike,
   answers: { question: string; answer: string | null; skipped: boolean }[],
-  extra: Pick<ProjectContext, "stakeholderLibrary"> = {}
+  extra: Pick<ProjectContext, "stakeholderLibrary" | "highThreshold"> = {}
 ): ProjectContext {
   const amount = project.budgetAmount == null ? null : Number(project.budgetAmount.toString());
   return {

@@ -1,6 +1,6 @@
 # PMO Planner: Progress Log
 
-Status: Phases 0 to 3 are complete, plus a pre-Phase-4 hardening pass (section 1a). Phase 4 is next and has not been started.
+Status: Phases 0 to 4 are complete, plus a pre-Phase-4 hardening pass (section 1a) and the real-provider fixes (section 1b). Phase 5 (scheduling engine, calendar, Steps 5-6, Gantt) is next and has not been started.
 For architecture and conventions read `CLAUDE.md`; the functional spec is `docs/SPEC.md` (verbatim copy of the original brief); this file is the project history, open issues and next steps.
 
 ## 1. Summary
@@ -11,15 +11,16 @@ For architecture and conventions read `CLAUDE.md`; the functional spec is `docs/
 | 1 | `1fbdb20` | Auth, RBAC, tenant isolation, audit log, seed | Done |
 | 2 | `16bb6fc` | Provider-agnostic AI layer, orchestrator, Admin AI settings | Done |
 | 3 | `a22d66e` | Wizard Steps 1-3, WBS editor, 13 templates, PMBOK enforcement | Done |
-| 4-10 | n/a | Stakeholders, scheduler/Gantt, RACI/risks, baseline/tracking, exports, templates, i18n/E2E | Not started |
+| 4 | see git log | Stakeholder library screen, AI stakeholder suggestions, power/interest grid, wizard Step 4 | Done (section 1c) |
+| 5-10 | n/a | Scheduler/Gantt, RACI/risks, baseline/tracking, exports, templates, i18n/E2E | Not started |
 
 Phase 2 was amended after its first commit (to remove a stray `.dev.log`), so its hash is `16bb6fc`, not the `e73ad5c` quoted earlier in chat. The Phase 1 commit still contains that `.dev.log` in history; harmless, `*.log` is now gitignored.
 
 **Test status after the hardening pass** (full `npm run ci`, all green, run on this machine):
-- 407 unit tests passed, 2 skipped (13 files)
-- 90 integration tests passed against a real PostgreSQL (5 files)
-- 8 Playwright tests passed in real Chromium
-- `npm run test:live` (not part of ci): 6 tests passed against real Gemini, 30 skipped (providers without keys)
+- 465 unit tests passed, 2 skipped (15 files)
+- 115 integration tests passed against a real PostgreSQL (6 files)
+- 16 Playwright tests passed in real Chromium (run twice in a row to check stability)
+- `npm run test:live` (not part of ci): last run (before Phase 4) 6 tests passed against real Gemini. A stakeholder-schema live test was added in Phase 4 and has **not been run** (no live AI calls were made in Phase 4, as instructed).
 - typecheck, ESLint, Prettier, the hardcoded-model guard and `prisma validate` and `next build` all pass
 
 Tests added per phase: Phase 1 = 21 unit + 18 integration; Phase 2 = 112 unit (+2 skipped) + 20 integration; Phase 3 = 169 unit + 26 integration + 2 E2E. The smoke test is from Phase 0. The hardening pass added 11 unit, 26 integration and 5 E2E tests.
@@ -52,7 +53,6 @@ Spec gaps closed (from the audit):
 - App title was still "Create Next App"; now "PMO Planner".
 
 Still not done (deliberately left):
-- Stakeholder library admin screen: it is Phase 4 item 2.
 - "Regenerate with..." provider picker in the UI (optional in the spec; API supports it).
 - My Tasks (needs assignments and progress, Phase 7), Template Library (Phase 9), the rest of the project workspace tabs (built phase by phase), dashboards.
 - Keyboard-accessible alternative for the WBS drag (dnd-kit's keyboard sensor is enabled but untested).
@@ -77,6 +77,30 @@ Verified on real output: the first re-run removed 10 of 11 duplicates and expose
 **What the real plans are like:** sensible and conference-specific (venue RFP and contract, registration portal, speaker recruitment, AV procurement, catering), with realistic three-point durations and role owners. Weaknesses seen on the lighter model: no explicit "run the event, day 1 and day 2" activity in one run, and some on-site activities lumped into single tasks. These are prompt-quality items to judge on a stronger model, not validation failures.
 
 **Free-tier quota note:** Gemini's free tier is about 20 requests per day per model and 5 per minute. A day of testing exhausted `gemini-3.5-flash`; quotas are per model, so the trial ran on another model. Models are set in `.env`, never in code. A paid key avoids this. The key that was pasted into chat for the trial should be rotated.
+
+## 1c. Phase 4: stakeholders
+
+**Built**
+- **Pure logic** (`src/lib/stakeholders/`, 98% coverage): `quadrantFor(power, interest, threshold)`, `placeInQuadrant` (the move used by the grid), register validation (power and interest are integers 1-5), role-name matching, the type- and scale-aware no-AI fallback, and the mapping of untrusted AI output into rows.
+- **Org threshold**: "high" means a score at or above `Organization.quadrantThreshold` (default 4, an Org Admin setting made before this phase). It is applied everywhere: on save, on every read, in the grid, in the AI prompt (`highThreshold`) and when dragging. **The quadrant is never taken from the AI or the client**: the AI's `suggestedQuadrant` is discarded (and a note says when it disagreed), a client-sent `quadrant` is ignored, and changing the org threshold re-derives every project's quadrants on the next read.
+- **AI capability `suggestStakeholders`** (`src/lib/ai/capabilities/stakeholders.ts`, prompt `suggest-stakeholders@1`, schema `src/lib/ai/schema/stakeholders.ts`): goes through `runCapability` (retries, fallback chain, template fallback, usage log, 429/503 backoff). The org library is passed in and the prompt says library roles first, then the spec's private-sector defaults, then anything project-specific. Output: name, role on this project, library role, internal/external, power, interest, attitude, concerns, engagement strategy, suggested quadrant. A Mock fixture exists, so dev, tests and demos work with no key. An answer with fewer than 3 distinct stakeholders is re-prompted.
+- **Gemini sanitizer**: the stakeholder schema is covered. The sanitizer tests now discover every schema file in `src/lib/ai/schema/` with a glob (wizard and stakeholders today; RACI and risk schemas join automatically), plus explicit stakeholder checks and an over-HTTP test through the real Gemini adapter proving the removed rules (3 to 25 items, scores 1 to 5) are still enforced by Zod.
+- **No-AI fallback** (`templateStakeholders`): library roles first (their concerns kept; a library role matching a default takes its starting scores; an organization-specific role is always included with neutral scores), then the 19 spec defaults filtered by type and scale (Board only for Enterprise, Regulators only where approvals are likely). Verified for every project type and scale.
+- **Service layer** (`src/server/stakeholders.ts`, `src/server/stakeholder-library.ts`): edit rights and DRAFT/PLANNING required (`loadEditable`); a save synchronises the whole register in one transaction (existing ids must belong to this project, new ids get server ids, a linked user must belong to the actor's org, quadrant derived), audited. "Suggest more" only adds roles not already in the register and never overwrites edits. Library CRUD needs `org:manage_library` (Org Admin), is audited, validated, unique per organization by role name (any spelling), capped at 200 roles.
+- **UI**: Org Admin **Stakeholder library** screen (`/admin/library`, in the nav). Wizard **Step 4**: suggestions on first visit with streaming progress, then an editable register (name, role, power, interest, attitude, quadrant select, concerns, engagement strategy, internal/external, link to an org user, contact email; add, remove, "Suggest more"), autosave, read-only when the project cannot be edited, and the **power/interest grid**: four quadrants, chips you drag with the pointer (dnd-kit, stable context id), or move with the arrow keys on a focused chip (up/down power, left/right interest, focus stays on the chip), or via the quadrant select in the register.
+
+**Tests added**: 58 unit (model, suggest, sanitizer), 25 integration, 8 Playwright. Integration covers library permissions, isolation and audit; register round trip, ordering, forged quadrant, threshold change, linked-user and foreign-id checks, other organization, baselined project, cascade delete; Mock-provider suggestions; and, through a real adapter against the fake server, library and threshold reaching the model, canonical library names, garbage then template fallback, and re-prompting. **Mutation-checked**: disabling each of six guards (foreign stakeholder id, linked-user org check, library permission, library ownership, server-derived quadrant, editable-state guard) makes a test fail. Playwright covers first-visit suggestions, a real pointer drag with persistence, the keyboard path, register editing and persistence, read-only mode, the org threshold flowing from Settings into the grid, and the library screen.
+
+**Bugs found by the browser tests and fixed**: keyboard focus was lost when a chip changed quadrant; a newly added row's details collapsed after the first autosave (its id changed); and the existing admin settings test changed the shared demo org's threshold, which made parallel runs flaky (it now uses its own throwaway organization).
+
+**Decisions made in this phase**
+- Register order is creation order (no manual reordering); new rows get increasing timestamps because a transaction shares one `now()`.
+- The grid is the spec's 2x2, not 5x5; exact scores are edited in the register.
+- The same person may be linked to several stakeholder roles.
+- Library roles carry only name, internal/external and default concerns (no default scores); scores are assessed per project.
+- Stakeholder names are roles or groups ("CFO / Finance"), never invented personal names; real people are linked afterwards.
+
+**Not verified**: stakeholder suggestions from a REAL model have not been tried (no live calls were made). The prompt, schema and sanitizer are tested against the fake server and the real Gemini adapter code path, but real output quality, and Gemini's acceptance of this schema, are unconfirmed until `npm run test:live` is run.
 
 ## 2. What was built
 
@@ -158,6 +182,12 @@ Items 1, 2, 7, 8, 9, 13 from the earlier list are fixed (see section 1a). What r
 11. **Logo is stored as a data URL in the database column** (max 150 KB). Fine for V1; move to object storage if logos get larger or are needed in exports at scale.
 12. **Playwright E2E and the dev server share the demo org.** The admin E2E test restores the settings it changes and deletes the orgs it creates, but a crash mid-test could leave the demo threshold at 5 or a leftover org; re-seeding fixes the demo org.
 
+**Phase 4 follow-ups**
+- Stakeholder suggestions from a real model are untried (see section 1c).
+- `Stakeholder.linkedUserId` has no Prisma relation (it is validated in the service instead); a hard foreign key would need a migration.
+- The register has no manual ordering and the grid is 2x2 only.
+- The stakeholder library has no per-role default power/interest.
+
 **Security/hardening not done**
 13. No login rate limiting or account lockout, no email verification, no password reset (needs an email provider decision).
 14. Demo seed password `Demo1234!` is public in the repo.
@@ -185,27 +215,21 @@ npx prisma migrate deploy && npm run db:seed
 npm run ci                # SKIP_E2E=1 / SKIP_INTEGRATION=1 to skip steps
 ```
 
-## 6. What Phase 4 should start with
+## 6. What Phase 5 should start with
 
-Phase 4 scope (spec): stakeholder library, AI suggestions, power/interest grid, wizard Step 4.
+Phase 5 scope (spec): scheduling engine with full unit tests, calendar, wizard Steps 5-6, Gantt, feasibility warning.
 
 **Before writing code**
-1. Run the baseline above and confirm `npm run ci` is green on a clean checkout.
-2. Real-provider check: done once for Gemini (section 1b). Re-run `npm run test:live` after any prompt, schema or adapter change.
-3. Duplicated standard artifacts: fixed (section 1b). Optional: judge plan quality on a stronger model than the lighter one used for the trial.
+1. Run the baseline and confirm `npm run ci` is green on a clean checkout.
+2. Run `npm run test:live` once to confirm Gemini accepts the stakeholder schema (the live test exists but has not been run), then re-judge real stakeholder quality.
+3. `gantt-task-react` has never been rendered and declares a React 18 peer dependency: render a tiny chart first and decide whether to keep it.
 
 **Build order**
-1. **Pure logic first, with unit tests** in `src/lib/stakeholders/`: quadrant from power/interest as a deterministic function that takes the org's `quadrantThreshold` (default 4, already stored; never the AI), validation (power and interest are integers 1-5), and mapping of the AI/library output to `Stakeholder` rows. The AI may suggest a quadrant, but the stored value is always recomputed from power and interest.
-2. **Stakeholder library admin** (`StakeholderLibraryEntry` model and the 19 seeded entries already exist): CRUD page under `/admin`, permission `org:manage_library` (already defined), audit-logged, tenant-scoped.
-3. **`suggestStakeholders` capability**, using `runCapability` (never call a provider directly). `ProjectContext.stakeholderLibrary` already exists for passing library roles. Output schema uses `.nullable()`. Add a type/scale-aware template fallback (Board for Enterprise, Regulators where relevant) and register a Mock fixture in `capabilities/fixtures.ts`. Library entries first, then private-sector defaults.
-4. **Service layer** in `src/server/` taking an `Actor`, reusing `loadProjectAccess` and the wizard's DRAFT/PLANNING guard. Treat client-supplied ids as untrusted, as `savePlan` does.
-5. **Step 4 UI**: accept/edit/remove/add stakeholders, map to a real user (`linkedUserId` has no Prisma relation yet; add one or validate it is in the same org), engagement strategy and concerns. Replace the placeholder branch in `src/app/(app)/projects/[projectId]/wizard/[step]/page.tsx`, and have Step 3 "Next" already navigate there.
-6. **Power/interest 2x2 grid** with draggable stakeholders that update the register (reuse `@dnd-kit`, with a stable `DndContext id`). Add a keyboard path and a browser test (the WBS pointer-drag test in `tests/e2e/wizard.spec.ts` is the pattern).
-7. **Isolation and mutation tests** like Phase 3: another org cannot read or edit stakeholders; each guard removed makes a test fail.
-
-**Design notes for later phases**
-- Phase 5 gates need "an approver from the stakeholders", and Phase 6 RACI needs stakeholders as columns. `PlanActivity.ownerRole` is free text; consider matching it to `Stakeholder.roleTitle` so owners resolve to stakeholders.
-- Phase 5 calendars: the calendar admin stores holidays as UTC-midnight dates; the scheduler should read them as calendar days (`toISOString().slice(0, 10)`), never through local time.
+1. **Pure scheduler first** in `src/lib/scheduler/` with at least 90% coverage: working-day calendar (`isWorkingDay`, `addWorkingDays`, `workingDaysBetween`; weekend days default Fri+Sat; holidays and blackouts), dependency graph (reuse `src/lib/plan/graph.ts` cycle detection), CPM forward/backward pass with total float, PERT (O+4M+P)/6 with a most-likely option, fit-to-window with buffer, feasibility warning with the five resolution previews, auto re-plan diff.
+2. **Calendar data**: holidays are stored as UTC-midnight dates (`Holiday.date`); read them as `YYYY-MM-DD` and never through local time. Project-specific blackouts use `Holiday.projectId`.
+3. **Gate approvers come from the stakeholder register** (now exists): each of the four gates needs an approver chosen from the project's stakeholders. `PlanActivity.ownerRole` is still free text; consider matching it to a stakeholder's name so owners resolve to stakeholders (Phase 6 RACI needs stakeholders as columns too).
+4. Steps 5 (timeline) and 6 (schedule + Gantt + feasibility) replace the placeholder branch in `src/app/(app)/projects/[projectId]/wizard/[step]/page.tsx`; Step 4's "Next" already navigates to step 5.
+5. Keep the AI out of dates: the AI proposes durations and links, only the scheduler computes dates. The estimateFeasibility capability (if used for the "what to defer" suggestions) must also go through `runCapability`, with its schema in `src/lib/ai/schema/` (the sanitizer tests pick it up automatically).
 
 ## 7. Decisions (resolved)
 
