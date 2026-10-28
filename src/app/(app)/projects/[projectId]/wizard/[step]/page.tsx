@@ -1,4 +1,3 @@
-import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { prisma } from "@/lib/db/prisma";
 import { requireActor } from "@/lib/auth/session";
@@ -9,10 +8,11 @@ import { WbsEditor } from "@/components/wizard/wbs-editor";
 import { StakeholdersStep } from "@/components/wizard/stakeholders-step";
 import { TimelineStep } from "@/components/wizard/timeline-step";
 import { ScheduleStep } from "@/components/wizard/schedule-step";
-import { WizardShell, STEP_TITLES } from "@/components/wizard/wizard-shell";
+import { ReviewStep } from "@/components/wizard/review-step";
 import { loadPlan, loadWizard, WIZARD_STEPS } from "@/server/wizard";
 import { loadStakeholders } from "@/server/stakeholders";
 import { computeScheduleView, loadTimeline } from "@/server/schedule";
+import { loadComms, loadRaci, loadRisks } from "@/server/governance";
 import type { ProjectScaleName, ProjectType } from "@/lib/plan/project-types";
 
 export default async function WizardStepPage({
@@ -133,19 +133,44 @@ export default async function WizardStepPage({
     );
   }
 
-  // Step 7 arrives in a later phase; the shell and navigation already exist.
+  const [raci, risks, comms] = await Promise.all([
+    loadRaci(actor, projectId),
+    loadRisks(actor, projectId),
+    loadComms(actor, projectId),
+  ]);
   return (
-    <WizardShell projectId={project.id} step={step} reached={project.wizardStep}>
-      <div className="max-w-xl space-y-4">
-        <h2 className="text-xl font-semibold">{STEP_TITLES[step - 1]}</h2>
-        <p className="text-muted-foreground">
-          This step is built in a later phase. Your work breakdown is saved and you can return to it
-          at any time.
-        </p>
-        <Link href={`/projects/${project.id}/wizard/3`} className="underline">
-          Back to work breakdown
-        </Link>
-      </div>
-    </WizardShell>
+    <ReviewStep
+      projectId={project.id}
+      reached={project.wizardStep}
+      canEdit={raci.canEdit && editable}
+      data={{
+        // Generating refreshes the page; a changed key remounts that tab alone (the chosen tab stays).
+        keys: {
+          raci: [
+            raci.cells.length,
+            raci.cells.reduce(
+              (n, c) => n + c.role.charCodeAt(0) + c.activityId.charCodeAt(c.activityId.length - 1),
+              0
+            ),
+            raci.stakeholders.length,
+          ].join("|"),
+          risks: risks.rows.map((r) => r.id).join(","),
+          comms: comms.rows.map((r) => r.id).join(","),
+        },
+        raci: {
+          activities: raci.activities,
+          stakeholders: raci.stakeholders,
+          cells: raci.cells,
+          violationCount: raci.violations.length,
+        },
+        risks: { rows: risks.rows, workstreams: risks.workstreams, activities: risks.activities },
+        comms: {
+          rows: comms.rows,
+          stakeholders: comms.stakeholders,
+          meetings: comms.meetings,
+          hasTimeline: comms.hasTimeline,
+        },
+      }}
+    />
   );
 }

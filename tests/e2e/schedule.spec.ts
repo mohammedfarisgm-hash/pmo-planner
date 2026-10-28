@@ -1,9 +1,7 @@
 import "dotenv/config";
 import { PrismaClient } from "@prisma/client";
 import { expect, test, type Page } from "@playwright/test";
-import { renumber } from "@/lib/plan/ops";
-import { ensureStandardItems } from "@/lib/plan/standard";
-import { templatePlan } from "@/lib/plan/templates";
+import { seedPlan as seedPlanInto } from "../helpers/seed-plan";
 
 /**
  * Phase 5 in a real browser: the timeline step, the schedule with its Gantt chart, the
@@ -27,60 +25,6 @@ async function login(page: Page, email: string) {
   await page.getByLabel("Password").fill("Demo1234!");
   await page.getByRole("button", { name: "Sign in" }).click();
   await page.waitForURL("**/dashboard");
-}
-
-/** Writes the built-in event plan, with PMBOK items and gates, into a project (same shape the wizard saves). */
-async function seedPlan(projectId: string) {
-  const plan = renumber(ensureStandardItems(templatePlan("EVENT_CONFERENCE")));
-  const ws = new Map<string, string>();
-  for (const [i, w] of plan.workstreams.entries()) {
-    const c = await prisma.workstream.create({
-      data: { projectId, name: w.name, description: w.description || null, order: i },
-    });
-    ws.set(w.id, c.id);
-  }
-  const ids = new Map<string, string>();
-  for (const [i, a] of plan.activities.entries()) {
-    const c = await prisma.activity.create({
-      data: {
-        projectId,
-        workstreamId: ws.get(a.workstreamId)!,
-        wbsCode: a.wbsCode,
-        name: a.name,
-        description: a.description || null,
-        deliverable: a.deliverable || null,
-        processGroup: a.processGroup,
-        durationO: a.durationO,
-        durationM: a.durationM,
-        durationP: a.durationP,
-        effortHours: a.effortHours,
-        ownerRole: a.ownerRole || null,
-        isMilestone: a.isMilestone,
-        isGate: a.isGate,
-        standardKey: a.standardKey,
-        order: i,
-      },
-    });
-    ids.set(a.id, c.id);
-  }
-  for (const a of plan.activities)
-    if (a.parentId)
-      await prisma.activity.update({
-        where: { id: ids.get(a.id)! },
-        data: { parentId: ids.get(a.parentId)! },
-      });
-  await prisma.dependency.createMany({
-    data: plan.activities.flatMap((a) =>
-      a.dependencies.map((d) => ({
-        projectId,
-        successorId: ids.get(a.id)!,
-        predecessorId: ids.get(d.predecessorId)!,
-        type: d.type,
-        lagDays: d.lagDays,
-      }))
-    ),
-  });
-  return plan.activities.length;
 }
 
 async function project(
@@ -111,7 +55,7 @@ async function project(
     },
   });
   await prisma.projectMember.create({ data: { projectId: p.id, userId: owner.id, role: "OWNER" } });
-  const count = await seedPlan(p.id);
+  const count = await seedPlanInto(prisma, p.id);
   if (opts.stakeholders !== false)
     await prisma.stakeholder.createMany({
       data: [
