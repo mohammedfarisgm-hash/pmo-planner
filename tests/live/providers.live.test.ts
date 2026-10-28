@@ -14,6 +14,16 @@ import { suggestStakeholdersSchema } from "@/lib/ai/schema/stakeholders";
 import { STAKEHOLDERS_SYSTEM } from "@/lib/ai/prompts/stakeholders";
 import { stakeholdersFromAI } from "@/lib/stakeholders/suggest";
 import { stakeholderListSchema } from "@/lib/stakeholders/model";
+import { generateRaciSchema } from "@/lib/ai/schema/raci";
+import { generateRisksSchema } from "@/lib/ai/schema/risks";
+import { generateCommPlanSchema } from "@/lib/ai/schema/comms";
+import { RACI_SYSTEM, RISKS_SYSTEM, COMMS_SYSTEM } from "@/lib/ai/prompts/raci-risks-comms";
+import { raciFromAI } from "@/lib/raci/from-ai";
+import { raciListSchema } from "@/lib/raci/model";
+import { risksFromAI } from "@/lib/risks/from-ai";
+import { riskListSchema } from "@/lib/risks/model";
+import { commsFromAI } from "@/lib/comms/from-ai";
+import { commListSchema } from "@/lib/comms/model";
 
 /**
  * Minimal live smoke tests against REAL providers. Run with `npm run test:live`.
@@ -151,6 +161,141 @@ for (const id of PROVIDER_IDS.filter((p): p is ProviderId => p !== "MOCK")) {
       expect(rows.length).toBeGreaterThanOrEqual(3);
       expect(stakeholderListSchema.safeParse(rows).success).toBe(true);
     }, 600_000);
+
+    it("accepts the real RACI, risk and communication-plan schemas and returns valid data", async () => {
+      const ask = (system: string, content: unknown, schema: never, schemaName: string) =>
+        withTransientRetry(
+          () =>
+            provider().generateStructured({
+              system,
+              messages: [{ role: "user", content: JSON.stringify(content) }],
+              schema,
+              schemaName,
+              model: resolved!.model,
+            }),
+          LIVE_RETRY
+        );
+      const stakeholders = [
+        {
+          key: "s1",
+          name: "Project Manager",
+          roleOnProject: "Runs the project",
+          quadrant: "MANAGE_CLOSELY",
+        },
+        {
+          key: "s2",
+          name: "Project Sponsor",
+          roleOnProject: "Funds and approves",
+          quadrant: "MANAGE_CLOSELY",
+        },
+        {
+          key: "s3",
+          name: "Venue Manager",
+          roleOnProject: "Hosts the event",
+          quadrant: "KEEP_INFORMED",
+        },
+      ];
+      const activities = [
+        {
+          key: "a1",
+          wbsCode: "1.1",
+          name: "Book the venue",
+          ownerRole: "Logistics Lead",
+          isGate: false,
+          workstream: "w1",
+        },
+        {
+          key: "a2",
+          wbsCode: "1.2",
+          name: "Plan Approval",
+          ownerRole: "Project Manager",
+          isGate: true,
+          workstream: "w1",
+        },
+      ];
+      const raci = await ask(
+        RACI_SYSTEM,
+        { project: projectContext, stakeholders, activities },
+        generateRaciSchema as never,
+        "raci"
+      );
+      const cells = raciFromAI(
+        raci.data as never,
+        new Map([
+          ["a1", "A1"],
+          ["a2", "A2"],
+        ]),
+        new Map([
+          ["s1", "S1"],
+          ["s2", "S2"],
+          ["s3", "S3"],
+        ])
+      ).cells;
+      expect(cells.length).toBeGreaterThan(0);
+      expect(raciListSchema.safeParse(cells).success).toBe(true);
+
+      const risks = await ask(
+        RISKS_SYSTEM,
+        {
+          project: projectContext,
+          workstreams: [{ key: "w1", name: "Venue and logistics" }],
+          activities,
+        },
+        generateRisksSchema as never,
+        "risks"
+      );
+      const { rows } = risksFromAI(
+        risks.data as never,
+        new Map([["w1", "W1"]]),
+        new Map([
+          ["a1", "A1"],
+          ["a2", "A2"],
+        ]),
+        [{ id: "W1", name: "Venue and logistics" }]
+      );
+      expect(rows.length).toBeGreaterThanOrEqual(2);
+      expect(riskListSchema.safeParse(rows).success).toBe(true);
+
+      const comms = await ask(
+        COMMS_SYSTEM,
+        { project: projectContext, stakeholders },
+        generateCommPlanSchema as never,
+        "comm_plan"
+      );
+      const out = commsFromAI(
+        comms.data as never,
+        new Map([
+          ["s1", "S1"],
+          ["s2", "S2"],
+          ["s3", "S3"],
+        ]),
+        [
+          {
+            id: "S1",
+            name: "Project Manager",
+            isExternal: false,
+            quadrant: "MANAGE_CLOSELY",
+            concerns: "",
+          },
+          {
+            id: "S2",
+            name: "Project Sponsor",
+            isExternal: false,
+            quadrant: "MANAGE_CLOSELY",
+            concerns: "",
+          },
+          {
+            id: "S3",
+            name: "Venue Manager",
+            isExternal: true,
+            quadrant: "KEEP_INFORMED",
+            concerns: "",
+          },
+        ]
+      ).rows;
+      expect(out.length).toBeGreaterThanOrEqual(3);
+      expect(commListSchema.safeParse(out).success).toBe(true);
+    }, 900_000);
   });
 }
 

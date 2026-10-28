@@ -10,6 +10,12 @@ import {
   PlanValidationError,
 } from "@/server/wizard";
 import { generateStakeholders, StakeholderValidationError } from "@/server/stakeholders";
+import {
+  GovernanceError,
+  generateCommsPlan,
+  generateRaci,
+  generateRiskRegister,
+} from "@/server/governance";
 import type { Actor } from "@/server/accounts";
 
 export const runtime = "nodejs";
@@ -20,6 +26,21 @@ const bodySchema = z
     z.object({ task: z.literal("questions"), projectId: z.string().min(1).max(100) }),
     z.object({ task: z.literal("plan"), projectId: z.string().min(1).max(100) }),
     z.object({ task: z.literal("stakeholders"), projectId: z.string().min(1).max(100) }),
+    z.object({
+      task: z.literal("raci"),
+      projectId: z.string().min(1).max(100),
+      replace: z.boolean().optional(),
+    }),
+    z.object({
+      task: z.literal("risks"),
+      projectId: z.string().min(1).max(100),
+      replace: z.boolean().optional(),
+    }),
+    z.object({
+      task: z.literal("comms"),
+      projectId: z.string().min(1).max(100),
+      replace: z.boolean().optional(),
+    }),
     z.object({
       task: z.literal("section"),
       projectId: z.string().min(1).max(100),
@@ -80,6 +101,21 @@ export async function POST(request: Request) {
             repairs: r.notes,
             added: r.added,
           });
+        } else if (body.task === "raci" || body.task === "risks" || body.task === "comms") {
+          const gen =
+            body.task === "raci"
+              ? generateRaci
+              : body.task === "risks"
+                ? generateRiskRegister
+                : generateCommsPlan;
+          const r = await gen(actor, body.projectId, { ...opts, replace: body.replace });
+          send({
+            type: "done",
+            source: r.source,
+            notice: r.notice,
+            repairs: r.notes,
+            added: r.added,
+          });
         } else if (body.task === "plan") {
           const r = await generatePlan(actor, body.projectId, opts);
           send({
@@ -114,7 +150,11 @@ export async function POST(request: Request) {
         if (e instanceof ForbiddenError)
           send({ type: "error", error: "You do not have permission to do that." });
         else if (e instanceof RateLimitError) send({ type: "error", error: e.message });
-        else if (e instanceof PlanValidationError || e instanceof StakeholderValidationError)
+        else if (
+          e instanceof PlanValidationError ||
+          e instanceof StakeholderValidationError ||
+          e instanceof GovernanceError
+        )
           send({ type: "error", error: e.message });
         else {
           console.error("generation failed:", e);

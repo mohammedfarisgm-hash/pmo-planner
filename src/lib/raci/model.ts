@@ -1,0 +1,295 @@
+import { z } from "zod";
+import { roleKey } from "@/lib/stakeholders/model";
+
+/**
+ * RACI matrix: activities down the side, stakeholders across the top. Pure and shared by the
+ * editor, the server and the AI mapping. Rules from the spec: EXACTLY ONE Accountable and AT
+ * LEAST ONE Responsible per activity, with violations flagged.
+ *
+ * A stakeholder holds ONE role per activity (the database enforces it), so the person who is
+ * Accountable cannot also be listed as Responsible for the same activity.
+ */
+
+export const RACI_ROLES = ["RESPONSIBLE", "ACCOUNTABLE", "CONSULTED", "INFORMED"] as const;
+export type RaciRole = (typeof RACI_ROLES)[number];
+
+export const RACI_LETTER: Record<RaciRole, "R" | "A" | "C" | "I"> = {
+  RESPONSIBLE: "R",
+  ACCOUNTABLE: "A",
+  CONSULTED: "C",
+  INFORMED: "I",
+};
+
+export const RACI_LABEL: Record<RaciRole, string> = {
+  RESPONSIBLE: "Responsible",
+  ACCOUNTABLE: "Accountable",
+  CONSULTED: "Consulted",
+  INFORMED: "Informed",
+};
+
+const CYCLE: (RaciRole | null)[] = [null, "RESPONSIBLE", "ACCOUNTABLE", "CONSULTED", "INFORMED"];
+
+/** Click-to-cycle: empty, R, A, C, I, then back to empty. */
+export function nextRole(current: RaciRole | null): RaciRole | null {
+  return CYCLE[(CYCLE.indexOf(current) + 1) % CYCLE.length];
+}
+
+export const MAX_RACI_CELLS = 5000;
+
+export const raciCellSchema = z.object({
+  activityId: z.string().min(1).max(100),
+  stakeholderId: z.string().min(1).max(100),
+  role: z.enum(RACI_ROLES),
+});
+export type RaciCell = z.infer<typeof raciCellSchema>;
+
+export const raciListSchema = z.array(raciCellSchema).max(MAX_RACI_CELLS);
+
+export type RaciViolationKind = "NO_ACCOUNTABLE" | "MULTIPLE_ACCOUNTABLE" | "NO_RESPONSIBLE";
+
+export interface RaciViolation {
+  activityId: string;
+  kind: RaciViolationKind;
+  message: string;
+}
+
+export interface RaciActivity {
+  id: string;
+  wbsCode: string;
+  name: string;
+}
+
+/** Cells for one activity, one per stakeholder: later duplicates are ignored. */
+export function dedupeCells(cells: readonly RaciCell[]): RaciCell[] {
+  const seen = new Set<string>();
+  const out: RaciCell[] = [];
+  for (const c of cells) {
+    const k = `${c.activityId}|${c.stakeholderId}`;
+    if (seen.has(k)) continue;
+    seen.add(k);
+    out.push(c);
+  }
+  return out;
+}
+
+/**
+ * Problems with the matrix. Only the given activities are checked: callers pass the real work
+ * (leaf activities and gates), not summary rows, which only roll up their children.
+ */
+export function validateRaci(
+  activities: readonly RaciActivity[],
+  cells: readonly RaciCell[]
+): RaciViolation[] {
+  const byActivity = new Map<string, RaciCell[]>();
+  for (const c of cells) byActivity.set(c.activityId, [...(byActivity.get(c.activityId) ?? []), c]);
+  const out: RaciViolation[] = [];
+  for (const a of activities) {
+    const mine = byActivity.get(a.id) ?? [];
+    const accountable = mine.filter((c) => c.role === "ACCOUNTABLE").length;
+    const responsible = mine.filter((c) => c.role === "RESPONSIBLE").length;
+    const label = `${a.wbsCode} ${a.name}`.trim();
+    if (accountable === 0)
+      out.push({
+        activityId: a.id,
+        kind: "NO_ACCOUNTABLE",
+        message: `${label}: needs one Accountable person.`,
+      });
+    else if (accountable > 1)
+      out.push({
+        activityId: a.id,
+        kind: "MULTIPLE_ACCOUNTABLE",
+        message: `${label}: has ${accountable} Accountable people; exactly one is allowed.`,
+      });
+    if (responsible === 0)
+      out.push({
+        activityId: a.id,
+        kind: "NO_RESPONSIBLE",
+        message: `${label}: needs at least one Responsible person.`,
+      });
+  }
+  return out;
+}
+
+/** The role a stakeholder has on an activity, or null. */
+export function roleOf(
+  cells: readonly RaciCell[],
+  activityId: string,
+  stakeholderId: string
+): RaciRole | null {
+  return (
+    cells.find((c) => c.activityId === activityId && c.stakeholderId === stakeholderId)?.role ??
+    null
+  );
+}
+
+/** Sets (or, with null, clears) one cell. Setting Accountable moves it: there can only be one. */
+export function setRole(
+  cells: readonly RaciCell[],
+  activityId: string,
+  stakeholderId: string,
+  role: RaciRole | null
+): RaciCell[] {
+  let next = cells.filter(
+    (c) => !(c.activityId === activityId && c.stakeholderId === stakeholderId)
+  );
+  if (role === "ACCOUNTABLE")
+    // The previous Accountable person becomes Responsible rather than silently losing their part.
+    next = next.map((c) =>
+      c.activityId === activityId && c.role === "ACCOUNTABLE"
+        ? { ...c, role: "RESPONSIBLE" as const }
+        : c
+    );
+  if (role) next.push({ activityId, stakeholderId, role });
+  return next;
+}
+
+// ---------------------------------------------------------------------------------------------
+// Deterministic default RACI (the no-AI fallback, and the repair step after the AI)
+// ---------------------------------------------------------------------------------------------
+
+export interface RaciStakeholder {
+  id: string;
+  name: string;
+  /** Power/interest quadrant, derived with the org threshold. */
+  quadrant: "MANAGE_CLOSELY" | "KEEP_SATISFIED" | "KEEP_INFORMED" | "MONITOR";
+}
+
+export interface RaciWorkItem extends RaciActivity {
+  ownerRole: string;
+  isGate: boolean;
+  standardKey: string | null;
+  /** Gate approver chosen in the schedule step, if any. */
+  approverStakeholderId: string | null;
+}
+
+export const PROJECT_MANAGER_NAME = "Project Manager";
+const SPONSOR_NAME = "Project Sponsor";
+
+function pick(list: readonly RaciStakeholder[], name: string) {
+  return list.find((s) => roleKey(s.name) === roleKey(name));
+}
+
+/**
+ * Who is Responsible, Accountable, Consulted and Informed by default.
+ *  - Responsible: the stakeholder named like the activity's owner role, else the Project Manager.
+ *  - Accountable: the Project Manager, or the Sponsor when the PM is the one doing the work. For a
+ *    gate it is the chosen approver (else the Sponsor, else the first stakeholder who is not the
+ *    Responsible one) and the PM prepares it.
+ *  - Consulted: for gates and PMBOK artifacts, up to two "manage closely" stakeholders.
+ *  - Informed: for gates, up to three "keep informed" stakeholders.
+ * The result is valid whenever there are at least two stakeholders.
+ */
+export function defaultRaciFor(
+  items: readonly RaciWorkItem[],
+  stakeholders: readonly RaciStakeholder[]
+): RaciCell[] {
+  const pm = pick(stakeholders, PROJECT_MANAGER_NAME);
+  const sponsor = pick(stakeholders, SPONSOR_NAME);
+  const out: RaciCell[] = [];
+  for (const item of items) {
+    const used = new Set<string>();
+    const add = (stakeholderId: string | undefined | null, role: RaciRole) => {
+      if (!stakeholderId || used.has(stakeholderId)) return false;
+      used.add(stakeholderId);
+      out.push({ activityId: item.id, stakeholderId, role });
+      return true;
+    };
+    const owner = item.ownerRole.trim() ? pick(stakeholders, item.ownerRole) : undefined;
+    const responsible = item.isGate ? (pm ?? owner) : (owner ?? pm);
+    const approver = item.approverStakeholderId
+      ? stakeholders.find((s) => s.id === item.approverStakeholderId)
+      : undefined;
+
+    // Responsible first, so Accountable can never take its place.
+    const r = responsible ?? stakeholders.find((s) => s.id !== approver?.id) ?? stakeholders[0];
+    add(r?.id, "RESPONSIBLE");
+
+    const candidates = item.isGate
+      ? [approver, sponsor, ...stakeholders]
+      : [pm, sponsor, ...stakeholders];
+    const a = candidates.find((s) => s && s.id !== r?.id);
+    add(a?.id, "ACCOUNTABLE");
+
+    if (item.isGate || item.standardKey) {
+      stakeholders
+        .filter((s) => s.quadrant === "MANAGE_CLOSELY" && !used.has(s.id))
+        .slice(0, 2)
+        .forEach((s) => add(s.id, "CONSULTED"));
+    }
+    if (item.isGate)
+      stakeholders
+        .filter((s) => s.quadrant === "KEEP_INFORMED" && !used.has(s.id))
+        .slice(0, 3)
+        .forEach((s) => add(s.id, "INFORMED"));
+  }
+  return out;
+}
+
+/**
+ * Keeps the cells that already satisfy the rules and fills in anything missing from the
+ * deterministic default: the repair step after an AI answer. A missing Accountable can be
+ * promoted from Consulted or Informed, or from several Responsible people (one always stays Responsible); a missing
+ * Responsible likewise never comes from the Accountable person. Returns the repaired cells and a
+ * plain-language list of what was filled in.
+ */
+export function completeRaci(
+  items: readonly RaciWorkItem[],
+  stakeholders: readonly RaciStakeholder[],
+  cells: readonly RaciCell[]
+): { cells: RaciCell[]; repairs: string[] } {
+  let next = dedupeCells(cells);
+  const repairs: string[] = [];
+  const fallback = defaultRaciFor(items, stakeholders);
+  const pm = pick(stakeholders, PROJECT_MANAGER_NAME);
+  const sponsor = pick(stakeholders, SPONSOR_NAME);
+  const mineOf = (id: string) => next.filter((c) => c.activityId === id);
+  for (const item of items) {
+    const label = `${item.wbsCode} ${item.name}`.trim();
+    const def = fallback.filter((c) => c.activityId === item.id);
+    const defId = (role: RaciRole) => def.find((c) => c.role === role)?.stakeholderId;
+
+    const accountable = mineOf(item.id).filter((c) => c.role === "ACCOUNTABLE");
+    if (accountable.length > 1) {
+      // Keep the first Accountable; the others were doing the work too, so they become Responsible.
+      for (const extra of accountable.slice(1))
+        next = setRole(next, item.id, extra.stakeholderId, "RESPONSIBLE");
+      repairs.push(`${label}: kept one Accountable person.`);
+    }
+    if (!mineOf(item.id).some((c) => c.role === "RESPONSIBLE")) {
+      const a = mineOf(item.id).find((c) => c.role === "ACCOUNTABLE")?.stakeholderId;
+      const who = [defId("RESPONSIBLE"), pm?.id, ...stakeholders.map((s) => s.id)].find(
+        (id) => id && id !== a
+      );
+      if (who) {
+        next = setRole(next, item.id, who, "RESPONSIBLE");
+        repairs.push(`${label}: added a Responsible person.`);
+      }
+    }
+    if (!mineOf(item.id).some((c) => c.role === "ACCOUNTABLE")) {
+      const responsible = new Set(
+        mineOf(item.id)
+          .filter((c) => c.role === "RESPONSIBLE")
+          .map((c) => c.stakeholderId)
+      );
+      const who = [
+        defId("ACCOUNTABLE"),
+        pm?.id,
+        sponsor?.id,
+        ...stakeholders.map((s) => s.id),
+      ].find((id) => id && !responsible.has(id));
+      if (who) {
+        next = setRole(next, item.id, who, "ACCOUNTABLE");
+        repairs.push(`${label}: added an Accountable person.`);
+      } else if (responsible.size >= 2) {
+        // Everyone free is already Responsible: promote the Sponsor or Project Manager (or the first
+        // one), leaving at least one Responsible person.
+        const promote = [sponsor?.id, pm?.id, ...responsible].find(
+          (id) => id && responsible.has(id)
+        )!;
+        next = setRole(next, item.id, promote, "ACCOUNTABLE");
+        repairs.push(`${label}: made one of the Responsible people Accountable.`);
+      }
+    }
+  }
+  return { cells: next, repairs };
+}

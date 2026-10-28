@@ -727,3 +727,15 @@ export async function setGateApprover(
     );
   });
 }
+
+/**
+ * The project's working calendar and date window, for features that need real dates from it
+ * (recurring meetings). Needs view access; null until the timeline is complete.
+ */
+export async function loadSchedulingWindow(actor: Actor, projectId: string) {
+  const c = await loadContext(actor, projectId);
+  const p = prepare(c);
+  return p.ok
+    ? { calendar: p.input.calendar, startDay: p.input.startDay, finishDay: p.input.finishDay }
+    : null;
+}

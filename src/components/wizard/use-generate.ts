@@ -16,6 +16,7 @@ type Body =
   | { task: "questions"; projectId: string }
   | { task: "plan"; projectId: string }
   | { task: "stakeholders"; projectId: string }
+  | { task: "raci" | "risks" | "comms"; projectId: string; replace?: boolean }
   | {
       task: "section";
       projectId: string;
