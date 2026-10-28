@@ -12,7 +12,7 @@ export default defineConfig({
   test: {
     environment: "node",
     include: ["tests/integration/**/*.test.ts"],
-    setupFiles: ["./tests/unit/setup.ts", "dotenv/config"],
+    setupFiles: ["./tests/unit/setup.ts", "./tests/helpers/load-env-without-providers.ts"],
     testTimeout: 30_000,
     fileParallelism: false,
   },

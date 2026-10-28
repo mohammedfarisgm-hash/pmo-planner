@@ -15,7 +15,14 @@ export interface FakeState {
   answer: unknown;
   /** Sequence of raw text answers, consumed first (to simulate invalid output). */
   rawAnswers: string[];
-  failWith?: { status: number; message: string };
+  failWith?: {
+    status: number;
+    message: string;
+    /** Extra response headers, e.g. Retry-After. */
+    headers?: Record<string, string>;
+    /** Fail only the first N requests, then behave normally. Omit to fail forever. */
+    times?: number;
+  };
   /** If set, requests carrying response_format get this 400 (simulates no native JSON support). */
   rejectResponseFormat?: boolean;
   requests: {
@@ -43,8 +50,13 @@ function readBody(req: IncomingMessage): Promise<FakeBody> {
   });
 }
 
-function send(res: ServerResponse, status: number, body: unknown) {
-  res.writeHead(status, { "content-type": "application/json" });
+function send(
+  res: ServerResponse,
+  status: number,
+  body: unknown,
+  headers: Record<string, string> = {}
+) {
+  res.writeHead(status, { "content-type": "application/json", ...headers });
   res.end(JSON.stringify(body));
 }
 
@@ -62,10 +74,17 @@ export async function startFakeAI(
     state.requests.push({ path, headers: req.headers, body });
 
     if (state.failWith) {
-      return send(res, state.failWith.status, {
-        error: { message: state.failWith.message, type: "error", code: "error" },
-        message: state.failWith.message,
-      });
+      const f = state.failWith;
+      if (f.times !== undefined && --f.times <= 0) state.failWith = undefined;
+      return send(
+        res,
+        f.status,
+        {
+          error: { message: f.message, type: "error", code: "error" },
+          message: f.message,
+        },
+        f.headers
+      );
     }
 
     // ---- OpenAI-compatible (OpenAI, Azure, OpenRouter, Ollama) ----

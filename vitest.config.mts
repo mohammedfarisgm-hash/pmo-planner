@@ -21,6 +21,6 @@ export default defineConfig({
       reporter: ["text", "html", "lcov"],
       include: ["src/lib/scheduler/**", "src/lib/ai/**", "src/lib/crypto/**", "src/lib/plan/**"],
     },
-    setupFiles: ["./tests/unit/setup.ts"],
+    setupFiles: ["./tests/unit/setup.ts", "./tests/helpers/clear-provider-env.ts"],
   },
 });

@@ -11,6 +11,7 @@ import type {
 } from "../types";
 import { classifyError } from "../errors";
 import { parseStructuredText, toJsonSchema } from "../json";
+import { sanitizeSchemaForGemini } from "./sanitize-for-gemini";
 
 const DEFAULT_TIMEOUT_MS = 60_000;
 
@@ -76,7 +77,8 @@ export class GeminiProvider implements LLMProvider {
   }
 
   async generateStructured<T>(req: StructuredRequest<T>): Promise<{ data: T; usage: Usage }> {
-    const jsonSchema = toJsonSchema(req.schema);
+    // Gemini rejects schemas with many bounds (HTTP 400); the response is still checked against the full Zod schema below.
+    const jsonSchema = sanitizeSchemaForGemini(toJsonSchema(req.schema));
     let res;
     try {
       res = await this.ai.models.generateContent({

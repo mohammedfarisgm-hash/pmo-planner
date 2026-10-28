@@ -334,3 +334,10 @@ Detailed history, decisions, known bugs and the next-phase starting point are in
 - **Team** (`src/server/team.ts`): project creation adds an OWNER `ProjectMember` row; the team list excludes it and it cannot be edited or removed. Members must belong to the same organization.
 - **Onboarding:** `Organization.onboardingCompletedAt`; signup redirects to `/onboarding`, which is fully skippable.
 - **Tests:** E2E tests clean up what they create; `tests/e2e/admin.spec.ts` also scans every response for a canary API key. Use a stable `id` on every `DndContext` (avoids a hydration mismatch).
+
+## 17. Real-provider notes (Gemini trial)
+
+- **Gemini rejects schemas with many bounds** (HTTP 400, no detail). The adapter sends a sanitized schema (`providers/sanitize-for-gemini.ts`): bounds removed from the request, kept as description hints, and the answer is always validated against the full Zod schema. New capability schemas under `src/lib/ai/schema/` are covered by the sanitizer tests automatically; keep them `.nullable()`, never `.optional()`.
+- **429 and 503 are retried with backoff** inside the orchestrator (`src/lib/ai/retry.ts`, `AI_RETRY_*` env vars) and are not validation failures. A provider asking for a very long wait (daily quota) falls through to the next provider immediately.
+- **Tests must never reach a real provider.** Unit and integration setups blank all provider variables (`tests/helpers/clear-provider-env.ts`); the Playwright dev server gets blank ones; only `npm run test:live` uses real keys from `.env`. File names containing `gemini-` followed by letters trip the hardcoded-model guard; name helpers `...-for-gemini` instead.
+- **Known quality issue:** `ensureStandardItems` adopts AI activities as standard items by exact name only, so verb-led AI names ("Draft Project Charter") produce duplicates. See docs/PROGRESS.md section 1b.

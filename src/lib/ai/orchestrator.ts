@@ -7,6 +7,7 @@ import { AIValidationError, classifyError, ProviderError } from "./errors";
 import { correctionMessages } from "./json";
 import { createProvider } from "./providers";
 import { enforceRateLimit } from "./rate-limit";
+import { withTransientRetry, type RetryOptions } from "./retry";
 import type { CapabilityId, LLMProvider, Msg, ProviderId, Usage } from "./types";
 
 /** Validation failures get this many corrective retries on the same model. */
@@ -41,6 +42,8 @@ export interface Deps {
   writeLog: (e: LogEntry) => Promise<void>;
   rateLimit: (orgId: string, userId?: string | null) => void | Promise<void>;
   allowPmOverride: (orgId: string) => Promise<boolean>;
+  /** Overrides for 429/503 backoff (tests inject a fake sleep); defaults come from AI_RETRY_* env vars. */
+  retry?: RetryOptions;
 }
 
 export const realDeps: Deps = {
@@ -209,20 +212,39 @@ export async function runCapability<T, R = T>(
     let messages = req.messages;
     for (let attempt = 0; attempt <= MAX_VALIDATION_RETRIES; attempt++) {
       const started = Date.now();
-      const { signal, clear } = timeoutSignal(t.timeoutMs, req.signal);
       try {
-        const { data, usage } = await provider.generateStructured({
-          system: req.system,
-          messages,
-          schema: req.schema,
-          schemaName: req.schemaName,
-          model: t.model,
-          temperature: t.temperature,
-          maxTokens: t.maxTokens,
-          signal,
-          cacheSystem: provider.capabilities.promptCaching,
-          capability: req.capability,
-        });
+        // 429/503 are waited out here (backoff, Retry-After) and are NOT validation failures:
+        // they use neither the validation retries nor, unless they persist, a fallback provider.
+        const { data, usage } = await withTransientRetry(
+          async () => {
+            // A fresh timeout per try, so time spent waiting does not eat the request's budget.
+            const { signal, clear } = timeoutSignal(t.timeoutMs, req.signal);
+            try {
+              return await provider.generateStructured({
+                system: req.system,
+                messages,
+                schema: req.schema,
+                schemaName: req.schemaName,
+                model: t.model,
+                temperature: t.temperature,
+                maxTokens: t.maxTokens,
+                signal,
+                cacheSystem: provider.capabilities.promptCaching,
+                capability: req.capability,
+              });
+            } finally {
+              clear();
+            }
+          },
+          {
+            ...deps.retry,
+            signal: req.signal,
+            onRetry: ({ retry, waitMs }) =>
+              req.onProgress?.(
+                `${t.target.providerId} is busy, retrying in ${Math.ceil(waitMs / 1000)}s (${retry})...`
+              ),
+          }
+        );
         const latencyMs = Date.now() - started;
         // Domain-level checks. A failure here is treated like a schema failure: retried with the error sent back.
         let result: R;
@@ -259,8 +281,6 @@ export async function runCapability<T, R = T>(
           await fail(latencyMs, `${err.kind}: ${err.message}`);
         }
         break; // next provider in the chain
-      } finally {
-        clear();
       }
     }
     if (i < chain.length - 1) req.onProgress?.("Trying the next provider...");

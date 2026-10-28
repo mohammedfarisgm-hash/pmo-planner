@@ -16,9 +16,10 @@ For architecture and conventions read `CLAUDE.md`; the functional spec is `docs/
 Phase 2 was amended after its first commit (to remove a stray `.dev.log`), so its hash is `16bb6fc`, not the `e73ad5c` quoted earlier in chat. The Phase 1 commit still contains that `.dev.log` in history; harmless, `*.log` is now gitignored.
 
 **Test status after the hardening pass** (full `npm run ci`, all green, run on this machine):
-- 313 unit tests passed, 2 skipped (10 files); `npm run test:live` adds 1 test and skips 21 provider tests because no keys are configured
+- 385 unit tests passed, 2 skipped (12 files)
 - 90 integration tests passed against a real PostgreSQL (5 files)
 - 8 Playwright tests passed in real Chromium
+- `npm run test:live` (not part of ci): 6 tests passed against real Gemini, 30 skipped (providers without keys)
 - typecheck, ESLint, Prettier, the hardcoded-model guard and `prisma validate` and `next build` all pass
 
 Tests added per phase: Phase 1 = 21 unit + 18 integration; Phase 2 = 112 unit (+2 skipped) + 20 integration; Phase 3 = 169 unit + 26 integration + 2 E2E. The smoke test is from Phase 0. The hardening pass added 11 unit, 26 integration and 5 E2E tests.
@@ -56,6 +57,21 @@ Still not done (deliberately left):
 - My Tasks (needs assignments and progress, Phase 7), Template Library (Phase 9), the rest of the project workspace tabs (built phase by phase), dashboards.
 - Keyboard-accessible alternative for the WBS drag (dnd-kit's keyboard sensor is enabled but untested).
 - The key-leak browser test has no negative control (no case proving it fails when a key does leak); the static code scan in `tests/unit/ai/key-secrecy.test.ts` remains the other half.
+
+## 1b. Real-provider trial and the Gemini fixes
+
+First contact with a real provider (Gemini, key in the local `.env`) found that **every WBS generation fell back to the template**: Gemini answered `400 INVALID_ARGUMENT` to the full WBS JSON schema, while the tiny schema in `test:live` passed. Fixed:
+
+1. **Schema sanitizer** (`src/lib/ai/providers/sanitize-for-gemini.ts`, pure, wired into the Gemini adapter). Validation-only keywords (array/string/number bounds, `additionalProperties`, `pattern`, `default`, ...) are removed from the schema that is SENT; each removed bound is kept as text in the field's `description` (for example "3 to 14 items") so the model still sees the rule. The answer is still validated against the full Zod schema, so every rule stays enforced (tested: too few workstreams and an out-of-range duration are rejected). Tests cover every Zod schema exported from `src/lib/ai/schema/` automatically: today the clarifying, WBS and section schemas. **Stakeholder, RACI and risk schemas do not exist yet (Phases 4 and 6); they join the suite as soon as they are added to that folder.**
+2. **Transient-error retry** (`src/lib/ai/retry.ts`, used by the orchestrator). HTTP 429 and 503 are waited out with exponential backoff (+/-20% jitter), honouring `Retry-After` (seconds or date), `retry-after-ms` and Google's `retryDelay`; they are not validation failures, use no validation retries, and persist only into the fallback chain. A provider asking for more than the maximum wait (for example a daily quota "retry in 13h") is not waited for. Configure with `AI_RETRY_MAX` (3), `AI_RETRY_BASE_DELAY_MS` (1000), `AI_RETRY_MAX_DELAY_MS` (30000). Each try gets a fresh timeout. The OpenAI and Anthropic SDKs' `Retry-After` headers are verified over HTTP; the Gemini SDK does not expose headers, so its delay is read from the error body.
+3. **`test:live` can no longer pass while WBS generation fails.** Each configured provider also runs the real clarifying schema and the real WBS schema and system prompt, then pushes the answer through `planFromAI` and plan validation, as the wizard does. Mutation-checked: with the sanitizer disabled the live WBS test fails with the same 400.
+4. **Tests no longer see real keys.** Putting a real key in `.env` made 7 integration tests wait on real API calls. Unit and integration configs now blank every provider variable (`tests/helpers/clear-provider-env.ts`; blank rather than deleted because Prisma re-reads `.env` for undefined variables), and the Playwright dev server gets blank provider variables. Only `vitest.live.config.mts` sees real keys.
+
+**Trial result** ("a 2-day company conference for 300 employees", `gemini-3.5-flash-lite`, 25.7 s): `source=ai`, no fallback, no repairs, validation clean. 9 workstreams, 41 activities, 4 gates, 15 of 15 PMBOK standard items. Reads like a real conference plan (venue RFP, AV, registration portal, speaker briefing, day 1 and day 2 execution, feedback survey).
+
+**Quality problem the trial exposed (not fixed):** the 11 standard artifacts were all **duplicated**. The model wrote verb-led names as the prompt asks ("Draft Project Charter", "Develop Stakeholder Register", "Compile Risk Register"), `ensureStandardItems` only adopts an activity as a standard item on an **exact name match**, so it added its own "Project Charter", "Stakeholder Register", ... in the Project Management workstream as well. The 4 gates matched (the prompt gives their exact names). Fix options: tell the model the exact standard names, or match on key phrases. Do this before relying on real AI output.
+
+**Free-tier quota note:** Gemini's free tier is about 20 requests per day per model and 5 per minute. A day of testing exhausted `gemini-3.5-flash`; quotas are per model, so the trial ran on another model. Models are set in `.env`, never in code. A paid key avoids this. The key that was pasted into chat for the trial should be rotated.
 
 ## 2. What was built
 
@@ -122,10 +138,10 @@ Still not done (deliberately left):
 Items 1, 2, 7, 8, 9, 13 from the earlier list are fixed (see section 1a). What remains, roughly by how likely it is to bite:
 
 **Probably broken, unverified**
-1. **Docker has never been run.** The entrypoint migration logic was verified outside Docker (section 1a), but the `Dockerfile`, `docker compose up` on a fresh volume, and the standalone image are untested because there is no Docker here. First thing to do on a machine with Docker: `docker compose up --build` on a fresh volume, then log in with the seeded demo user (seed is not run by the container; run `npm run db:seed` against it or sign up).
+1. **Docker has never been run** (still true; no Docker on the dev machine). The entrypoint migration logic was verified outside Docker (section 1a), but the `Dockerfile`, `docker compose up` on a fresh volume, and the standalone image are untested because there is no Docker here. First thing to do on a machine with Docker: `docker compose up --build` on a fresh volume, then log in with the seeded demo user (seed is not run by the container; run `npm run db:seed` against it or sign up).
 2. **Bedrock adapter has never made a real call.** Only its constructor/region checks are tested; there is no fake server for the AWS protocol. Coverage for `bedrock.ts` is about 12%.
-3. **The other adapters were tested against a fake server** that copies the OpenAI, Anthropic and Gemini wire formats. No real provider has been exercised yet. `npm run test:live` is ready for the first real key.
-4. **Real AI output quality is unknown.** All wizard runs used the Mock provider, so the WBS prompt has never produced real model output.
+3. **Only Gemini has been exercised against a real service.** OpenAI, Anthropic, Azure, OpenRouter and Ollama were tested against a fake server that copies their wire formats; `npm run test:live` is ready for their keys. Anthropic and OpenAI have schema rules of their own (strict mode) that the fake server cannot reveal, so expect a similar first-contact surprise.
+4. **Real AI output quality: one trial only.** One Gemini run produced a sensible plan, but duplicated every standard artifact (section 1b). The clarifying-questions and section-regeneration prompts have not been judged on real output.
 5. **`gantt-task-react` has never been rendered.** It is installed but unused until Phase 5, and it declares a React 18 peer dependency. Check this first in Phase 5.
 
 **Known defects in committed code**
@@ -170,7 +186,8 @@ Phase 4 scope (spec): stakeholder library, AI suggestions, power/interest grid, 
 
 **Before writing code**
 1. Run the baseline above and confirm `npm run ci` is green on a clean checkout.
-2. Run `npm run test:live` once with a key in your local `.env` (and a `*_MODEL` for that provider), then run the wizard once against the real provider to judge WBS quality.
+2. Real-provider check: done once for Gemini (section 1b). Re-run `npm run test:live` after any prompt, schema or adapter change.
+3. Fix the duplicated standard artifacts found by the real trial (section 1b): give the model the exact standard names, or match AI activities to standard items on key phrases, then re-run the trial. Phase 4 builds on this plan.
 
 **Build order**
 1. **Pure logic first, with unit tests** in `src/lib/stakeholders/`: quadrant from power/interest as a deterministic function that takes the org's `quadrantThreshold` (default 4, already stored; never the AI), validation (power and interest are integers 1-5), and mapping of the AI/library output to `Stakeholder` rows. The AI may suggest a quadrant, but the stored value is always recomputed from power and interest.

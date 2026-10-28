@@ -9,7 +9,9 @@ export class ProviderError extends Error {
     public readonly providerId: ProviderId,
     public readonly kind: ProviderErrorKind,
     message: string,
-    public readonly status?: number
+    public readonly status?: number,
+    /** How long the provider asked us to wait before retrying (Retry-After), if it said. */
+    public readonly retryAfterMs?: number
   ) {
     super(message);
     this.name = "ProviderError";
@@ -46,6 +48,8 @@ export function scrub(message: string, secrets: (string | undefined)[]): string 
 }
 
 interface ErrLike {
+  headers?: unknown;
+  response?: { headers?: unknown };
   status?: number;
   statusCode?: number;
   name?: string;
@@ -53,6 +57,38 @@ interface ErrLike {
   message?: string;
   $metadata?: { httpStatusCode?: number };
   cause?: { code?: string };
+}
+
+function headerValue(headers: unknown, name: string): string | undefined {
+  if (!headers || typeof headers !== "object") return undefined;
+  const h = headers as { get?: (n: string) => string | null } & Record<string, unknown>;
+  if (typeof h.get === "function") return h.get(name) ?? undefined;
+  const hit = Object.keys(h).find((k) => k.toLowerCase() === name);
+  const v = hit ? h[hit] : undefined;
+  return typeof v === "string" ? v : undefined;
+}
+
+/**
+ * How long the provider asked us to wait, in ms. Reads the Retry-After header
+ * (seconds or an HTTP date), retry-after-ms, and Google's RetryInfo
+ * ("retryDelay": "13s") from the error body. Undefined when nothing was said.
+ */
+export function parseRetryAfterMs(e: unknown, message = "", now = Date.now()): number | undefined {
+  const err = (e ?? {}) as ErrLike;
+  const headers = err.headers ?? err.response?.headers;
+  const ms = Number(headerValue(headers, "retry-after-ms"));
+  if (Number.isFinite(ms) && ms >= 0 && headerValue(headers, "retry-after-ms") !== undefined)
+    return ms;
+  const ra = headerValue(headers, "retry-after");
+  if (ra !== undefined && ra.trim() !== "") {
+    const secs = Number(ra);
+    if (Number.isFinite(secs) && secs >= 0) return Math.round(secs * 1000);
+    const date = Date.parse(ra);
+    if (!Number.isNaN(date)) return Math.max(0, date - now);
+  }
+  // Quotes may be backslash-escaped when the body was embedded in another JSON string.
+  const m = /\\?"retryDelay\\?"\s*:\s*\\?"(\d+(?:\.\d+)?)s\\?"/.exec(message);
+  return m ? Math.round(Number(m[1]) * 1000) : undefined;
 }
 
 /** Maps any SDK/network error to a ProviderError, scrubbing secrets from the message. */
@@ -71,8 +107,10 @@ export function classifyError(
     return new ProviderError(providerId, "timeout", msg, status);
   }
   if (status === 401 || status === 403) return new ProviderError(providerId, "auth", msg, status);
-  if (status === 429) return new ProviderError(providerId, "rate_limit", msg, status);
-  if (status && status >= 500) return new ProviderError(providerId, "server", msg, status);
+  const retryAfterMs = parseRetryAfterMs(e, msg);
+  if (status === 429) return new ProviderError(providerId, "rate_limit", msg, status, retryAfterMs);
+  if (status && status >= 500)
+    return new ProviderError(providerId, "server", msg, status, retryAfterMs);
   if (status && status >= 400) return new ProviderError(providerId, "bad_request", msg, status);
   if (/ECONNREFUSED|ENOTFOUND|ECONNRESET|EAI_AGAIN|fetch failed|connection/i.test(code + msg)) {
     return new ProviderError(providerId, "network", msg);

@@ -1,4 +1,5 @@
 import { defineConfig, devices } from "@playwright/test";
+import { PROVIDER_ENV_VARS } from "./tests/helpers/clear-provider-env";
 
 /**
  * E2E tests always run against the Mock AI provider (see
@@ -29,6 +30,9 @@ export default defineConfig({
     reuseExistingServer: !process.env.CI,
     timeout: 180_000,
     env: {
+      // Blank every provider variable so a real key in the developer's .env is never used by E2E
+      // (Next.js does not override variables that are already defined, even as empty strings).
+      ...Object.fromEntries(PROVIDER_ENV_VARS.map((n) => [n, ""])),
       AI_DEFAULT_PROVIDER: "MOCK",
     },
   },
