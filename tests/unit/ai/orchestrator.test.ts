@@ -8,7 +8,13 @@ import {
 } from "@/lib/ai/orchestrator";
 import type { ResolvedTarget } from "@/lib/ai/config";
 import { AIValidationError, ProviderError, RateLimitError } from "@/lib/ai/errors";
-import { enforceRateLimit, resetRateLimits } from "@/lib/ai/rate-limit";
+import {
+  enforceRateLimit,
+  InMemoryRateLimitStore,
+  resetRateLimits,
+  setRateLimitStore,
+  type RateLimitStore,
+} from "@/lib/ai/rate-limit";
 import { capExceeded, computeCostUsd } from "@/lib/ai/cost";
 import type { LLMProvider, StructuredRequest } from "@/lib/ai/types";
 
@@ -344,28 +350,47 @@ describe("cancellation and timeouts", () => {
 
 describe("rate limiting", () => {
   beforeEach(() => resetRateLimits());
-  it("limits per user and per org independently", () => {
+  it("limits per user and per org independently", async () => {
     const lim = { perUserPerMin: 2, perOrgPerMin: 3 };
-    enforceRateLimit("o", "u1", lim, 0);
-    enforceRateLimit("o", "u1", lim, 1);
-    expect(() => enforceRateLimit("o", "u1", lim, 2)).toThrow(RateLimitError);
-    enforceRateLimit("o", "u2", lim, 3); // org: 3rd call
-    expect(() => enforceRateLimit("o", "u3", lim, 4)).toThrow(/org/);
-    enforceRateLimit("other-org", "u1", lim, 5); // another org is unaffected
+    await enforceRateLimit("o", "u1", lim, 0);
+    await enforceRateLimit("o", "u1", lim, 1);
+    await expect(enforceRateLimit("o", "u1", lim, 2)).rejects.toThrow(RateLimitError);
+    await enforceRateLimit("o", "u2", lim, 3); // org: 3rd call
+    await expect(enforceRateLimit("o", "u3", lim, 4)).rejects.toThrow(/org/);
+    await enforceRateLimit("other-org", "u1", lim, 5); // another org is unaffected
   });
-  it("a rejected call does not consume the other budget, and windows reset", () => {
+  it("a rejected call does not consume the other budget, and windows reset", async () => {
     const lim = { perUserPerMin: 1, perOrgPerMin: 2 };
-    enforceRateLimit("o", "u1", lim, 0);
-    expect(() => enforceRateLimit("o", "u1", lim, 1)).toThrow(RateLimitError);
-    enforceRateLimit("o", "u2", lim, 2); // org count is 2, not 3
-    expect(() => enforceRateLimit("o", "u3", lim, 3)).toThrow(/org/);
-    enforceRateLimit("o", "u1", lim, 61_000); // new window
+    await enforceRateLimit("o", "u1", lim, 0);
+    await expect(enforceRateLimit("o", "u1", lim, 1)).rejects.toThrow(RateLimitError);
+    await enforceRateLimit("o", "u2", lim, 2); // org count is 2, not 3
+    await expect(enforceRateLimit("o", "u3", lim, 3)).rejects.toThrow(/org/);
+    await enforceRateLimit("o", "u1", lim, 61_000); // new window
   });
-  it("reports a sensible retry-after", () => {
-    const lim = { perUserPerMin: 1, perOrgPerMin: 9 };
-    enforceRateLimit("o", "u", lim, 0);
+  it("callers are unchanged when a different store (e.g. Redis) is installed", async () => {
+    const calls: string[] = [];
+    const inner = new InMemoryRateLimitStore();
+    const spy: RateLimitStore = {
+      get: (k, n) => (calls.push(`get ${k}`), inner.get(k, n)),
+      increment: (k, w, n) => (calls.push(`inc ${k}`), inner.increment(k, w, n)),
+      reset: () => inner.reset(),
+    };
+    setRateLimitStore(spy);
     try {
-      enforceRateLimit("o", "u", lim, 10_000);
+      const lim = { perUserPerMin: 1, perOrgPerMin: 5 };
+      await enforceRateLimit("o", "u", lim, 0);
+      await expect(enforceRateLimit("o", "u", lim, 1)).rejects.toThrow(RateLimitError);
+      expect(calls).toContain("inc u:o:u");
+      expect(calls).toContain("inc o:o");
+    } finally {
+      setRateLimitStore(new InMemoryRateLimitStore());
+    }
+  });
+  it("reports a sensible retry-after", async () => {
+    const lim = { perUserPerMin: 1, perOrgPerMin: 9 };
+    await enforceRateLimit("o", "u", lim, 0);
+    try {
+      await enforceRateLimit("o", "u", lim, 10_000);
     } catch (e) {
       expect((e as RateLimitError).retryAfterSec).toBe(50);
     }

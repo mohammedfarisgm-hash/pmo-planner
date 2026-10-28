@@ -28,7 +28,7 @@ services:
         condition: service_healthy
     environment:
       DATABASE_URL: "postgresql://pmo:pmo_dev_password@postgres:5432/pmo_planner?schema=public"
-      NEXTAUTH_URL: "http://localhost:3000"
+      AUTH_URL: "http://localhost:3000"
       AUTH_SECRET: ${AUTH_SECRET:-}
       ENCRYPTION_KEY: ${ENCRYPTION_KEY:-}
       AI_DEFAULT_PROVIDER: ${AI_DEFAULT_PROVIDER:-}

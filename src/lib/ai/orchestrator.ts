@@ -39,7 +39,7 @@ export interface Deps {
     model: string
   ) => Promise<{ inputCostPerM: number; outputCostPerM: number } | null>;
   writeLog: (e: LogEntry) => Promise<void>;
-  rateLimit: (orgId: string, userId?: string | null) => void;
+  rateLimit: (orgId: string, userId?: string | null) => void | Promise<void>;
   allowPmOverride: (orgId: string) => Promise<boolean>;
 }
 
@@ -151,7 +151,7 @@ export async function runCapability<T, R = T>(
   req: RunRequest<T, R>,
   deps: Deps = realDeps
 ): Promise<RunResult<R>> {
-  deps.rateLimit(req.organizationId, req.userId);
+  await deps.rateLimit(req.organizationId, req.userId);
 
   const allowOverride = req.override ? await deps.allowPmOverride(req.organizationId) : false;
   const chain = await deps.resolveChain({

@@ -1,4 +1,15 @@
+import "dotenv/config";
+import { PrismaClient } from "@prisma/client";
 import { expect, test, type Page } from "@playwright/test";
+
+// The wizard test creates a project in the demo org; remove exactly the ones this run made.
+const prisma = new PrismaClient();
+const createdProjectNames: string[] = [];
+test.afterAll(async () => {
+  if (createdProjectNames.length)
+    await prisma.project.deleteMany({ where: { name: { in: createdProjectNames } } });
+  await prisma.$disconnect();
+});
 
 /**
  * Phase 3 wizard flow in a real browser, against the Mock AI provider (the
@@ -20,6 +31,7 @@ test("PM can run intake -> clarifying questions -> WBS and edit it", async ({ pa
   // Step 1
   await expect(page.getByRole("heading", { name: "New project" })).toBeVisible();
   const name = `E2E Conference ${Date.now()}`;
+  createdProjectNames.push(name);
   await page.getByLabel("Project or event name").fill(name);
   await page
     .getByLabel("What do you want to achieve?")

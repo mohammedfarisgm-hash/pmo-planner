@@ -1,0 +1,12 @@
+.git
+.next
+node_modules
+coverage
+playwright-report
+test-results
+.local-db
+.env
+.env.*
+!.env.example
+*.log
+tsconfig.tsbuildinfo

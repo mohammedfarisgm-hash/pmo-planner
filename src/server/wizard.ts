@@ -359,7 +359,9 @@ export async function savePlan(
       },
     ]);
 
-  const issues = validatePlan(trusted, ownAct.size ? [] : []);
+  // Every PMBOK standard item must be present. Keys come from the database (never the client), so a
+  // project whose plan lacks them cannot be "completed" by posting a plan through the API.
+  const issues = validatePlan(trusted, STANDARD_KEYS);
   if (hasErrors(issues))
     throw new PlanValidationError(issues.filter((i) => i.severity === "error"));
 

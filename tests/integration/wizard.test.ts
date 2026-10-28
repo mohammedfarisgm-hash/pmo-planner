@@ -382,6 +382,34 @@ describe("Step 3: WBS generation, persistence and editing", () => {
     expect(missingStandardKeys(saved)).toEqual([]);
     expect(saved.activities.filter((a) => a.standardKey === "WBS")).toHaveLength(1);
   });
+  it("a plan without the PMBOK standard items is rejected, and nothing is written", async () => {
+    const p = await createProjectFromIntake(A, intake({ name: "No standard items" }));
+    // No plan yet: posting a hand-built plan with no standard items must fail.
+    const generated = await loadPlan(A, projectId);
+    const withoutStd = {
+      workstreams: generated.workstreams.map((w) => ({ ...w, id: `new-${w.id}` })),
+      activities: generated.activities
+        .filter((a) => !a.standardKey)
+        .map((a) => ({
+          ...a,
+          id: `new-${a.id}`,
+          workstreamId: `new-${a.workstreamId}`,
+          parentId: null,
+          dependencies: [],
+          standardKey: null,
+        })),
+    };
+    expect(withoutStd.activities.length).toBeGreaterThan(0);
+    await expect(savePlan(A, p.id, withoutStd)).rejects.toThrow(/PMBOK item is missing/);
+    expect(await prisma.activity.count({ where: { projectId: p.id } })).toBe(0);
+    // A legacy/damaged project whose stored rows lost their standard keys also cannot be saved as-is.
+    resetRateLimits();
+    const q = await createProjectFromIntake(A, intake({ name: "Damaged standard items" }));
+    await generatePlan(A, q.id);
+    await prisma.activity.updateMany({ where: { projectId: q.id }, data: { standardKey: null } });
+    const damaged = await loadPlan(A, q.id);
+    await expect(savePlan(A, q.id, damaged)).rejects.toThrow(/PMBOK item is missing/);
+  });
   it("rejects malformed payloads at the schema boundary", async () => {
     await expect(
       savePlan(A, projectId, { workstreams: [], activities: [{ id: 1 }] } as never)
