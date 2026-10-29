@@ -16,6 +16,9 @@ import { exportFileName } from "@/lib/exports/sanitize";
 import { TABLE_IDS, buildTable, type TableId } from "@/lib/exports/tables";
 import { tableToCsv } from "@/lib/exports/csv/csv";
 import { buildWorkbook } from "@/lib/exports/excel/excel";
+import { buildStatusDeck } from "@/lib/exports/pptx/status-deck";
+import { applyDecisionPhrasing, statusFacts, templateStatusText } from "@/lib/exports/status-facts";
+import { statusSummary, type StatusSummaryResult } from "@/lib/ai/capabilities/status-summary";
 import { buildPlanPdf } from "@/lib/exports/pdf/plan-document";
 import { buildMsProjectXml } from "@/lib/exports/msproject-xml/msproject";
 
@@ -34,11 +37,27 @@ export class ExportError extends Error {
   }
 }
 
-export const EXPORT_FORMATS = ["excel", "csv", "msproject", "pdf"] as const;
+export const EXPORT_FORMATS = ["excel", "csv", "msproject", "pdf", "pptx"] as const;
 export type ExportFormat = (typeof EXPORT_FORMATS)[number];
 
 export const isExportFormat = (v: string): v is ExportFormat =>
   (EXPORT_FORMATS as readonly string[]).includes(v);
+
+/** What the Exports tab shows: the project's name and its latest baseline version. Needs `project:export`. */
+export async function loadExportsHeader(actor: Actor, projectId: string) {
+  const { project, ctx } = await loadProjectAccess(actor, projectId);
+  assertProjectPermission(ctx, "project:export");
+  const last = await prisma.baseline.findFirst({
+    where: { projectId: project.id },
+    orderBy: { version: "desc" },
+    select: { version: true },
+  });
+  return {
+    projectId: project.id,
+    projectName: project.name,
+    baselineVersion: last?.version ?? null,
+  };
+}
 
 export async function loadExportModel(actor: Actor, projectId: string): Promise<ExportModel> {
   const { project, ctx } = await loadProjectAccess(actor, projectId);
@@ -85,6 +104,37 @@ export async function loadExportModel(actor: Actor, projectId: string): Promise<
   });
 }
 
+/**
+ * The status deck's wording. The AI phrases the facts through `statusSummary` (which already falls back to the
+ * no-AI text when no provider is configured or every one fails). Whatever else goes wrong with it (a rate limit,
+ * an unexpected error) must never stop a person getting their report: the no-AI text is used and the audit entry
+ * says so.
+ */
+async function deckSummary(
+  actor: Actor,
+  projectId: string,
+  model: ExportModel
+): Promise<StatusSummaryResult> {
+  const facts = statusFacts(model);
+  try {
+    return await statusSummary(facts, {
+      organizationId: actor.organizationId,
+      userId: actor.userId,
+      projectId,
+    });
+  } catch (e) {
+    console.error(
+      "status summary failed, using the no-AI text:",
+      e instanceof Error ? e.message : e
+    );
+    return {
+      text: templateStatusText(facts),
+      decisions: applyDecisionPhrasing(facts, []),
+      source: "template",
+    };
+  }
+}
+
 export interface ExportFile {
   fileName: string;
   contentType: string;
@@ -128,6 +178,25 @@ export async function createExport(
         body: await buildPlanPdf(model),
       };
       break;
+    case "pptx": {
+      const summary = await deckSummary(actor, projectId, model);
+      file = {
+        fileName: exportFileName({ ...base, kind: "status-deck", ext: "pptx" }),
+        contentType: "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+        body: await buildStatusDeck({
+          model,
+          text: summary.text,
+          decisions: summary.decisions,
+          source: summary.source,
+        }),
+      };
+      detail = {
+        summarySource: summary.source,
+        decisionsPhrasedByAi: summary.decisions.filter((d) => d.phrased).length,
+        decisions: summary.decisions.length,
+      };
+      break;
+    }
     case "msproject":
       file = {
         fileName: exportFileName({ ...base, kind: "msproject", ext: "xml" }),

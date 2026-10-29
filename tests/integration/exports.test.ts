@@ -25,6 +25,7 @@ import type { StakeholderRowInput } from "@/lib/stakeholders/model";
 import { XMLParser } from "fast-xml-parser";
 import { DANGEROUS } from "../helpers/export-model";
 import { parsePdf } from "../helpers/pdf-text";
+import { parsePptx } from "../helpers/pptx-text";
 
 const tag = `ex${Date.now()}`;
 const orgIds: string[] = [];
@@ -509,5 +510,61 @@ describe("PDF plan from a real project", () => {
   it("is refused to people without access", async () => {
     await expect(createExport(stranger, projectId, "pdf")).rejects.toBeInstanceOf(ForbiddenError);
     await expect(createExport(B, projectId, "pdf")).rejects.toBeInstanceOf(ForbiddenError);
+  });
+});
+
+describe("PowerPoint status deck from a real project", () => {
+  it("has eight slides, the baseline version and export date up front, and decisions built from facts", async () => {
+    resetRateLimits();
+    const file = await createExport(viewer, projectId, "pptx");
+    expect(file.fileName).toBe(`Export-Conference-${tag}_status-deck_2027-03-07_baseline-v2.pptx`);
+    const pptx = await parsePptx(file.body);
+    expect(pptx.slides).toHaveLength(8);
+    expect(pptx.slides[0]).toContain(`Export Conference ${tag}`);
+    expect(pptx.slides[0]).toContain("Baseline version: v2");
+    expect(pptx.slides[0]).toContain("Export date: 2027-03-07");
+    for (const sl of pptx.slides.slice(1)) expect(sl).toContain("Baseline v2");
+
+    // The decisions slide is the model's facts: the pending request, and the critical risk with no owner.
+    const model = await loadExportModel(viewer, projectId);
+    expect(model.decisions.length).toBeGreaterThan(0);
+    for (const d of model.decisions.slice(0, 7)) expect(pptx.slides[6]).toContain(d.text);
+    expect(pptx.slides[6]).toContain("Add a sponsor briefing");
+    expect(pptx.slides[6]).not.toContain("Add a gala dinner"); // rejected: not a decision
+    expect(pptx.slides[6]).not.toContain("Add a photo booth"); // withdrawn
+    // Progress by workstream is a chart with the project's workstreams.
+    const streams = await prisma.workstream.findMany({ where: { projectId } });
+    for (const w of streams) expect(pptx.charts[0]).toContain(w.name.replace(/&/g, "&amp;"));
+    const entry = await prisma.auditLog.findFirstOrThrow({
+      where: {
+        entityType: "Export",
+        entityId: projectId,
+        userId: viewer.userId,
+        after: { path: ["format"], equals: "pptx" },
+      },
+      orderBy: { createdAt: "desc" },
+    });
+    expect(entry.after).toMatchObject({ format: "pptx", baselineVersion: 2 });
+    expect(["ai", "template"]).toContain((entry.after as { summarySource: string }).summarySource);
+  }, 60_000);
+
+  it("still produces the deck, from the facts alone, when the AI cannot be used (rate limit)", async () => {
+    resetRateLimits();
+    let last = await createExport(admin, projectId, "pptx");
+    for (let i = 0; i < 12; i++) last = await createExport(admin, projectId, "pptx");
+    const pptx = await parsePptx(last.body);
+    expect(pptx.slides).toHaveLength(8);
+    const entry = await prisma.auditLog.findFirstOrThrow({
+      where: { entityType: "Export", entityId: projectId, userId: admin.userId },
+      orderBy: { createdAt: "desc" },
+    });
+    expect(entry.after).toMatchObject({ summarySource: "template" });
+    expect(pptx.slides[1]).toContain("% complete");
+    resetRateLimits();
+  }, 120_000);
+
+  it("is refused to people without access", async () => {
+    await expect(createExport(stranger, projectId, "pptx")).rejects.toBeInstanceOf(ForbiddenError);
+    await expect(createExport(B, projectId, "pptx")).rejects.toBeInstanceOf(ForbiddenError);
   });
 });

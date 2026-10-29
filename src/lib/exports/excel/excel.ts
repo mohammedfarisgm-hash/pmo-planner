@@ -42,10 +42,8 @@ export async function buildWorkbook(model: ExportModel): Promise<Buffer> {
   wb.modified = utc(model.meta.exportDate);
 
   const about = wb.addWorksheet("About");
-  about.columns = [
-    { header: "", key: "k", width: 30 },
-    { header: "", key: "v", width: 70 },
-  ];
+  about.getColumn(1).width = 30;
+  about.getColumn(2).width = 70;
   const m = model.meta;
   const facts: [string, CellValue][] = [
     ["Project", m.projectName],

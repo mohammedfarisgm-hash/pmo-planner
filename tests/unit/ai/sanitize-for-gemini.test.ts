@@ -56,6 +56,7 @@ describe("sanitizeSchemaForGemini: the real capability schemas", () => {
         "wizard.ts:sectionActivitiesSchema",
         "stakeholders.ts:suggestStakeholdersSchema",
         "stakeholders.ts:aiStakeholderSchema",
+        "status-summary.ts:statusSummarySchema",
       ])
     );
   });

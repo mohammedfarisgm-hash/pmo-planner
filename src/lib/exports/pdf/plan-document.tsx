@@ -170,6 +170,8 @@ function Cover({ model, dir }: { model: ExportModel; dir: Dir }) {
   return (
     <Page size="A4" style={s.cover}>
       {logo && (
+        // react-pdf's Image draws into the PDF; it is not an HTML <img>, so it has no alt attribute.
+        // eslint-disable-next-line jsx-a11y/alt-text
         <Image
           src={logo}
           style={{

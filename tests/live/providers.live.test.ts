@@ -11,6 +11,11 @@ import { planFromAI } from "@/lib/plan/from-ai";
 import { hasErrors, validatePlan } from "@/lib/plan/ops";
 import { STANDARD_KEYS } from "@/lib/plan/standard";
 import { suggestStakeholdersSchema } from "@/lib/ai/schema/stakeholders";
+import { statusSummarySchema } from "@/lib/ai/schema/status-summary";
+import { STATUS_SUMMARY_SYSTEM } from "@/lib/ai/prompts/status-summary";
+import { finalizeStatusSummary } from "@/lib/ai/capabilities/status-summary";
+import { statusFacts } from "@/lib/exports/status-facts";
+import { sampleModel } from "../helpers/export-model";
 import { STAKEHOLDERS_SYSTEM } from "@/lib/ai/prompts/stakeholders";
 import { stakeholdersFromAI } from "@/lib/stakeholders/suggest";
 import { stakeholderListSchema } from "@/lib/stakeholders/model";
@@ -160,6 +165,25 @@ for (const id of PROVIDER_IDS.filter((p): p is ProviderId => p !== "MOCK")) {
       const { rows } = stakeholdersFromAI(data, library, 4);
       expect(rows.length).toBeGreaterThanOrEqual(3);
       expect(stakeholderListSchema.safeParse(rows).success).toBe(true);
+    }, 600_000);
+
+    it("accepts the real status-summary schema and returns text that uses only the facts", async () => {
+      const facts = statusFacts(sampleModel());
+      const { data } = await withTransientRetry(
+        () =>
+          provider().generateStructured({
+            system: STATUS_SUMMARY_SYSTEM,
+            messages: [{ role: "user", content: JSON.stringify({ facts }, null, 1) }],
+            schema: statusSummarySchema,
+            schemaName: "status_summary",
+            model: resolved!.model,
+          }),
+        LIVE_RETRY
+      );
+      // The capability's own checks: no figure that is not in the facts. A model that invents one fails here.
+      const out = finalizeStatusSummary(facts, data);
+      expect(out.text.headline.length).toBeGreaterThan(4);
+      expect(out.text.highlights.length).toBeGreaterThanOrEqual(2);
     }, 600_000);
 
     it("accepts the real RACI, risk and communication-plan schemas and returns valid data", async () => {
