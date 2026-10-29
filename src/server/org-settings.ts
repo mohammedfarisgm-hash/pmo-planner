@@ -14,6 +14,7 @@ const SELECT = {
   quadrantThreshold: true,
   ragAmberPct: true,
   ragRedPct: true,
+  allowChangeSelfApproval: true,
   onboardingCompletedAt: true,
 } as const;
 
@@ -24,6 +25,7 @@ const AUDIT_SELECT = {
   quadrantThreshold: true,
   ragAmberPct: true,
   ragRedPct: true,
+  allowChangeSelfApproval: true,
 } as const;
 
 export class SettingsValidationError extends Error {

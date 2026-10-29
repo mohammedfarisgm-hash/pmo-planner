@@ -9,7 +9,8 @@ import { loadComms, loadRaci } from "@/server/governance";
 import { loadCore, replanOf, toDate, toDay, writePlanned, type Core } from "@/server/tracking";
 import { STANDARD_KEYS } from "@/lib/plan/standard";
 import { validatePlan } from "@/lib/plan/ops";
-import { detectConflicts, type Day } from "@/lib/scheduler";
+import { detectConflicts, type Day, type PlanSchedule, type ScheduleResult } from "@/lib/scheduler";
+import type { Plan } from "@/lib/plan/types";
 import { checkBaselineReadiness, reasonError, type Readiness } from "@/lib/baseline/readiness";
 import {
   SNAPSHOT_FORMAT,
@@ -158,20 +159,46 @@ export async function loadBaselineReadiness(
   };
 }
 
-async function buildSnapshot(
-  actor: Actor,
-  core: Core,
-  ack: BaselineSnapshot["acknowledgement"]
-): Promise<BaselineSnapshot> {
-  const cur = core.current!;
-  const projectId = core.c.project.id;
-  const raci = await loadRaci(actor, projectId);
-  const comms = await loadComms(actor, projectId);
-  const risks = await prisma.risk.findMany({
-    where: { projectId },
-    orderBy: [{ createdAt: "asc" }, { id: "asc" }],
-  });
-  const holidays = core.c.holidayDays;
+export interface SnapshotInput {
+  cur: PlanSchedule;
+  bufferPct: number;
+  weekendDays: number[];
+  holidays: Day[];
+  ack: BaselineSnapshot["acknowledgement"];
+  acts: {
+    id: string;
+    wbsCode: string;
+    name: string;
+    parentId: string | null;
+    workstreamId: string | null;
+    isMilestone: boolean;
+    isGate: boolean;
+    ownerRole: string | null;
+    assigneeId: string | null;
+    approverStakeholderId: string | null;
+    startNoEarlierThan: Day | null;
+  }[];
+  plan: Plan;
+  stakeholders: { id: string; name: string; roleTitle: string }[];
+  raci: {
+    activityId: string;
+    stakeholderId: string;
+    role: BaselineSnapshot["raci"][number]["role"];
+  }[];
+  risks: {
+    id: string;
+    title: string;
+    likelihood: number;
+    impact: number;
+    score: number;
+    status: BaselineSnapshot["risks"][number]["status"];
+  }[];
+  meetings: BaselineSnapshot["meetings"];
+}
+
+/** Assembles and validates a snapshot from data already in memory (used by baselines and change control). */
+export function assembleSnapshot(i: SnapshotInput): BaselineSnapshot {
+  const { cur } = i;
   const snapshot: BaselineSnapshot = {
     format: SNAPSHOT_FORMAT,
     window: {
@@ -181,15 +208,15 @@ async function buildSnapshot(
       workingDays: cur.feasibility.windowDays,
     },
     buffer: {
-      pct: Number(core.c.project.bufferPct),
+      pct: i.bufferPct,
       bufferBefore: cur.bufferBefore,
       tailBuffer: cur.tailBuffer,
     },
-    calendar: { weekendDays: core.c.calendar?.weekendDays ?? [], holidays },
-    acknowledgement: ack,
-    activities: core.acts.map((a) => {
+    calendar: { weekendDays: i.weekendDays, holidays: i.holidays },
+    acknowledgement: i.ack,
+    activities: i.acts.map((a) => {
       const s = cur.schedule.byId[a.id];
-      const plan = core.c.plan.activities.find((p) => p.id === a.id);
+      const plan = i.plan.activities.find((p) => p.id === a.id);
       return {
         id: a.id,
         wbsCode: a.wbsCode,
@@ -205,22 +232,18 @@ async function buildSnapshot(
         ownerRole: a.ownerRole ?? "",
         assigneeId: a.assigneeId,
         approverStakeholderId: a.approverStakeholderId,
-        startNoEarlierThan: a.startNoEarlierThan ? toDay(a.startNoEarlierThan) : null,
+        startNoEarlierThan: a.startNoEarlierThan,
         dependencies: (plan?.dependencies ?? []).map((d) => ({ ...d })),
       };
     }),
-    workstreams: core.c.plan.workstreams.map((w) => ({ id: w.id, name: w.name })),
-    stakeholders: core.c.stakeholders.map((s) => ({
-      id: s.id,
-      name: s.name,
-      roleTitle: s.roleTitle,
-    })),
-    raci: raci.cells.map((c) => ({
+    workstreams: i.plan.workstreams.map((w) => ({ id: w.id, name: w.name })),
+    stakeholders: i.stakeholders.map((s) => ({ id: s.id, name: s.name, roleTitle: s.roleTitle })),
+    raci: i.raci.map((c) => ({
       activityId: c.activityId,
       stakeholderId: c.stakeholderId,
       role: c.role,
     })),
-    risks: risks.map((r) => ({
+    risks: i.risks.map((r) => ({
       id: r.id,
       title: r.title,
       likelihood: r.likelihood,
@@ -228,14 +251,64 @@ async function buildSnapshot(
       score: r.score,
       status: r.status,
     })),
+    meetings: i.meetings,
+  };
+  return snapshotSchema.parse(snapshot);
+}
+
+async function buildSnapshot(
+  actor: Actor,
+  core: Core,
+  ack: BaselineSnapshot["acknowledgement"]
+): Promise<BaselineSnapshot> {
+  const projectId = core.c.project.id;
+  const raci = await loadRaci(actor, projectId);
+  const comms = await loadComms(actor, projectId);
+  const risks = await prisma.risk.findMany({
+    where: { projectId },
+    orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+  });
+  return assembleSnapshot({
+    cur: core.current!,
+    bufferPct: Number(core.c.project.bufferPct),
+    weekendDays: core.c.calendar?.weekendDays ?? [],
+    holidays: core.c.holidayDays,
+    ack,
+    acts: core.acts.map((a) => ({
+      ...a,
+      startNoEarlierThan: a.startNoEarlierThan ? toDay(a.startNoEarlierThan) : null,
+    })),
+    plan: core.c.plan,
+    stakeholders: core.c.stakeholders,
+    raci: raci.cells,
+    risks,
     meetings: comms.meetings.map((m) => ({
       itemId: m.itemId,
       label: m.label,
       frequency: m.frequency,
       dates: m.dates,
     })),
+  });
+}
+
+/** The written acknowledgement a missed finish needs, or null when the finish is met. */
+export function acknowledgementFrom(
+  readiness: Readiness,
+  cur: PlanSchedule,
+  reason: unknown
+): BaselineSnapshot["acknowledgement"] {
+  if (!readiness.missedFinish) return null;
+  const err = reasonError(reason);
+  if (err)
+    throw new BaselineBlockedError(`The plan misses the requested finish date. ${err}`, readiness);
+  const f = cur.feasibility;
+  return {
+    kind: "MISSED_FINISH",
+    reason: (reason as string).trim(),
+    shortfallDays: f.shortfallDays,
+    projectedFinish: cur.projectedFinish,
+    requestedFinish: f.requestedFinish,
   };
-  return snapshotSchema.parse(snapshot);
 }
 
 function acknowledgementOf(
@@ -243,26 +316,87 @@ function acknowledgementOf(
   core: Core,
   reason: unknown
 ): BaselineSnapshot["acknowledgement"] {
-  if (!readiness.missedFinish) return null;
-  const err = reasonError(reason);
-  if (err)
-    throw new BaselineBlockedError(`The plan misses the requested finish date. ${err}`, readiness);
-  const f = core.current!.feasibility;
-  return {
-    kind: "MISSED_FINISH",
-    reason: (reason as string).trim(),
-    shortfallDays: f.shortfallDays,
-    projectedFinish: core.current!.projectedFinish,
-    requestedFinish: f.requestedFinish,
-  };
+  return acknowledgementFrom(readiness, core.current!, reason);
 }
 
-function failOnBlockers(readiness: Readiness) {
+export function failOnBlockers(readiness: Readiness) {
   if (readiness.blockers.length === 0) return;
   throw new BaselineBlockedError(
     `The baseline cannot be set yet: ${readiness.blockers.length} thing${readiness.blockers.length === 1 ? "" : "s"} to fix.`,
     readiness
   );
+}
+
+export interface RecordBaselineInput {
+  actor: Actor;
+  projectId: string;
+  /** Every activity the baseline covers, with the schedule that gives them their baseline dates. */
+  ids: readonly string[];
+  schedule: ScheduleResult;
+  snapshot: BaselineSnapshot;
+  version: number;
+  reason: string | null;
+  firstBaseline: boolean;
+  /** The version being replaced, for the audit trail. */
+  previous: { version: number; finish: string } | null;
+}
+
+/**
+ * Writes one baseline version inside the caller's transaction: the immutable row, the baseline dates
+ * mirrored on the activities, the audit entries (and the acknowledgement's, if any). Nothing here
+ * updates or deletes an older baseline.
+ */
+export async function recordBaseline(tx: Prisma.TransactionClient, i: RecordBaselineInput) {
+  const { actor, projectId, schedule, snapshot, version } = i;
+  await tx.baseline.create({
+    data: {
+      projectId,
+      version,
+      snapshot: snapshot as unknown as Prisma.InputJsonValue,
+      reason: i.reason,
+      createdById: actor.userId,
+    },
+  });
+  for (const id of i.ids) {
+    const s = schedule.byId[id];
+    await tx.activity.update({
+      where: { id },
+      data: { baselineStart: toDate(s.start), baselineFinish: toDate(s.finish) },
+    });
+  }
+  if (i.firstBaseline)
+    await tx.project.update({ where: { id: projectId }, data: { status: "BASELINED" } });
+  await writeAudit(
+    {
+      organizationId: actor.organizationId,
+      userId: actor.userId,
+      entityType: "Baseline",
+      entityId: projectId,
+      action: "CREATE",
+      before: i.firstBaseline ? undefined : (i.previous ?? undefined),
+      after: {
+        version,
+        reason: i.reason,
+        activities: snapshot.activities.length,
+        start: snapshot.window.start,
+        projectedFinish: snapshot.window.projectedFinish,
+        requestedFinish: snapshot.window.requestedFinish,
+      },
+    },
+    tx
+  );
+  if (snapshot.acknowledgement)
+    await writeAudit(
+      {
+        organizationId: actor.organizationId,
+        userId: actor.userId,
+        entityType: "BaselineAcknowledgement",
+        entityId: projectId,
+        action: "CREATE",
+        after: { version, ...snapshot.acknowledgement },
+      },
+      tx
+    );
 }
 
 async function save(
@@ -281,60 +415,22 @@ async function save(
       // A first baseline also saves the schedule it was built from; a re-baseline records the accepted
       // plan as it already is.
       if (firstBaseline) await writePlanned(tx, ids, schedule);
-      await tx.baseline.create({
-        data: {
-          projectId,
-          version,
-          snapshot: snapshot as unknown as Prisma.InputJsonValue,
-          reason,
-          createdById: actor.userId,
-        },
+      await recordBaseline(tx, {
+        actor,
+        projectId,
+        ids,
+        schedule,
+        snapshot,
+        version,
+        reason,
+        firstBaseline,
+        previous: core.baseline
+          ? {
+              version: core.baseline.version,
+              finish: core.baseline.snapshot.window.projectedFinish,
+            }
+          : null,
       });
-      for (const id of ids) {
-        const s = schedule.byId[id];
-        await tx.activity.update({
-          where: { id },
-          data: { baselineStart: toDate(s.start), baselineFinish: toDate(s.finish) },
-        });
-      }
-      if (firstBaseline)
-        await tx.project.update({ where: { id: projectId }, data: { status: "BASELINED" } });
-      await writeAudit(
-        {
-          organizationId: actor.organizationId,
-          userId: actor.userId,
-          entityType: "Baseline",
-          entityId: projectId,
-          action: "CREATE",
-          before: firstBaseline
-            ? undefined
-            : {
-                version: core.baseline?.version,
-                finish: core.baseline?.snapshot.window.projectedFinish,
-              },
-          after: {
-            version,
-            reason,
-            activities: snapshot.activities.length,
-            start: snapshot.window.start,
-            projectedFinish: snapshot.window.projectedFinish,
-            requestedFinish: snapshot.window.requestedFinish,
-          },
-        },
-        tx
-      );
-      if (snapshot.acknowledgement)
-        await writeAudit(
-          {
-            organizationId: actor.organizationId,
-            userId: actor.userId,
-            entityType: "BaselineAcknowledgement",
-            entityId: projectId,
-            action: "CREATE",
-            after: { version, ...snapshot.acknowledgement },
-          },
-          tx
-        );
     });
   } catch (e) {
     if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === "P2002")

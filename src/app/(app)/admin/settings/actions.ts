@@ -19,6 +19,7 @@ export async function saveSettingsAction(formData: FormData): Promise<void> {
       quadrantThreshold: Number(formData.get("quadrantThreshold")),
       ragAmberPct: Number(formData.get("ragAmberPct")),
       ragRedPct: Number(formData.get("ragRedPct")),
+      allowChangeSelfApproval: formData.get("allowChangeSelfApproval") === "on",
     });
   } catch (e) {
     if (e instanceof SettingsValidationError) back("error", e.message);

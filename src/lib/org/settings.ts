@@ -13,6 +13,8 @@ export const orgSettingsSchema = z.object({
   /** RAG thresholds on the Schedule Performance Index, as percentages (95 = SPI 0.95). Omit to keep. */
   ragAmberPct: z.number().int().min(1).max(150).optional(),
   ragRedPct: z.number().int().min(1).max(150).optional(),
+  /** Lets the person who raised a change request also approve it (with a written justification). Omit to keep. */
+  allowChangeSelfApproval: z.boolean().optional(),
 });
 export type OrgSettingsInput = z.infer<typeof orgSettingsSchema>;
 

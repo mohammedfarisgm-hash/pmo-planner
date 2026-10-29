@@ -96,6 +96,25 @@ export default async function OrgSettingsPage({
             amber, and after the requested finish red.
           </span>
         </fieldset>
+        <fieldset className="grid gap-3 rounded-lg border p-4">
+          <legend className="px-1 text-sm font-medium">Change control</legend>
+          <label className="flex items-start gap-2 text-sm">
+            <input
+              type="checkbox"
+              name="allowChangeSelfApproval"
+              defaultChecked={org.allowChangeSelfApproval}
+              className="mt-1"
+            />
+            <span>
+              Allow self-approval of change requests
+              <span className="text-muted-foreground block">
+                Off by default: whoever raises a change request cannot approve it, even an Org
+                Admin. Turn this on for small teams with a single admin. The approver must then
+                write a justification, which is saved on the request and in the audit log.
+              </span>
+            </span>
+          </label>
+        </fieldset>
         <div>
           <Button type="submit">Save settings</Button>
         </div>

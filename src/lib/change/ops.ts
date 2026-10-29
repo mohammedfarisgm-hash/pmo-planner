@@ -1,0 +1,316 @@
+import { z } from "zod";
+import {
+  descendantIds,
+  isNewId,
+  renumber,
+  setDependency,
+  addActivity,
+  deleteActivity,
+} from "@/lib/plan/ops";
+import { hasErrors, validatePlan, PlanOpError } from "@/lib/plan/ops";
+import { DEPENDENCY_TYPES, PROCESS_GROUPS, type Plan, type PlanActivity } from "@/lib/plan/types";
+
+/**
+ * Change control after a baseline: the operations a change request can contain, and a pure function
+ * that applies them to the current plan. No I/O, no dates (the scheduler computes those).
+ *
+ * A request may
+ *  - add activities (tasks, milestones or gates), with their links,
+ *  - remove activities (with everything under them),
+ *  - add, change or remove a dependency between activities.
+ *
+ * Activities a request adds are named by a request-local key that starts with `new-` (the same
+ * convention as the plan editor, and a real id never starts that way). Operations run in the order
+ * given; an added activity can only depend on activities that already exist or were added earlier in
+ * the request. PMBOK standard items and gates cannot be removed, and work that has already started
+ * cannot be removed or have children added (its progress history stays).
+ */
+
+export const MAX_CHANGE_OPS = 60;
+
+const ref = z.string().min(1).max(100);
+const newKey = z
+  .string()
+  .regex(/^new-[A-Za-z0-9_-]{1,40}$/, "An added activity needs a key that starts with new-");
+const dependency = z.object({
+  predecessorId: ref,
+  type: z.enum(DEPENDENCY_TYPES),
+  lagDays: z.number().int().min(-500).max(500),
+});
+
+export const addActivityOpSchema = z.object({
+  op: z.literal("ADD_ACTIVITY"),
+  id: newKey,
+  workstreamId: ref,
+  parentId: ref.nullable(),
+  name: z.string().trim().min(1, "Name the new activity").max(200),
+  description: z.string().max(4000).default(""),
+  deliverable: z.string().max(1000).default(""),
+  processGroup: z.enum(PROCESS_GROUPS).default("EXECUTING"),
+  /** Working days. Ignored (zero) for milestones and gates. */
+  duration: z.number().finite().min(0).max(2000),
+  isMilestone: z.boolean().default(false),
+  isGate: z.boolean().default(false),
+  ownerRole: z.string().max(120).default(""),
+  /** A stakeholder of this project, for a gate. Left empty, the engine suggests one at approval. */
+  approverStakeholderId: ref.nullable().default(null),
+  dependencies: z.array(dependency).max(20).default([]),
+});
+
+export const removeActivityOpSchema = z.object({
+  op: z.literal("REMOVE_ACTIVITY"),
+  activityId: ref,
+});
+
+export const setDependencyOpSchema = z.object({
+  op: z.literal("SET_DEPENDENCY"),
+  successorId: ref,
+  predecessorId: ref,
+  type: z.enum(DEPENDENCY_TYPES),
+  lagDays: z.number().int().min(-500).max(500),
+});
+
+export const removeDependencyOpSchema = z.object({
+  op: z.literal("REMOVE_DEPENDENCY"),
+  successorId: ref,
+  predecessorId: ref,
+});
+
+export const changeOpSchema = z.discriminatedUnion("op", [
+  addActivityOpSchema,
+  removeActivityOpSchema,
+  setDependencyOpSchema,
+  removeDependencyOpSchema,
+]);
+export type ChangeOp = z.infer<typeof changeOpSchema>;
+export type AddActivityOp = z.infer<typeof addActivityOpSchema>;
+
+export const changeOpsSchema = z
+  .array(changeOpSchema)
+  .min(1, "Add at least one change")
+  .max(MAX_CHANGE_OPS);
+
+/** A change cannot be applied. The message is safe to show. */
+export class ChangeOpError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "ChangeOpError";
+  }
+}
+
+/** Validates untrusted input into operations. */
+export function parseChangeOps(input: unknown): ChangeOp[] {
+  const parsed = changeOpsSchema.safeParse(input);
+  if (!parsed.success) {
+    const issue = parsed.error.issues[0];
+    const where = issue?.path.length ? ` (change ${Number(issue.path[0]) + 1})` : "";
+    throw new ChangeOpError(`${issue?.message ?? "Invalid change"}${where}`);
+  }
+  const keys = parsed.data.flatMap((o) => (o.op === "ADD_ACTIVITY" ? [o.id] : []));
+  if (new Set(keys).size !== keys.length)
+    throw new ChangeOpError("Two added activities share a key.");
+  return parsed.data;
+}
+
+export interface ApplyOptions {
+  /** Real id for an added activity (preview keeps the `new-` key). */
+  idFor?: (key: string) => string;
+  /** Activities with progress recorded: they cannot be removed or become a group. */
+  startedIds: ReadonlySet<string>;
+  /** Stakeholders of this project (for a gate's approver). */
+  stakeholderIds: ReadonlySet<string>;
+  /** PMBOK keys the resulting plan must still contain. */
+  requiredStandardKeys?: string[];
+}
+
+export interface ApplyResult {
+  plan: Plan;
+  added: { key: string; id: string; name: string }[];
+  removed: { id: string; wbsCode: string; name: string }[];
+  /** One plain line per operation, for the request page. */
+  summary: string[];
+  /** Links that disappear because the activity they pointed at is removed. */
+  droppedLinks: string[];
+}
+
+const label = (a: Pick<PlanActivity, "wbsCode" | "name">) => `${a.wbsCode} ${a.name}`.trim();
+
+/**
+ * Applies the operations to a copy of the plan. Throws `ChangeOpError` naming the first operation that
+ * cannot apply, or when the result would not be a valid plan.
+ */
+export function applyChangeOps(
+  plan: Plan,
+  ops: readonly ChangeOp[],
+  opts: ApplyOptions
+): ApplyResult {
+  const idFor = opts.idFor ?? ((k: string) => k);
+  const keyToId = new Map<string, string>();
+  let cur = renumber(plan);
+  const summary: string[] = [];
+  const removed: ApplyResult["removed"] = [];
+  const droppedLinks: string[] = [];
+  const added: ApplyResult["added"] = [];
+
+  const resolve = (id: string, n: number): string => {
+    if (isNewId(id)) {
+      const real = keyToId.get(id);
+      if (!real)
+        throw new ChangeOpError(
+          `Change ${n}: ${id} is not an activity added earlier in this request.`
+        );
+      return real;
+    }
+    if (!cur.activities.some((a) => a.id === id))
+      throw new ChangeOpError(`Change ${n}: that activity does not exist (any more).`);
+    return id;
+  };
+  const find = (id: string) => cur.activities.find((a) => a.id === id)!;
+  const wrap = <T>(n: number, fn: () => T): T => {
+    try {
+      return fn();
+    } catch (e) {
+      if (e instanceof PlanOpError) throw new ChangeOpError(`Change ${n}: ${e.message}`);
+      throw e;
+    }
+  };
+
+  ops.forEach((op, i) => {
+    const n = i + 1;
+    switch (op.op) {
+      case "ADD_ACTIVITY": {
+        if (!cur.workstreams.some((w) => w.id === op.workstreamId))
+          throw new ChangeOpError(`Change ${n}: that workstream does not exist.`);
+        const parentId = op.parentId ? resolve(op.parentId, n) : null;
+        if (parentId) {
+          const parent = find(parentId);
+          if (parent.isMilestone || parent.isGate)
+            throw new ChangeOpError(
+              `Change ${n}: ${label(parent)} is a milestone or gate and cannot contain activities.`
+            );
+          const isLeaf = !cur.activities.some((a) => a.parentId === parentId);
+          if (isLeaf && opts.startedIds.has(parentId))
+            throw new ChangeOpError(
+              `Change ${n}: ${label(parent)} has progress recorded, so activities cannot be added under it.`
+            );
+        }
+        if (op.approverStakeholderId && !opts.stakeholderIds.has(op.approverStakeholderId))
+          throw new ChangeOpError(
+            `Change ${n}: that approver is not a stakeholder of this project.`
+          );
+        const milestone = op.isMilestone || op.isGate;
+        const id = idFor(op.id);
+        keyToId.set(op.id, id);
+        const days = milestone ? 0 : op.duration;
+        const res = wrap(n, () =>
+          addActivity(cur, {
+            workstreamId: op.workstreamId,
+            parentId,
+            processGroup: op.processGroup,
+            fields: {
+              id,
+              name: op.name,
+              description: op.description,
+              deliverable: op.deliverable,
+              ownerRole: op.ownerRole,
+              isMilestone: milestone,
+              isGate: op.isGate,
+              durationO: days,
+              durationM: days,
+              durationP: days,
+              standardKey: null,
+              dependencies: [],
+            },
+          })
+        );
+        cur = res.plan;
+        for (const d of op.dependencies) {
+          const pred = resolve(d.predecessorId, n);
+          cur = wrap(n, () =>
+            setDependency(cur, id, { predecessorId: pred, type: d.type, lagDays: d.lagDays })
+          );
+        }
+        const made = find(id);
+        added.push({ key: op.id, id, name: made.name });
+        summary.push(
+          `Add ${op.isGate ? "gate" : milestone ? "milestone" : "activity"} "${made.name}" (${made.wbsCode})${
+            milestone ? "" : `, ${days} working day${days === 1 ? "" : "s"}`
+          }${op.dependencies.length ? `, ${op.dependencies.length} link${op.dependencies.length === 1 ? "" : "s"}` : ""}`
+        );
+        break;
+      }
+      case "REMOVE_ACTIVITY": {
+        if (isNewId(op.activityId))
+          throw new ChangeOpError(
+            `Change ${n}: only activities that are already in the plan can be removed.`
+          );
+        const id = resolve(op.activityId, n);
+        const target = find(id);
+        const gone = descendantIds(cur, id);
+        gone.add(id);
+        const locked = [...gone].find(
+          (g) => opts.startedIds.has(g) && !cur.activities.some((a) => a.parentId === g)
+        );
+        if (locked)
+          throw new ChangeOpError(
+            `Change ${n}: ${label(find(locked))} has progress recorded and cannot be removed.`
+          );
+        for (const a of cur.activities)
+          if (!gone.has(a.id))
+            for (const d of a.dependencies)
+              if (gone.has(d.predecessorId))
+                droppedLinks.push(
+                  `${label(a)} no longer waits for ${label(find(d.predecessorId))}`
+                );
+        for (const g of gone) removed.push({ id: g, wbsCode: find(g).wbsCode, name: find(g).name });
+        const subs = gone.size - 1;
+        summary.push(
+          `Remove "${target.name}" (${target.wbsCode})${subs ? ` and ${subs} activit${subs === 1 ? "y" : "ies"} under it` : ""}`
+        );
+        cur = wrap(n, () => deleteActivity(cur, id));
+        break;
+      }
+      case "SET_DEPENDENCY": {
+        const succ = resolve(op.successorId, n);
+        const pred = resolve(op.predecessorId, n);
+        const had = find(succ).dependencies.some((d) => d.predecessorId === pred);
+        cur = wrap(n, () =>
+          setDependency(cur, succ, { predecessorId: pred, type: op.type, lagDays: op.lagDays })
+        );
+        summary.push(
+          `${had ? "Change" : "Add"} link: ${label(find(succ))} waits for ${label(find(pred))} (${op.type}${op.lagDays ? `, ${op.lagDays > 0 ? "+" : ""}${op.lagDays}d` : ""})`
+        );
+        break;
+      }
+      case "REMOVE_DEPENDENCY": {
+        const succ = resolve(op.successorId, n);
+        const pred = resolve(op.predecessorId, n);
+        if (!find(succ).dependencies.some((d) => d.predecessorId === pred))
+          throw new ChangeOpError(`Change ${n}: there is no such link to remove.`);
+        summary.push(`Remove link: ${label(find(succ))} no longer waits for ${label(find(pred))}`);
+        cur = {
+          ...cur,
+          activities: cur.activities.map((a) =>
+            a.id === succ
+              ? { ...a, dependencies: a.dependencies.filter((d) => d.predecessorId !== pred) }
+              : a
+          ),
+        };
+        break;
+      }
+    }
+  });
+
+  const result = renumber(cur);
+  // Codes shift after a removal; the names in the summary were taken at the time of each operation.
+  const issues = validatePlan(result, opts.requiredStandardKeys ?? []);
+  if (hasErrors(issues))
+    throw new ChangeOpError(
+      `The plan would have errors: ${issues
+        .filter((x) => x.severity === "error")
+        .slice(0, 3)
+        .map((x) => x.message)
+        .join(" ")}`
+    );
+  return { plan: result, added, removed, summary, droppedLinks };
+}

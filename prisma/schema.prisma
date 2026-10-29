@@ -158,21 +158,23 @@ enum AuditAction {
 // ---------- Core tenancy ----------
 
 model Organization {
-  id                    String    @id @default(cuid())
-  name                  String
-  defaultCurrency       String    @default("USD")
-  logoUrl               String?
+  id                      String    @id @default(cuid())
+  name                    String
+  defaultCurrency         String    @default("USD")
+  logoUrl                 String?
   // When true, non-admin PMs may pick a provider/model for a single generation.
-  aiAllowPmOverride     Boolean   @default(false)
+  aiAllowPmOverride       Boolean   @default(false)
   // Power/interest score at or above which a stakeholder counts as "high" (1-5 scale). Org Admin setting.
-  quadrantThreshold     Int       @default(4)
+  quadrantThreshold       Int       @default(4)
   // RAG thresholds on the Schedule Performance Index, as percentages (SPI 0.95 = 95).
-  ragAmberPct           Int       @default(95)
-  ragRedPct             Int       @default(85)
+  ragAmberPct             Int       @default(95)
+  ragRedPct               Int       @default(85)
+  // Small teams: lets the person who raised a change request also approve it (with a written justification).
+  allowChangeSelfApproval Boolean   @default(false)
   // Set when an Org Admin finishes or skips the first-run onboarding.
-  onboardingCompletedAt DateTime?
-  createdAt             DateTime  @default(now())
-  updatedAt             DateTime  @updatedAt
+  onboardingCompletedAt   DateTime?
+  createdAt               DateTime  @default(now())
+  updatedAt               DateTime  @updatedAt
 
   memberships         Membership[]
   users               User[]
@@ -352,6 +354,7 @@ model Project {
   risks            Risk[]
   commPlanItems    CommPlanItem[]
   baselines        Baseline[]
+  changeRequests   ChangeRequest[]
   progressUpdates  ProgressUpdate[]
   comments         Comment[]
   holidays         Holiday[]
@@ -602,6 +605,43 @@ model Baseline {
 
   @@unique([projectId, version])
   @@index([projectId])
+}
+
+enum ChangeRequestStatus {
+  PENDING
+  APPROVED
+  REJECTED
+  WITHDRAWN
+}
+
+/// Change control after a baseline. A decided request (approved, rejected, withdrawn) is never edited:
+/// the database refuses an UPDATE of any row that is not PENDING.
+model ChangeRequest {
+  id                    String              @id @default(cuid())
+  projectId             String
+  project               Project             @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  number                Int
+  title                 String
+  reason                String              @db.Text
+  status                ChangeRequestStatus @default(PENDING)
+  operations            Json // the requested changes (src/lib/change/ops.ts)
+  impact                Json // the impact computed when it was raised or last refreshed
+  impactHash            String
+  baseVersion           Int // the baseline version the impact was computed against
+  needsRefresh          Boolean             @default(false)
+  raisedById            String
+  createdAt             DateTime            @default(now())
+  refreshedAt           DateTime?
+  decidedById           String?
+  decidedAt             DateTime?
+  decisionComment       String?             @db.Text
+  selfApproved          Boolean             @default(false)
+  selfApprovalReason    String?             @db.Text
+  acknowledgementReason String?             @db.Text
+  resultingVersion      Int?
+
+  @@unique([projectId, number])
+  @@index([projectId, status])
 }
 
 model ProgressUpdate {
