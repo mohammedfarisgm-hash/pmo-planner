@@ -16,6 +16,7 @@ import { exportFileName } from "@/lib/exports/sanitize";
 import { TABLE_IDS, buildTable, type TableId } from "@/lib/exports/tables";
 import { tableToCsv } from "@/lib/exports/csv/csv";
 import { buildWorkbook } from "@/lib/exports/excel/excel";
+import { buildPlanPdf } from "@/lib/exports/pdf/plan-document";
 import { buildMsProjectXml } from "@/lib/exports/msproject-xml/msproject";
 
 /**
@@ -33,7 +34,7 @@ export class ExportError extends Error {
   }
 }
 
-export const EXPORT_FORMATS = ["excel", "csv", "msproject"] as const;
+export const EXPORT_FORMATS = ["excel", "csv", "msproject", "pdf"] as const;
 export type ExportFormat = (typeof EXPORT_FORMATS)[number];
 
 export const isExportFormat = (v: string): v is ExportFormat =>
@@ -67,6 +68,8 @@ export async function loadExportModel(actor: Actor, projectId: string): Promise<
       budgetAmount: project.budgetAmount === null ? null : Number(project.budgetAmount),
       scale: project.scale,
       pmPosition: project.pmPosition,
+      constraints: project.constraints ?? "",
+      deliverables: project.deliverables ?? "",
       startDate: project.startDate ? toDay(project.startDate) : null,
     },
     organization: org,
@@ -116,6 +119,13 @@ export async function createExport(
         fileName: exportFileName({ ...base, kind: "excel", ext: "xlsx" }),
         contentType: XLSX_TYPE,
         body: await buildWorkbook(model),
+      };
+      break;
+    case "pdf":
+      file = {
+        fileName: exportFileName({ ...base, kind: "plan", ext: "pdf" }),
+        contentType: "application/pdf",
+        body: await buildPlanPdf(model),
       };
       break;
     case "msproject":

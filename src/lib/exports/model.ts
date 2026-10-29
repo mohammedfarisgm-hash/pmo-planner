@@ -32,6 +32,9 @@ export interface ExportMeta {
   budgetAmount: number | null;
   scale: string;
   pmPosition: string;
+  /** What the sponsor asked to be constrained and delivered (intake answers), for the charter summary. */
+  constraints: string;
+  deliverables: string;
   startDate: Day | null;
   requestedFinish: Day | null;
   forecastFinish: Day | null;
@@ -57,6 +60,8 @@ export interface ExportActivity {
   /** 1 for a top-level activity of a workstream, 2 for its children, and so on. */
   depth: number;
   parentId: string | null;
+  description: string;
+  deliverable: string;
   kind: "summary" | "task" | "milestone" | "gate";
   isLeaf: boolean;
   status: string;
@@ -82,6 +87,7 @@ export interface ExportActivity {
 export interface ExportWorkstream {
   id: string;
   name: string;
+  description: string;
   percentComplete: number;
   start: Day | null;
   finish: Day | null;
@@ -212,6 +218,8 @@ export interface RawExportInputs {
     budgetAmount: number | null;
     scale: string;
     pmPosition: string;
+    constraints: string;
+    deliverables: string;
     startDate: Day | null;
   };
   organization: { name: string; logoUrl: string | null };
@@ -330,6 +338,8 @@ export function assembleExportModel(i: RawExportInputs): ExportModel {
   const cal = createCalendar({ weekendDays: t.weekendDays, holidays: t.holidayDates });
   const codeOf = new Map(t.rows.map((r) => [r.id, r.code]));
   const depsOf = new Map(i.plan.activities.map((a) => [a.id, a.dependencies]));
+  const planOf = new Map(i.plan.activities.map((a) => [a.id, a]));
+  const wsText = new Map(i.plan.workstreams.map((w) => [w.id, w.description]));
 
   const activities: ExportActivity[] = t.rows.map((r) => {
     const days =
@@ -344,6 +354,8 @@ export function assembleExportModel(i: RawExportInputs): ExportModel {
       workstreamName: r.workstreamName,
       depth: Math.max(1, r.code.split(".").length - 1),
       parentId: r.parentId,
+      description: planOf.get(r.id)?.description ?? "",
+      deliverable: planOf.get(r.id)?.deliverable ?? "",
       kind: r.kind,
       isLeaf: r.isLeaf,
       status: r.status,
@@ -451,6 +463,8 @@ export function assembleExportModel(i: RawExportInputs): ExportModel {
       budgetAmount: i.project.budgetAmount,
       scale: titleCase(i.project.scale),
       pmPosition: i.project.pmPosition,
+      constraints: i.project.constraints,
+      deliverables: i.project.deliverables,
       startDate: i.project.startDate,
       requestedFinish: t.metrics.requestedFinish,
       forecastFinish: t.metrics.forecastFinish,
@@ -462,7 +476,7 @@ export function assembleExportModel(i: RawExportInputs): ExportModel {
       overallPercent: t.metrics.overallPercent,
     },
     calendar: { weekendDays: t.weekendDays, holidays: t.holidayDates },
-    workstreams: t.workstreams.map((w) => ({ ...w })),
+    workstreams: t.workstreams.map((w) => ({ ...w, description: wsText.get(w.id) ?? "" })),
     activities,
     stakeholders: i.stakeholders.map((s) => ({ ...s, contactEmail: s.contactEmail ?? "" })),
     raci: {

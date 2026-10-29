@@ -24,6 +24,7 @@ import type { ChangeOp } from "@/lib/change/ops";
 import type { StakeholderRowInput } from "@/lib/stakeholders/model";
 import { XMLParser } from "fast-xml-parser";
 import { DANGEROUS } from "../helpers/export-model";
+import { parsePdf } from "../helpers/pdf-text";
 
 const tag = `ex${Date.now()}`;
 const orgIds: string[] = [];
@@ -479,5 +480,34 @@ describe("MS Project XML from a real project", () => {
       orderBy: { createdAt: "desc" },
     });
     expect(JSON.stringify(entry?.after)).toContain("msproject");
+  });
+});
+
+describe("PDF plan from a real project", () => {
+  it("is a readable PDF with the baseline version and export date, and the approved change request only", async () => {
+    const file = await createExport(member, projectId, "pdf");
+    expect(file.fileName).toBe(`Export-Conference-${tag}_plan_2027-03-07_baseline-v2.pdf`);
+    expect(file.contentType).toBe("application/pdf");
+    expect(file.body.subarray(0, 5).toString()).toBe("%PDF-");
+    const pdf = await parsePdf(file.body);
+    expect(pdf.pages[0]).toContain(`Export Conference ${tag}`);
+    expect(pdf.pages[0]).toMatch(/Baseline version\s+Version 2/);
+    expect(pdf.pages[0]).toMatch(/Export date\s+2027-03-07/);
+    for (const p of pdf.pages) expect(p).toContain("Baseline v2");
+    const dbActs = await prisma.activity.findMany({
+      where: { projectId, isMilestone: false },
+      take: 5,
+    });
+    for (const a of dbActs) expect(pdf.text).toContain(a.name.slice(0, 20));
+    const log = pdf.pages.find((p) => p.includes("Approved change requests"))!;
+    expect(log).toContain("creating baseline version 2");
+    expect(pdf.text).not.toContain("Add a gala dinner");
+    expect(pdf.text).not.toContain("Add a photo booth");
+    expect(pdf.text).not.toContain("Add a sponsor briefing");
+  }, 90_000);
+
+  it("is refused to people without access", async () => {
+    await expect(createExport(stranger, projectId, "pdf")).rejects.toBeInstanceOf(ForbiddenError);
+    await expect(createExport(B, projectId, "pdf")).rejects.toBeInstanceOf(ForbiddenError);
   });
 });
