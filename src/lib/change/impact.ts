@@ -46,6 +46,25 @@ export const changeImpactSchema = z.object({
     added: z.number().int(),
     removed: z.number().int(),
   }),
+  /** Stakeholders and RACI: what the request changes outside the plan. */
+  governance: z
+    .object({
+      stakeholdersAdded: z.number().int(),
+      stakeholdersEdited: z.number().int(),
+      stakeholdersRemoved: z.number().int(),
+      raciChanges: z.number().int(),
+      /** Communication-plan rows that lose their linked stakeholder. */
+      commRowsUnlinked: z.number().int(),
+      sponsorChanged: z.boolean(),
+    })
+    .default({
+      stakeholdersAdded: 0,
+      stakeholdersEdited: 0,
+      stakeholdersRemoved: 0,
+      raciChanges: 0,
+      commRowsUnlinked: 0,
+      sponsorChanged: false,
+    }),
   changes: z.array(
     z.object({
       id: z.string(),
@@ -94,6 +113,7 @@ export interface ImpactInput {
   missedFinish: Blocker | null;
   addedCount: number;
   removedCount: number;
+  governance: ChangeImpact["governance"];
 }
 
 const labelOf = (a: Pick<Leafish, "wbsCode" | "name">) => `${a.wbsCode} ${a.name}`.trim();
@@ -152,6 +172,7 @@ export function buildImpact(i: ImpactInput): ChangeImpact {
       added: i.addedCount,
       removed: i.removedCount,
     },
+    governance: i.governance,
     changes,
     conflicts: i.conflicts.map((c) => ({ kind: c.kind, severity: c.severity, message: c.message })),
     blockers: i.blockers.map((b) => ({ kind: b.kind, message: b.message })),
@@ -171,6 +192,7 @@ export function impactFingerprint(impact: ChangeImpact): string {
     finish: impact.finish,
     criticalPath: impact.criticalPath,
     activities: impact.activities,
+    governance: impact.governance,
     changes: impact.changes.map((c) => [
       c.kinds.includes("added") ? `+${c.wbsCode}|${c.name}` : c.id,
       c.kinds,

@@ -4,6 +4,7 @@ import { ForbiddenError } from "@/lib/auth/permissions";
 import { loadChangeControl } from "@/server/change-control";
 import { ChangeRequestCard } from "@/components/change/change-request-card";
 import { ChangeRequestForm } from "@/components/change/change-request-form";
+import { SponsorWarning } from "@/components/change/sponsor-warning";
 
 export default async function ChangesPage({ params }: { params: Promise<{ projectId: string }> }) {
   const [{ projectId }, actor] = await Promise.all([params, requireActor()]);
@@ -32,6 +33,10 @@ export default async function ChangesPage({ params }: { params: Promise<{ projec
           . Approval creates a new baseline version; the earlier ones are never changed.
         </p>
       </header>
+
+      {view.sponsorWarning && (
+        <SponsorWarning projectId={view.projectId} warning={view.sponsorWarning} />
+      )}
 
       {view.canRaise ? (
         <ChangeRequestForm view={{ ...view.form, projectId: view.projectId }} />

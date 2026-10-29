@@ -80,6 +80,39 @@ export function ImpactView({ impact }: { impact: ChangeImpact }) {
         </div>
       </div>
 
+      {(impact.governance.stakeholdersAdded +
+        impact.governance.stakeholdersEdited +
+        impact.governance.stakeholdersRemoved +
+        impact.governance.raciChanges >
+        0 ||
+        impact.governance.sponsorChanged) && (
+        <div className="rounded border p-2" data-testid="impact-governance">
+          <div className="font-medium">Stakeholders and RACI</div>
+          <div>
+            Stakeholders: {impact.governance.stakeholdersAdded} added,{" "}
+            {impact.governance.stakeholdersEdited} edited, {impact.governance.stakeholdersRemoved}{" "}
+            removed. RACI: {impact.governance.raciChanges} assignment
+            {impact.governance.raciChanges === 1 ? "" : "s"} changed.
+          </div>
+          {impact.governance.commRowsUnlinked > 0 && (
+            <div className="text-muted-foreground">
+              {impact.governance.commRowsUnlinked} communication-plan row
+              {impact.governance.commRowsUnlinked === 1 ? "" : "s"} will no longer be linked to a
+              stakeholder.
+            </div>
+          )}
+          {impact.governance.sponsorChanged && (
+            <div
+              className="font-medium text-amber-900 dark:text-amber-100"
+              data-testid="impact-sponsor-changed"
+            >
+              This changes who counts as the project sponsor, and so who can approve change
+              requests.
+            </div>
+          )}
+        </div>
+      )}
+
       {impact.repairs.length > 0 && (
         <div className="rounded border p-2" data-testid="impact-repairs">
           <div className="flex items-center gap-1 font-medium">

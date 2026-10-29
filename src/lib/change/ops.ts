@@ -8,6 +8,8 @@ import {
   deleteActivity,
 } from "@/lib/plan/ops";
 import { hasErrors, validatePlan, PlanOpError } from "@/lib/plan/ops";
+import { ATTITUDES, scoreSchema } from "@/lib/stakeholders/model";
+import { RACI_ROLES } from "@/lib/raci/model";
 import { DEPENDENCY_TYPES, PROCESS_GROUPS, type Plan, type PlanActivity } from "@/lib/plan/types";
 
 /**
@@ -17,7 +19,9 @@ import { DEPENDENCY_TYPES, PROCESS_GROUPS, type Plan, type PlanActivity } from "
  * A request may
  *  - add activities (tasks, milestones or gates), with their links,
  *  - remove activities (with everything under them),
- *  - add, change or remove a dependency between activities.
+ *  - add, change or remove a dependency between activities,
+ *  - add, edit or remove stakeholders, change who has which RACI role on an activity, and choose a
+ *    gate's approver (these are applied by `applyGovernanceOps` in `governance.ts`).
  *
  * Activities a request adds are named by a request-local key that starts with `new-` (the same
  * convention as the plan editor, and a real id never starts that way). Operations run in the order
@@ -76,14 +80,82 @@ export const removeDependencyOpSchema = z.object({
   predecessorId: ref,
 });
 
+const stakeholderText = (max: number) => z.string().trim().max(max);
+const stakeholderFields = {
+  name: z.string().trim().min(1, "Give the stakeholder a name").max(160),
+  roleTitle: stakeholderText(200),
+  isExternal: z.boolean(),
+  power: scoreSchema,
+  interest: scoreSchema,
+  attitude: z.enum(ATTITUDES),
+  concerns: stakeholderText(2000),
+  engagementStrategy: stakeholderText(2000),
+  linkedUserId: ref.nullable(),
+  contactEmail: z
+    .string()
+    .trim()
+    .max(200)
+    .refine((v) => v === "" || z.email().safeParse(v).success, "Not a valid email address")
+    .nullable(),
+};
+
+export const addStakeholderOpSchema = z.object({
+  op: z.literal("ADD_STAKEHOLDER"),
+  id: newKey,
+  name: stakeholderFields.name,
+  roleTitle: stakeholderFields.roleTitle.default(""),
+  isExternal: stakeholderFields.isExternal.default(false),
+  power: stakeholderFields.power,
+  interest: stakeholderFields.interest,
+  attitude: stakeholderFields.attitude.default("NEUTRAL"),
+  concerns: stakeholderFields.concerns.default(""),
+  engagementStrategy: stakeholderFields.engagementStrategy.default(""),
+  linkedUserId: stakeholderFields.linkedUserId.default(null),
+  contactEmail: stakeholderFields.contactEmail.default(null),
+});
+
+export const updateStakeholderOpSchema = z.object({
+  op: z.literal("UPDATE_STAKEHOLDER"),
+  stakeholderId: ref,
+  changes: z
+    .object(stakeholderFields)
+    .partial()
+    .refine((c) => Object.keys(c).length > 0, "Change at least one field"),
+});
+
+export const removeStakeholderOpSchema = z.object({
+  op: z.literal("REMOVE_STAKEHOLDER"),
+  stakeholderId: ref,
+});
+
+export const setRaciOpSchema = z.object({
+  op: z.literal("SET_RACI"),
+  activityId: ref,
+  stakeholderId: ref,
+  /** Null clears the person's role on the activity. Accountable moves: the previous one becomes Responsible. */
+  role: z.enum(RACI_ROLES).nullable(),
+});
+
+export const setGateApproverOpSchema = z.object({
+  op: z.literal("SET_GATE_APPROVER"),
+  activityId: ref,
+  stakeholderId: ref,
+});
+
 export const changeOpSchema = z.discriminatedUnion("op", [
   addActivityOpSchema,
   removeActivityOpSchema,
   setDependencyOpSchema,
   removeDependencyOpSchema,
+  addStakeholderOpSchema,
+  updateStakeholderOpSchema,
+  removeStakeholderOpSchema,
+  setRaciOpSchema,
+  setGateApproverOpSchema,
 ]);
 export type ChangeOp = z.infer<typeof changeOpSchema>;
 export type AddActivityOp = z.infer<typeof addActivityOpSchema>;
+export type AddStakeholderOp = z.infer<typeof addStakeholderOpSchema>;
 
 export const changeOpsSchema = z
   .array(changeOpSchema)
@@ -106,9 +178,11 @@ export function parseChangeOps(input: unknown): ChangeOp[] {
     const where = issue?.path.length ? ` (change ${Number(issue.path[0]) + 1})` : "";
     throw new ChangeOpError(`${issue?.message ?? "Invalid change"}${where}`);
   }
-  const keys = parsed.data.flatMap((o) => (o.op === "ADD_ACTIVITY" ? [o.id] : []));
+  const keys = parsed.data.flatMap((o) =>
+    o.op === "ADD_ACTIVITY" || o.op === "ADD_STAKEHOLDER" ? [o.id] : []
+  );
   if (new Set(keys).size !== keys.length)
-    throw new ChangeOpError("Two added activities share a key.");
+    throw new ChangeOpError("Two added activities or stakeholders share a key.");
   return parsed.data;
 }
 
@@ -117,7 +191,7 @@ export interface ApplyOptions {
   idFor?: (key: string) => string;
   /** Activities with progress recorded: they cannot be removed or become a group. */
   startedIds: ReadonlySet<string>;
-  /** Stakeholders of this project (for a gate's approver). */
+  /** Stakeholders of this project, and the keys of those the request adds (for a gate's approver). */
   stakeholderIds: ReadonlySet<string>;
   /** PMBOK keys the resulting plan must still contain. */
   requiredStandardKeys?: string[];
@@ -298,6 +372,13 @@ export function applyChangeOps(
         };
         break;
       }
+      // Stakeholders, RACI and gate approvers do not touch the plan: see applyGovernanceOps.
+      case "ADD_STAKEHOLDER":
+      case "UPDATE_STAKEHOLDER":
+      case "REMOVE_STAKEHOLDER":
+      case "SET_RACI":
+      case "SET_GATE_APPROVER":
+        break;
     }
   });
 

@@ -11,6 +11,7 @@ import {
 } from "@/lib/auth/permissions";
 import type { Actor } from "@/server/accounts";
 import { suggestApprover } from "@/server/schedule";
+import { addMember } from "@/server/team";
 import { loadComms, loadRaci } from "@/server/governance";
 import { loadCore, storedDates, toDay, writePlanned, type Core } from "@/server/tracking";
 import {
@@ -22,7 +23,9 @@ import {
   recordBaseline,
 } from "@/server/baseline";
 import { STANDARD_KEYS } from "@/lib/plan/standard";
-import { descendantIds, validatePlan } from "@/lib/plan/ops";
+import { descendantIds, isNewId, validatePlan } from "@/lib/plan/ops";
+import { applyGovernanceOps } from "@/lib/change/governance";
+import { quadrantFor, withQuadrant, type StakeholderRowInput } from "@/lib/stakeholders/model";
 import type { Plan } from "@/lib/plan/types";
 import { roleKey } from "@/lib/stakeholders/model";
 import { completeRaci, validateRaci, type RaciCell, type RaciWorkItem } from "@/lib/raci/model";
@@ -153,6 +156,12 @@ interface Evaluation {
   removedIds: string[];
   approvers: Map<string, string | null>;
   raciCells: RaciCell[];
+  threshold: number;
+  /** The register after the request (rows the request adds carry their real ids at approval). */
+  stakeholders: StakeholderRowInput[];
+  govAdded: { key: string; id: string; name: string }[];
+  govUpdated: { id: string; name: string }[];
+  govRemoved: { id: string; name: string }[];
   after: PlanSchedule;
   readiness: Readiness;
   impact: ChangeImpact;
@@ -188,7 +197,10 @@ async function evaluate(
   const applied = applyChangeOps(core.c.plan, ops, {
     idFor,
     startedIds,
-    stakeholderIds: new Set(core.c.stakeholders.map((s) => s.id)),
+    stakeholderIds: new Set([
+      ...core.c.stakeholders.map((s) => s.id),
+      ...ops.flatMap((o) => (o.op === "ADD_STAKEHOLDER" ? [o.id] : [])),
+    ]),
     requiredStandardKeys: STANDARD_KEYS,
   });
   const plan = applied.plan;
@@ -199,21 +211,83 @@ async function evaluate(
   const label = (a: { wbsCode: string; name: string }) => `${a.wbsCode} ${a.name}`.trim();
   const repairs: string[] = [];
 
-  // Gate approvers: the ones the request names, else the engine's suggestion.
+  // Stakeholders, RACI and gate approvers: the request's operations first, then the readiness repairs.
+  const key = idFor ?? ((k: string) => k);
   const removed = new Set(applied.removed.map((r) => r.id));
-  const approvers = new Map<string, string | null>(
+  const approvers0 = new Map<string, string | null>(
     core.acts.filter((a) => !removed.has(a.id)).map((a) => [a.id, a.approverStakeholderId])
   );
   for (const op of ops)
     if (op.op === "ADD_ACTIVITY")
-      approvers.set(
-        (idFor ?? ((k: string) => k))(op.id),
-        op.isGate ? op.approverStakeholderId : null
+      approvers0.set(
+        key(op.id),
+        op.isGate && op.approverStakeholderId
+          ? isNewId(op.approverStakeholderId)
+            ? key(op.approverStakeholderId)
+            : op.approverStakeholderId
+          : null
       );
-  const stName = new Map(core.c.stakeholders.map((s) => [s.id, s.name]));
+  const [stakeholderRows, org, raci] = await Promise.all([
+    prisma.stakeholder.findMany({
+      where: { projectId },
+      orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+    }),
+    prisma.organization.findUniqueOrThrow({
+      where: { id: actor.organizationId },
+      select: { quadrantThreshold: true },
+    }),
+    loadRaci(actor, projectId),
+  ]);
+  const live = new Set(plan.activities.map((a) => a.id));
+  const gov = applyGovernanceOps(
+    ops,
+    {
+      plan,
+      stakeholders: stakeholderRows.map((r) => ({
+        id: r.id,
+        name: r.name,
+        roleTitle: r.roleTitle,
+        isExternal: r.isExternal,
+        power: r.power,
+        interest: r.interest,
+        attitude: r.attitude,
+        concerns: r.concerns ?? "",
+        engagementStrategy: r.engagementStrategy ?? "",
+        linkedUserId: r.linkedUserId,
+        contactEmail: r.contactEmail,
+      })),
+      cells: raci.cells.filter((c) => live.has(c.activityId)),
+      approvers: approvers0,
+    },
+    { idFor, addedActivities: applied.added }
+  );
+  // A linked person must be in the actor's organization (a foreign id looks like a missing one).
+  const wanted = [
+    ...new Set(gov.stakeholders.map((s) => s.linkedUserId).filter((v): v is string => !!v)),
+  ];
+  if (wanted.length) {
+    const found = await prisma.user.findMany({
+      where: { id: { in: wanted }, organizationId: actor.organizationId },
+      select: { id: true },
+    });
+    if (found.length !== wanted.length)
+      throw new ChangeOpError("A stakeholder is linked to a user that does not exist.");
+  }
+  const commRowsUnlinked = gov.removed.length
+    ? await prisma.commPlanItem.count({
+        where: { projectId, stakeholderId: { in: gov.removed.map((r) => r.id) } },
+      })
+    : 0;
+  const approvers = gov.approvers;
+  const stName = new Map(gov.stakeholders.map((s) => [s.id, s.name]));
+  const raciStakeholders = gov.stakeholders.map((s) => ({
+    id: s.id,
+    name: s.name,
+    quadrant: quadrantFor(s.power, s.interest, org.quadrantThreshold),
+  }));
   for (const a of leaves) {
     if (!a.isGate || approvers.get(a.id)) continue;
-    const pick = suggestApprover(a.ownerRole, core.c.stakeholders);
+    const pick = suggestApprover(a.ownerRole, gov.stakeholders);
     if (pick) {
       approvers.set(a.id, pick);
       repairs.push(`${label(a)}: approver set to ${stName.get(pick)} (the suggested approver).`);
@@ -221,7 +295,6 @@ async function evaluate(
   }
 
   // RACI: keep what is valid, fill in what the added (or newly childless) activities lack.
-  const raci = await loadRaci(actor, projectId);
   const items: RaciWorkItem[] = leaves.map((a) => ({
     id: a.id,
     wbsCode: a.wbsCode,
@@ -231,9 +304,8 @@ async function evaluate(
     standardKey: a.standardKey,
     approverStakeholderId: approvers.get(a.id) ?? null,
   }));
-  const live = new Set(plan.activities.map((a) => a.id));
-  const cells0 = raci.cells.filter((c) => live.has(c.activityId));
-  const filled = completeRaci(items, raci.stakeholders, cells0);
+  const cells0 = gov.cells;
+  const filled = completeRaci(items, raciStakeholders, cells0);
   const had = new Set(cells0.map((c) => `${c.activityId}|${c.stakeholderId}|${c.role}`));
   for (const it of items) {
     const mine = filled.cells.filter((c) => c.activityId === it.id);
@@ -241,7 +313,7 @@ async function evaluate(
     const who = (role: RaciCell["role"]) =>
       mine
         .filter((c) => c.role === role)
-        .map((c) => raci.stakeholders.find((s) => s.id === c.stakeholderId)?.name ?? "?")
+        .map((c) => stName.get(c.stakeholderId) ?? "?")
         .join(", ");
     repairs.push(
       `${label(it)}: Responsible ${who("RESPONSIBLE") || "nobody"}, Accountable ${who("ACCOUNTABLE") || "nobody"} (filled in from the default RACI).`
@@ -319,7 +391,7 @@ async function evaluate(
   const cur = core.current;
   const impact = buildImpact({
     calendar,
-    summary: applied.summary,
+    summary: [...applied.summary, ...gov.summary],
     droppedLinks: applied.droppedLinks,
     repairs,
     beforeActivities: core.acts,
@@ -343,6 +415,14 @@ async function evaluate(
     missedFinish: readiness.missedFinish,
     addedCount: applied.added.length,
     removedCount: applied.removed.length,
+    governance: {
+      stakeholdersAdded: gov.added.length,
+      stakeholdersEdited: gov.updated.length,
+      stakeholdersRemoved: gov.removed.length,
+      raciChanges: gov.raciChanges,
+      commRowsUnlinked,
+      sponsorChanged: gov.sponsorChanged,
+    },
   });
   return {
     plan,
@@ -350,6 +430,11 @@ async function evaluate(
     removedIds: applied.removed.map((r) => r.id),
     approvers,
     raciCells: filled.cells,
+    threshold: org.quadrantThreshold,
+    stakeholders: gov.stakeholders,
+    govAdded: gov.added,
+    govUpdated: gov.updated,
+    govRemoved: gov.removed,
     after,
     readiness,
     impact,
@@ -733,7 +818,7 @@ export async function approveChangeRequest(
       startNoEarlierThan: a.startNoEarlierThan ?? null,
     })),
     plan: ev.plan,
-    stakeholders: core.c.stakeholders,
+    stakeholders: ev.stakeholders.map((s) => ({ id: s.id, name: s.name, roleTitle: s.roleTitle })),
     raci: ev.raciCells,
     risks,
     meetings: comms.meetings.map((m) => ({
@@ -769,6 +854,65 @@ export async function approveChangeRequest(
         throw new ChangeNeedsRefreshError(
           "This request was decided or changed while you were approving it. Reload it."
         );
+
+      const raciBefore = await tx.raciAssignment.count({ where: { projectId: projectKey } });
+      // 0. The stakeholder register comes first: the activities, gate approvers and RACI refer to it.
+      const g = ev.impact.governance;
+      if (g.stakeholdersAdded + g.stakeholdersEdited + g.stakeholdersRemoved > 0) {
+        const goneIds = ev.govRemoved.map((r) => r.id);
+        if (goneIds.length)
+          await tx.stakeholder.deleteMany({
+            where: { projectId: projectKey, id: { in: goneIds } },
+          });
+        const isNew = new Set(ev.govAdded.map((a) => a.id));
+        const isEdited = new Set(ev.govUpdated.map((u) => u.id));
+        const base = Date.now();
+        for (const [i, r] of ev.stakeholders.entries()) {
+          if (!isNew.has(r.id) && !isEdited.has(r.id)) continue;
+          // `quadrant` is derived here, as in the register's own save.
+          const data = {
+            name: r.name,
+            roleTitle: r.roleTitle,
+            isExternal: r.isExternal,
+            power: r.power,
+            interest: r.interest,
+            attitude: r.attitude,
+            concerns: r.concerns || null,
+            engagementStrategy: r.engagementStrategy || null,
+            quadrant: withQuadrant(r, ev.threshold).quadrant,
+            linkedUserId: r.linkedUserId,
+            contactEmail: r.contactEmail,
+          };
+          if (isNew.has(r.id))
+            // Explicit, increasing timestamps keep the register's order.
+            await tx.stakeholder.create({
+              data: { ...data, id: r.id, projectId: projectKey, createdAt: new Date(base + i) },
+            });
+          else await tx.stakeholder.update({ where: { id: r.id }, data });
+        }
+        await writeAudit(
+          {
+            organizationId: actor.organizationId,
+            userId: actor.userId,
+            entityType: "StakeholderRegister",
+            entityId: projectKey,
+            action: "UPDATE",
+            before: {
+              count: core.c.stakeholders.length,
+              names: core.c.stakeholders.map((s) => s.name),
+            },
+            after: {
+              count: ev.stakeholders.length,
+              names: ev.stakeholders.map((s) => s.name),
+              via: `change request #${req.number}`,
+              added: ev.govAdded.map((a) => a.name),
+              edited: ev.govUpdated.map((u) => u.name),
+              removed: ev.govRemoved.map((r) => r.name),
+            },
+          },
+          tx
+        );
+      }
 
       // 1. Scope: remove, add, renumber, relink.
       if (ev.removedIds.length) {
@@ -832,6 +976,23 @@ export async function approveChangeRequest(
         await tx.raciAssignment.createMany({
           data: ev.raciCells.map((c) => ({ ...c, projectId: projectKey })),
         });
+      if (g.raciChanges > 0 || g.stakeholdersRemoved > 0 || ev.impact.repairs.length > 0)
+        await writeAudit(
+          {
+            organizationId: actor.organizationId,
+            userId: actor.userId,
+            entityType: "RaciMatrix",
+            entityId: projectKey,
+            action: "UPDATE",
+            before: { assignments: raciBefore },
+            after: {
+              assignments: ev.raciCells.length,
+              via: `change request #${req.number}`,
+              changedByRequest: g.raciChanges,
+            },
+          },
+          tx
+        );
 
       // 3. The accepted plan's dates, then the new baseline version.
       await writePlanned(tx, allIds, ev.after.schedule);
@@ -875,6 +1036,7 @@ export async function approveChangeRequest(
             finishShiftWorkingDays: ev.impact.finish.shiftWorkingDays,
             otherRequestsNeedRefresh: stale.count,
             autoFilled: ev.impact.repairs.length,
+            governance: ev.impact.governance,
             comment: input.comment?.trim() || null,
           },
         },
@@ -915,6 +1077,59 @@ function failOnBlockersOf(readiness: Readiness) {
 }
 
 // ---------------------------------------------------------------------------------------------
+// The sponsor must be able to open the project
+// ---------------------------------------------------------------------------------------------
+
+/**
+ * Users linked to the Project Sponsor stakeholder who cannot open this project (not the owner, not an
+ * Org Admin, not a project member): they could not see, let alone decide, a change request.
+ */
+async function sponsorsWithoutAccess(actor: Actor, core: Core) {
+  const projectKey = core.c.project.id;
+  const linked = [
+    ...new Set(
+      (await sponsorUsers(projectKey)).map((s) => s.linkedUserId).filter((v): v is string => !!v)
+    ),
+  ];
+  if (linked.length === 0) return null;
+  const [people, members] = await Promise.all([
+    prisma.user.findMany({
+      where: { id: { in: linked }, organizationId: actor.organizationId },
+      select: { id: true, name: true, memberships: { select: { role: true } } },
+    }),
+    prisma.projectMember.findMany({
+      where: { projectId: projectKey, userId: { in: linked } },
+      select: { userId: true },
+    }),
+  ]);
+  const member = new Set(members.map((m) => m.userId));
+  const stuck = people.filter(
+    (u) =>
+      u.id !== core.c.project.ownerId &&
+      !member.has(u.id) &&
+      !u.memberships.some((m) => m.role === "ORG_ADMIN")
+  );
+  if (stuck.length === 0) return null;
+  return {
+    users: stuck.map((u) => ({ id: u.id, name: u.name })),
+    canFix: hasProjectPermission(core.ctx, "project:manage_members"),
+  };
+}
+
+/**
+ * Adds every user linked to the Project Sponsor stakeholder who cannot open the project as a Viewer, so
+ * they can see and decide change requests. Needs the right to manage the project's members.
+ */
+export async function addSponsorAsViewer(actor: Actor, projectId: string) {
+  const core = await loadCore(actor, projectId);
+  assertProjectPermission(core.ctx, "project:manage_members");
+  const stuck = await sponsorsWithoutAccess(actor, core);
+  if (!stuck) throw new ChangeError("The project sponsor can already open this project.");
+  for (const u of stuck.users) await addMember(actor, core.c.project.id, u.id, "VIEWER");
+  return { added: stuck.users.map((u) => u.name) };
+}
+
+// ---------------------------------------------------------------------------------------------
 // The Changes tab
 // ---------------------------------------------------------------------------------------------
 
@@ -935,6 +1150,22 @@ export async function loadChangeControl(
     }),
     sponsorUsers(projectKey),
   ]);
+  const [stakeholderRows, raciView, orgUsers, sponsorWarning] = await Promise.all([
+    prisma.stakeholder.findMany({
+      where: { projectId: projectKey },
+      orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+    }),
+    loadRaci(actor, projectKey),
+    hasProjectPermission(core.ctx, "project:edit")
+      ? prisma.user.findMany({
+          where: { organizationId: actor.organizationId },
+          select: { id: true, name: true, email: true },
+          orderBy: { name: "asc" },
+        })
+      : Promise.resolve([]),
+    sponsorsWithoutAccess(actor, core),
+  ]);
+  const raciCells = raciView.cells;
   const userIds = [
     ...new Set(rows.flatMap((r) => [r.raisedById, r.decidedById].filter((v): v is string => !!v))),
   ];
@@ -1025,6 +1256,7 @@ export async function loadChangeControl(
       workstreamName: wsName.get(a.workstreamId) ?? "",
       removeBlockedReason: removeBlock(a.id),
       canHaveChildren: !a.isMilestone && !a.isGate && !(isLeaf && started(a.id)),
+      approverStakeholderId: rowOf.get(a.id)?.approverStakeholderId ?? null,
       dependsOn: a.dependencies.map((d) => ({ ...d })),
     };
   });
@@ -1041,11 +1273,26 @@ export async function loadChangeControl(
         : null,
     allowSelfApproval: org.allowChangeSelfApproval,
     sponsorNames: sponsors.map((s) => s.name),
+    sponsorWarning,
     requests,
     form: {
       workstreams: plan.workstreams.map((w) => ({ id: w.id, name: w.name })),
       activities,
-      stakeholders: core.c.stakeholders.map((s) => ({ id: s.id, name: s.name })),
+      stakeholders: stakeholderRows.map((r) => ({
+        id: r.id,
+        name: r.name,
+        roleTitle: r.roleTitle,
+        isExternal: r.isExternal,
+        power: r.power,
+        interest: r.interest,
+        attitude: r.attitude,
+        concerns: r.concerns ?? "",
+        engagementStrategy: r.engagementStrategy ?? "",
+        linkedUserId: r.linkedUserId,
+        contactEmail: r.contactEmail,
+      })),
+      raci: raciCells,
+      users: orgUsers,
       today: core.today,
     },
   };

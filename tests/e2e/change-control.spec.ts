@@ -245,3 +245,74 @@ test("the settings page offers the self-approval option, off by default", async 
   await expect(box).toBeVisible();
   await expect(box).not.toBeChecked();
 });
+
+test("stakeholders in a request, the removal block, and the sponsor access warning", async ({
+  browser,
+}) => {
+  test.setTimeout(180_000);
+  const { id } = await readyProject("people");
+  // The sponsor is linked to a user who is not on the project.
+  const viewerUser = await prisma.user.findUniqueOrThrow({ where: { email: "viewer@demo.test" } });
+  await prisma.stakeholder.updateMany({
+    where: { projectId: id, name: "Project Sponsor" },
+    data: { linkedUserId: viewerUser.id },
+  });
+  const pm = await asUser(browser, "pm@demo.test");
+  const admin = await asUser(browser, "admin@demo.test");
+  try {
+    await baselineThroughTheUi(pm.page, id);
+    await pm.page.goto(`/projects/${id}/changes`);
+
+    // The warning, and the one-click fix.
+    await expect(pm.page.getByTestId("sponsor-warning")).toContainText("not on this project");
+    await pm.page.getByRole("button", { name: "Add sponsor as Viewer" }).click();
+    await expect(pm.page.getByTestId("sponsor-warning")).toHaveCount(0, { timeout: 30_000 });
+    await expect
+      .poll(() => prisma.projectMember.count({ where: { projectId: id, userId: viewerUser.id } }))
+      .toBe(1);
+
+    // Removing the sponsor is blocked: they approve gates and are Accountable. The form says so.
+    await pm.page.getByLabel("Request title").fill("Reshape the stakeholder group");
+    await pm.page
+      .getByLabel("Why the change is needed")
+      .fill("The sponsor role moves to someone else.");
+    await pm.page.getByRole("tab", { name: "Remove a stakeholder" }).click();
+    await pm.page.getByLabel("Stakeholder to remove").selectOption({ label: "Project Sponsor" });
+    await expect(pm.page.getByTestId("remove-warning")).toContainText("They approve");
+    await pm.page.getByRole("button", { name: "Add to request" }).click();
+    await pm.page.getByRole("button", { name: "Show the impact" }).click();
+    await expect(pm.page.getByTestId("change-form-error")).toContainText("approves the gate");
+    await pm.page.getByRole("button", { name: "Remove change 1" }).click();
+
+    // Add a stakeholder and remove the venue manager (only Responsible: the rest is filled in).
+    await pm.page.getByRole("tab", { name: "Add a stakeholder" }).click();
+    await pm.page.getByLabel("New stakeholder name").fill("Legal Counsel");
+    await pm.page.getByRole("button", { name: "Add to request" }).click();
+    await pm.page.getByRole("tab", { name: "Remove a stakeholder" }).click();
+    await pm.page.getByLabel("Stakeholder to remove").selectOption({ label: "Venue Manager" });
+    await pm.page.getByRole("button", { name: "Add to request" }).click();
+    await expect(pm.page.getByTestId("change-ops")).toContainText("Legal Counsel");
+    await pm.page.getByRole("button", { name: "Show the impact" }).click();
+    const preview = pm.page.getByTestId("change-preview").getByTestId("impact-governance");
+    await expect(preview).toContainText("1 added");
+    await expect(preview).toContainText("1 removed");
+    await pm.page.getByRole("button", { name: "Raise the request" }).click();
+    await expect(card(pm.page, "Reshape the stakeholder group")).toBeVisible();
+
+    // The Org Admin approves it; the register and the baseline follow.
+    await admin.page.goto(`/projects/${id}/changes`);
+    const adminCard = card(admin.page, "Reshape the stakeholder group");
+    await expect(adminCard.getByTestId("impact-governance")).toContainText("1 added");
+    await adminCard.getByRole("button", { name: "Approve and create baseline version 2" }).click();
+    await expect(adminCard).toHaveAttribute("data-status", "APPROVED", { timeout: 30_000 });
+    await expect
+      .poll(async () => ({
+        legal: await prisma.stakeholder.count({ where: { projectId: id, name: "Legal Counsel" } }),
+        venue: await prisma.stakeholder.count({ where: { projectId: id, name: "Venue Manager" } }),
+      }))
+      .toEqual({ legal: 1, venue: 0 });
+  } finally {
+    await pm.context.close();
+    await admin.context.close();
+  }
+});

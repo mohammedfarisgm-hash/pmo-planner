@@ -11,10 +11,11 @@ import type { ChangeImpact } from "@/lib/change/impact";
 import type { AddActivityOp, ChangeOp } from "@/lib/change/ops";
 import type { ChangeFormActivity, ChangeControlView } from "@/lib/change/view-types";
 import { ImpactView } from "./impact-view";
+import { GovernanceBuilder, type GovernanceKind } from "./governance-builder";
 
 const select = "border-input bg-background h-9 w-full rounded-md border px-2 text-sm";
 type Kind = "task" | "milestone" | "gate";
-type Builder = "add" | "remove" | "link" | "unlink";
+type Builder = "add" | "remove" | "link" | "unlink" | GovernanceKind;
 
 interface Choice {
   id: string;
@@ -80,6 +81,13 @@ export function ChangeRequestForm({
   const nameOf = (id: string) =>
     byId.get(id)?.name ?? added.find((a) => a.id === id)?.name ?? "an activity";
 
+  const stName = (id: string) =>
+    view.stakeholders.find((x) => x.id === id)?.name ??
+    (() => {
+      const added = ops.find((o) => o.op === "ADD_STAKEHOLDER" && o.id === id);
+      return added && added.op === "ADD_STAKEHOLDER" ? added.name : undefined;
+    })() ??
+    "a stakeholder";
   const describe = (o: ChangeOp) => {
     switch (o.op) {
       case "ADD_ACTIVITY":
@@ -90,6 +98,16 @@ export function ChangeRequestForm({
         return `"${nameOf(o.successorId)}" waits for "${nameOf(o.predecessorId)}" (${o.type}${o.lagDays ? `, ${o.lagDays > 0 ? "+" : ""}${o.lagDays}d` : ""})`;
       case "REMOVE_DEPENDENCY":
         return `"${nameOf(o.successorId)}" no longer waits for "${nameOf(o.predecessorId)}"`;
+      case "ADD_STAKEHOLDER":
+        return `Add stakeholder "${o.name}"`;
+      case "UPDATE_STAKEHOLDER":
+        return `Edit stakeholder "${stName(o.stakeholderId)}" (${Object.keys(o.changes).join(", ")})`;
+      case "REMOVE_STAKEHOLDER":
+        return `Remove stakeholder "${stName(o.stakeholderId)}"`;
+      case "SET_RACI":
+        return `RACI: ${stName(o.stakeholderId)} ${o.role ? `becomes ${o.role.toLowerCase()}` : "has no role"} on "${nameOf(o.activityId)}"`;
+      case "SET_GATE_APPROVER":
+        return `Gate "${nameOf(o.activityId)}" approved by ${stName(o.stakeholderId)}`;
     }
   };
 
@@ -203,6 +221,11 @@ export function ChangeRequestForm({
               ["remove", "Remove an activity"],
               ["link", "Add or change a link"],
               ["unlink", "Remove a link"],
+              ["st-add", "Add a stakeholder"],
+              ["st-edit", "Edit a stakeholder"],
+              ["st-remove", "Remove a stakeholder"],
+              ["raci", "Change a RACI role"],
+              ["approver", "Change a gate approver"],
             ] as const
           ).map(([k, text]) => (
             <Button
@@ -450,6 +473,14 @@ export function ChangeRequestForm({
               </Button>
             </div>
           </div>
+        )}
+
+        {(builder === "st-add" ||
+          builder === "st-edit" ||
+          builder === "st-remove" ||
+          builder === "raci" ||
+          builder === "approver") && (
+          <GovernanceBuilder kind={builder} form={view} ops={ops} counter={counter} onAdd={push} />
         )}
 
         {builder === "unlink" && (

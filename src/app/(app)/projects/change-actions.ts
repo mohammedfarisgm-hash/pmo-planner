@@ -5,8 +5,10 @@ import { ForbiddenError } from "@/lib/auth/permissions";
 import type { ChangeImpact } from "@/lib/change/impact";
 import type { Readiness } from "@/lib/baseline/readiness";
 import { BaselineBlockedError, BaselineError } from "@/server/baseline";
+import { TeamError } from "@/server/team";
 import {
   ChangeError,
+  addSponsorAsViewer,
   ChangeNeedsRefreshError,
   approveChangeRequest,
   previewChange,
@@ -45,7 +47,7 @@ function toError(e: unknown): ChangeActionResult<never> {
     };
   if (e instanceof ChangeNeedsRefreshError)
     return { ok: false, error: e.message, needsRefresh: true };
-  if (e instanceof ChangeError || e instanceof BaselineError)
+  if (e instanceof ChangeError || e instanceof BaselineError || e instanceof TeamError)
     return { ok: false, error: e.message };
   // Never leak internals (stack, SQL) to the browser.
   console.error("change action failed:", e);
@@ -126,6 +128,17 @@ export async function refreshChangeAction(
   try {
     await refreshChangeRequest(await requireActor(), projectId, requestId);
     return { ok: true };
+  } catch (e) {
+    return toError(e);
+  }
+}
+
+/** Adds the user(s) linked to the Project Sponsor stakeholder to the project as Viewers. */
+export async function addSponsorAsViewerAction(
+  projectId: string
+): Promise<ChangeActionResult<{ added: string[] }>> {
+  try {
+    return { ok: true, data: await addSponsorAsViewer(await requireActor(), projectId) };
   } catch (e) {
     return toError(e);
   }

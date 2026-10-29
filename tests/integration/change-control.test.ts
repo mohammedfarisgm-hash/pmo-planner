@@ -20,6 +20,8 @@ import {
 } from "@/server/change-control";
 import { getOrgSettings, updateOrgSettings } from "@/server/org-settings";
 import { ForbiddenError } from "@/lib/auth/permissions";
+import { addSponsorAsViewer } from "@/server/change-control";
+import { loadRaci as loadRaciMatrix } from "@/server/governance";
 import { resetRateLimits } from "@/lib/ai/rate-limit";
 import { fixToday, resetClock } from "@/lib/clock";
 import type { ChangeOp } from "@/lib/change/ops";
@@ -84,12 +86,18 @@ async function addUser(by: Actor, label: string, role: "PROJECT_MANAGER" | "TEAM
 }
 
 /** A baselined project, with the sponsor linked and the team members attached. */
-async function baselined(name: string, finish = WIDE, ack?: string) {
+async function baselined(
+  name: string,
+  finish = WIDE,
+  ack?: string,
+  opts: { sponsorUser?: Actor; sponsorOnProject?: boolean } = {}
+) {
+  const sponsorUser = opts.sponsorUser ?? sponsor;
   resetRateLimits(); // every project here generates a plan with the (mock) AI
   const id = (await createProjectFromIntake(pm, intake(name))).id;
   await generatePlan(pm, id);
   await saveStakeholders(pm, id, [
-    sh("new-1", "Project Sponsor", sponsor.userId),
+    sh("new-1", "Project Sponsor", sponsorUser.userId),
     sh("new-2", "Venue Manager"),
   ]);
   await saveTimeline(pm, id, {
@@ -104,9 +112,11 @@ async function baselined(name: string, finish = WIDE, ack?: string) {
   await approveAndBaseline(pm, id, ack ? { acknowledgementReason: ack } : {});
   await prisma.projectMember.createMany({
     data: [
-      { projectId: id, userId: sponsor.userId, role: "VIEWER" },
-      { projectId: id, userId: member.userId, role: "CONTRIBUTOR" },
-      { projectId: id, userId: viewer.userId, role: "VIEWER" },
+      ...(opts.sponsorOnProject === false
+        ? []
+        : [{ projectId: id, userId: sponsorUser.userId, role: "VIEWER" as const }]),
+      { projectId: id, userId: member.userId, role: "CONTRIBUTOR" as const },
+      { projectId: id, userId: viewer.userId, role: "VIEWER" as const },
     ],
   });
   return id;
@@ -809,5 +819,303 @@ describe("the approval is all or nothing", () => {
         where: { projectId: id, activity: { name: { in: ["Racer one", "Racer two"] } } },
       })
     ).toBeGreaterThan(0);
+  });
+});
+
+// -------------------------------------------------------------------------------------------
+describe("stakeholders, RACI and gate approvers in a request", () => {
+  const addSt = (id: string, name: string, over: Record<string, unknown> = {}): ChangeOp =>
+    ({ op: "ADD_STAKEHOLDER", id, name, power: 5, interest: 5, ...over }) as ChangeOp;
+  const stakeholderOf = (id: string, name: string) =>
+    prisma.stakeholder.findFirstOrThrow({ where: { projectId: id, name } });
+
+  it("adds a stakeholder and a RACI role, with the register, matrix and baseline all updated and audited", async () => {
+    const id = await baselined("Add stakeholder");
+    const view = await loadChangeControl(pm, id);
+    const task = victimOf(view);
+    const r = await raise(
+      pm,
+      id,
+      [
+        addSt("new-legal", "Legal Counsel", { power: 4, interest: 2, linkedUserId: member.userId }),
+        { op: "SET_RACI", activityId: task.id, stakeholderId: "new-legal", role: "CONSULTED" },
+      ],
+      "Bring in legal"
+    );
+    const v = await viewOf(sponsor, id, 1);
+    expect(v.impact.governance).toMatchObject({
+      stakeholdersAdded: 1,
+      stakeholdersRemoved: 0,
+      raciChanges: 1,
+    });
+    expect(v.impact.summary.join(" ")).toMatch(/Add stakeholder "Legal Counsel"/);
+    await approveChangeRequest(sponsor, id, r.id, { impactHash: v.impactHash });
+
+    const legal = await stakeholderOf(id, "Legal Counsel");
+    // The quadrant is derived with the organization's threshold, never taken from the request.
+    expect(legal).toMatchObject({
+      power: 4,
+      interest: 2,
+      linkedUserId: member.userId,
+      quadrant: "KEEP_SATISFIED",
+    });
+    const raci = await loadRaciMatrix(pm, id);
+    expect(
+      raci.cells.find((c) => c.activityId === task.id && c.stakeholderId === legal.id)?.role
+    ).toBe("CONSULTED");
+    expect(raci.violations).toEqual([]);
+    const v2 = await loadBaselineVersion(pm, id, 2);
+    expect(v2.reason).toBe("Change request #1: Bring in legal");
+    expect(v2.snapshot.stakeholders.some((x) => x.name === "Legal Counsel")).toBe(true);
+    expect(v2.snapshot.raci.some((c) => c.stakeholderId === legal.id)).toBe(true);
+    // The first baseline is as it was.
+    expect(
+      (await loadBaselineVersion(pm, id, 1)).snapshot.stakeholders.some(
+        (x) => x.name === "Legal Counsel"
+      )
+    ).toBe(false);
+    const audits = await prisma.auditLog.findMany({
+      where: {
+        organizationId: pm.organizationId,
+        entityType: { in: ["StakeholderRegister", "RaciMatrix"] },
+      },
+      orderBy: { createdAt: "desc" },
+      take: 10,
+    });
+    const register = audits.find(
+      (a) =>
+        a.entityType === "StakeholderRegister" &&
+        a.entityId === id &&
+        JSON.stringify(a.after).includes("change request #1")
+    );
+    expect(JSON.stringify(register?.after)).toContain("Legal Counsel");
+    expect(
+      audits.some(
+        (a) =>
+          a.entityType === "RaciMatrix" &&
+          a.entityId === id &&
+          JSON.stringify(a.after).includes("change request #1")
+      )
+    ).toBe(true);
+  });
+
+  it("edits a stakeholder; the quadrant is recomputed", async () => {
+    const id = await baselined("Edit stakeholder");
+    const venue = await stakeholderOf(id, "Venue Manager");
+    const r = await raise(pm, id, [
+      {
+        op: "UPDATE_STAKEHOLDER",
+        stakeholderId: venue.id,
+        changes: { power: 5, interest: 5, roleTitle: "Venue lead" },
+      },
+    ]);
+    const v = await viewOf(admin, id, 1);
+    expect(v.impact.governance.stakeholdersEdited).toBe(1);
+    await approveChangeRequest(admin, id, r.id, { impactHash: v.impactHash });
+    expect(await stakeholderOf(id, "Venue Manager")).toMatchObject({
+      power: 5,
+      interest: 5,
+      roleTitle: "Venue lead",
+      quadrant: "MANAGE_CLOSELY",
+    });
+  });
+
+  it("removing a gate approver or the only Accountable person is blocked until it is reassigned in the same request", async () => {
+    const id = await baselined("Remove blocked");
+    const view = await loadChangeControl(pm, id);
+    const finance = await prisma.stakeholder.create({
+      data: { projectId: id, name: "Finance Lead", roleTitle: "Finance", power: 3, interest: 3 },
+    });
+    const sponsorRow = await stakeholderOf(id, "Project Sponsor");
+    const gate = view.form.activities.find((a) => a.kind === "gate")!;
+    const task = victimOf(view);
+    // Finance Lead approves one gate and is the only Accountable person on one task.
+    await prisma.activity.update({
+      where: { id: gate.id },
+      data: { approverStakeholderId: finance.id },
+    });
+    await prisma.raciAssignment.deleteMany({ where: { activityId: task.id, role: "ACCOUNTABLE" } });
+    await prisma.raciAssignment.deleteMany({
+      where: { activityId: task.id, stakeholderId: finance.id },
+    });
+    await prisma.raciAssignment.create({
+      data: { projectId: id, activityId: task.id, stakeholderId: finance.id, role: "ACCOUNTABLE" },
+    });
+    const rm: ChangeOp = { op: "REMOVE_STAKEHOLDER", stakeholderId: finance.id };
+    const newApprover: ChangeOp = {
+      op: "SET_GATE_APPROVER",
+      activityId: gate.id,
+      stakeholderId: sponsorRow.id,
+    };
+    const pmRow = await stakeholderOf(id, "Project Manager");
+    const newAccountable: ChangeOp = {
+      op: "SET_RACI",
+      activityId: task.id,
+      stakeholderId: pmRow.id,
+      role: "ACCOUNTABLE",
+    };
+
+    const both = await raise(pm, id, [rm], "Drop finance").catch((e) => e);
+    expect(both).toBeInstanceOf(ChangeError);
+    expect((both as Error).message).toMatch(/approves the gate/);
+    expect((both as Error).message).toMatch(/no Accountable person/);
+    await expect(raise(pm, id, [rm, newApprover])).rejects.toThrow(/no Accountable person/);
+    await expect(raise(pm, id, [rm, newAccountable])).rejects.toThrow(/approves the gate/);
+    expect(await prisma.changeRequest.count({ where: { projectId: id } })).toBe(0);
+
+    // Reassigned in the same request, in any order: allowed, and approved.
+    const r = await raise(pm, id, [newAccountable, rm, newApprover], "Drop finance");
+    const v = await viewOf(admin, id, 1);
+    expect(v.impact.governance).toMatchObject({ stakeholdersRemoved: 1 });
+    expect(v.impact.blockers).toEqual([]);
+    await approveChangeRequest(admin, id, r.id, { impactHash: v.impactHash });
+    expect(await prisma.stakeholder.count({ where: { projectId: id, name: "Finance Lead" } })).toBe(
+      0
+    );
+    expect(
+      (await prisma.activity.findUniqueOrThrow({ where: { id: gate.id } })).approverStakeholderId
+    ).toBe(sponsorRow.id);
+    const raci = await loadRaciMatrix(pm, id);
+    expect(
+      raci.cells
+        .filter((c) => c.activityId === task.id && c.role === "ACCOUNTABLE")
+        .map((c) => c.stakeholderId)
+    ).toEqual([pmRow.id]);
+    expect(raci.violations).toEqual([]);
+  });
+
+  it("shows how many communication-plan rows lose their stakeholder", async () => {
+    const id = await baselined("Comm rows");
+    const venue = await prisma.stakeholder.create({
+      data: { projectId: id, name: "Finance Lead", roleTitle: "Finance", power: 3, interest: 3 },
+    });
+    await prisma.commPlanItem.create({
+      data: {
+        projectId: id,
+        stakeholderId: venue.id,
+        audienceLabel: "Venue",
+        informationNeeded: "Setup status",
+        format: "Email",
+        frequency: "Weekly",
+        channel: "Email",
+        ownerRole: "Project Manager",
+      },
+    });
+    const { impact } = await previewChange(pm, id, [
+      { op: "REMOVE_STAKEHOLDER", stakeholderId: venue.id },
+    ]);
+    expect(impact.governance.commRowsUnlinked).toBe(1);
+  });
+
+  it("refuses ids from another project, a user from another organization, and anyone who cannot raise", async () => {
+    const id = await baselined("Governance refusals");
+    const other = await baselined("Governance other project");
+    const foreign = await stakeholderOf(other, "Venue Manager");
+    const view = await loadChangeControl(pm, id);
+    const task = victimOf(view);
+    for (const op of [
+      { op: "UPDATE_STAKEHOLDER", stakeholderId: foreign.id, changes: { power: 1 } },
+      { op: "REMOVE_STAKEHOLDER", stakeholderId: foreign.id },
+      { op: "SET_RACI", activityId: task.id, stakeholderId: foreign.id, role: "INFORMED" },
+      {
+        op: "SET_GATE_APPROVER",
+        activityId: view.form.activities.find((a) => a.kind === "gate")!.id,
+        stakeholderId: foreign.id,
+      },
+    ] as ChangeOp[])
+      await expect(previewChange(pm, id, [op])).rejects.toBeInstanceOf(ChangeError);
+    await expect(
+      previewChange(pm, id, [addSt("new-x", "Outsider", { linkedUserId: B.userId })])
+    ).rejects.toThrow(/linked to a user that does not exist/);
+    for (const who of [member, viewer, stranger])
+      await expect(raise(who, id, [addSt("new-x", "Nope")])).rejects.toBeInstanceOf(ForbiddenError);
+  });
+
+  it("flags a request that changes who counts as the project sponsor", async () => {
+    const id = await baselined("Sponsor identity");
+    const ops = [addSt("new-sp", "Project Sponsor", { linkedUserId: pm.userId })];
+    const { impact } = await previewChange(pm, id, ops);
+    expect(impact.governance.sponsorChanged).toBe(true);
+    expect(impact.summary.join(" ")).toMatch(/who can approve change requests/);
+    // The person who raised it still cannot approve it, sponsor or not.
+    const r = await raise(pm, id, ops);
+    const v = await viewOf(pm, id, 1);
+    await expect(
+      approveChangeRequest(pm, id, r.id, { impactHash: v.impactHash })
+    ).rejects.toBeInstanceOf(ForbiddenError);
+  });
+});
+
+describe("the sponsor must be able to open the project", () => {
+  it("warns the PM when the sponsor is linked to someone who is not on the project, and one click adds them as a Viewer", async () => {
+    const id = await baselined("Sponsor outside", WIDE, undefined, {
+      sponsorUser: stranger,
+      sponsorOnProject: false,
+    });
+    const view = await loadChangeControl(pm, id);
+    expect(view.sponsorWarning).toEqual({
+      users: [{ id: stranger.userId, name: expect.any(String) }],
+      canFix: true,
+    });
+    // They cannot see the project at all yet.
+    await expect(loadChangeControl(stranger, id)).rejects.toBeInstanceOf(ForbiddenError);
+    // Someone without the right to manage members sees the warning but cannot fix it.
+    expect((await loadChangeControl(member, id)).sponsorWarning?.canFix).toBe(false);
+    await expect(addSponsorAsViewer(member, id)).rejects.toBeInstanceOf(ForbiddenError);
+    await expect(addSponsorAsViewer(viewer, id)).rejects.toBeInstanceOf(ForbiddenError);
+    expect(
+      await prisma.projectMember.count({ where: { projectId: id, userId: stranger.userId } })
+    ).toBe(0);
+
+    const out = await addSponsorAsViewer(pm, id);
+    expect(out.added).toHaveLength(1);
+    const row = await prisma.projectMember.findFirstOrThrow({
+      where: { projectId: id, userId: stranger.userId },
+    });
+    expect(row.role).toBe("VIEWER");
+    const audit = await prisma.auditLog.findFirst({
+      where: { entityType: "ProjectMember", entityId: row.id, action: "CREATE" },
+    });
+    expect(audit).not.toBeNull();
+    expect((await loadChangeControl(pm, id)).sponsorWarning).toBeNull();
+    // Now the sponsor can open the Changes tab, and decide a request.
+    const ws = await workstream(id);
+    const r = await raise(pm, id, [addOp(ws)]);
+    const sponsorView = await loadChangeControl(stranger, id);
+    const req = sponsorView.requests[0];
+    expect(req.can.approve).toBe(true);
+    await approveChangeRequest(stranger, id, r.id, { impactHash: req.impactHash });
+    await expect(addSponsorAsViewer(pm, id)).rejects.toThrow(/already open/);
+  });
+
+  it("does not warn when the sponsor is an Org Admin, the project owner or already a member", async () => {
+    const adminSponsor = await baselined("Admin sponsor", WIDE, undefined, {
+      sponsorUser: admin,
+      sponsorOnProject: false,
+    });
+    expect((await loadChangeControl(pm, adminSponsor)).sponsorWarning).toBeNull();
+    const ownerSponsor = await baselined("Owner sponsor", WIDE, undefined, {
+      sponsorUser: pm,
+      sponsorOnProject: false,
+    });
+    expect((await loadChangeControl(pm, ownerSponsor)).sponsorWarning).toBeNull();
+    const member1 = await baselined("Member sponsor");
+    expect((await loadChangeControl(pm, member1)).sponsorWarning).toBeNull();
+  });
+
+  it("does not look at other organizations: a foreign user id linked to the sponsor is not reported", async () => {
+    const id = await baselined("Sponsor foreign");
+    const sponsorRow = await prisma.stakeholder.findFirstOrThrow({
+      where: { projectId: id, name: "Project Sponsor" },
+    });
+    await prisma.stakeholder.update({
+      where: { id: sponsorRow.id },
+      data: { linkedUserId: B.userId },
+    });
+    expect((await loadChangeControl(pm, id)).sponsorWarning).toBeNull();
+    await expect(addSponsorAsViewer(pm, id)).rejects.toBeInstanceOf(ChangeError);
+    expect(await prisma.projectMember.count({ where: { projectId: id, userId: B.userId } })).toBe(
+      0
+    );
   });
 });

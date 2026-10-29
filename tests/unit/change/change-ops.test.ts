@@ -390,6 +390,14 @@ describe("impact", () => {
       missedFinish: null,
       addedCount: 1,
       removedCount: 0,
+      governance: {
+        stakeholdersAdded: 0,
+        stakeholdersEdited: 0,
+        stakeholdersRemoved: 0,
+        raciChanges: 0,
+        commRowsUnlinked: 0,
+        sponsorChanged: false,
+      },
     });
     expect(impact.activities).toEqual({
       before: plan.activities.length,
@@ -419,6 +427,14 @@ describe("impact", () => {
       },
       criticalPath: { before: 1, after: 1, joined: [], left: [] },
       activities: { before: 1, after: 2, added: 1, removed: 0 },
+      governance: {
+        stakeholdersAdded: 0,
+        stakeholdersEdited: 0,
+        stakeholdersRemoved: 0,
+        raciChanges: 0,
+        commRowsUnlinked: 0,
+        sponsorChanged: false,
+      },
       conflicts: [],
       blockers: [],
       missedFinish: null,

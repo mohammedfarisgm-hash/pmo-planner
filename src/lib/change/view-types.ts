@@ -49,7 +49,30 @@ export interface ChangeFormActivity {
   removeBlockedReason: string | null;
   /** Under a started activity or a milestone/gate nothing can be added. */
   canHaveChildren: boolean;
+  /** For a gate: who approves it now. */
+  approverStakeholderId: string | null;
   dependsOn: { predecessorId: string; type: "FS" | "SS" | "FF" | "SF"; lagDays: number }[];
+}
+
+export interface ChangeFormStakeholder {
+  id: string;
+  name: string;
+  roleTitle: string;
+  isExternal: boolean;
+  power: number;
+  interest: number;
+  attitude: "SUPPORTER" | "NEUTRAL" | "RESISTANT";
+  concerns: string;
+  engagementStrategy: string;
+  linkedUserId: string | null;
+  contactEmail: string | null;
+}
+
+/** The project sponsor is linked to someone who cannot open the project, so they cannot decide requests. */
+export interface SponsorAccessWarning {
+  users: { id: string; name: string }[];
+  /** Whether the viewer may add them to the project (project:manage_members). */
+  canFix: boolean;
 }
 
 export interface ChangeControlView {
@@ -62,11 +85,20 @@ export interface ChangeControlView {
   allowSelfApproval: boolean;
   /** Who may approve besides an Org Admin. */
   sponsorNames: string[];
+  sponsorWarning: SponsorAccessWarning | null;
   requests: ChangeRequestView[];
   form: {
     workstreams: { id: string; name: string }[];
     activities: ChangeFormActivity[];
-    stakeholders: { id: string; name: string }[];
+    stakeholders: ChangeFormStakeholder[];
+    /** The current RACI, to show who holds which role. */
+    raci: {
+      activityId: string;
+      stakeholderId: string;
+      role: "RESPONSIBLE" | "ACCOUNTABLE" | "CONSULTED" | "INFORMED";
+    }[];
+    /** People a stakeholder can be linked to (only for those who can raise a request). */
+    users: { id: string; name: string; email: string }[];
     today: Day;
   };
 }
