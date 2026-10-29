@@ -201,13 +201,14 @@ src/
     (app)/                [built]   dashboard, my-tasks, admin/users, admin/ai (+usage), admin/settings,
                                     projects/new, projects/[projectId]/wizard/[step],
                                     projects/[projectId]/(workspace)/ (dashboard, gantt, progress,
-                                    history, team)
+                                    history, changes, team)
     api/                  [built]   auth/[...nextauth], wizard/generate (NDJSON stream)
   components/
     ui/                   [built]   shadcn/ui primitives (generated; see §4)
     wizard/               [built]   shell, intake form, questions, WBS editor, hooks
     gantt/                [built]   gantt-chart.tsx (our wrapper around gantt-task-react)
     tracking/             [built]   project-gantt, progress-table, baseline-history, replan-panel, change-list
+    change/               [built]   change-request-form, change-request-card, impact-view
     stakeholders/         [built]   power-interest-grid.tsx
     raci/, risks/, comms/ [built]   raci-grid, risk-register (+heat map), comm-plan (+meeting timeline)
     charts/               [planned] empty dir
@@ -220,13 +221,15 @@ src/
     crypto/, db/, audit/  [built]   encryption; prisma/tenant/guards; audit writer
     scheduler/            [built]   calendar, schedule (CPM), fit, options, replan, forecast,
                                     reschedule, view-types
-    baseline/, progress/  [built]   readiness + snapshot; rules, metrics (SPI, RAG), gantt-rows, view-types
+    baseline/, progress/  [built]   readiness + snapshot; rules, metrics (SPI, RAG), health, gantt-rows, view-types
+    change/               [built]   ops (request operations, pure apply), impact, view-types
     clock.ts              [built]   the one source of "today" (injectable)
     raci/, risks/, comms/ [built]   pure models, from-ai mappers, template fallbacks and repair
     exports/              [planned] excel, pdf, pptx, msproject-xml, csv (empty dirs)
   server/                 [built]   accounts, projects, wizard, ai-admin, stakeholders, schedule,
-                                    governance (RACI, risks, comms), baseline, tracking (take an Actor)
-prisma/                   schema.prisma, seed.ts, migrations/ (8 so far)
+                                    governance (RACI, risks, comms), baseline, tracking,
+                                    change-control, project-health (take an Actor)
+prisma/                   schema.prisma, seed.ts, migrations/ (9 so far)
 tests/
   unit/                   Vitest: plan, ai, auth, audit, crypto (no DB)
   integration/            Vitest against real Postgres (tenant isolation, ai-admin, wizard)
@@ -397,3 +400,13 @@ Detailed history, decisions, known bugs and the next-phase starting point are in
 - **Proposals, then confirm.** Re-plan (`confirmReplan`) and drag/constraint changes (`proposeScheduleChange` then `applyScheduleChange`) are proposed with a hash of the diff shown; apply recomputes on the server and refuses a stale hash. A drag cannot override a link: it comes back as `dependency_blocked` with `applicable: false`.
 - **Gantt drags** go through `GanttChart`'s `onDrag`; the bar always snaps back and the new dates appear only after confirmation. The library only hears a mouse-up over its own drawing, so tests keep the pointer inside the chart. Bar class names in `tests/e2e/tracking.spec.ts` are the library's hashed ones (gantt-task-react 0.3.9).
 - **Security tests**: `tests/integration/baseline-tracking.test.ts`. Each guard was mutation-checked once by hand (list in docs/PROGRESS.md section 1f).
+
+## 22. Phase 7 follow-ups (change control, projects-list RAG)
+
+- **Change control** lives in `src/lib/change/` (pure: `ops.ts` applies a request's operations to a plan, `impact.ts` compares two schedules) and `src/server/change-control.ts`. A request is only possible once a baseline exists; approval writes baseline version N+1 in one transaction through `recordBaseline` (`baseline.ts`), reason "Change request #n: title".
+- **Who**: raise = `project:edit`. Decide = the user linked to the stakeholder named "Project Sponsor", or an Org Admin; the raiser can never decide their own request unless the org setting `allowChangeSelfApproval` is on, and then a written justification is required, saved and audited. Reject needs a written reason and is never allowed to the raiser (they withdraw). Do not loosen these without asking.
+- **Approval re-runs the baseline readiness check on the changed plan.** Gate approvers and the RACI of added activities are filled from the deterministic defaults (`suggestApprover`, `completeRaci`); what remains wrong blocks approval and is listed. A missed finish needs a written acknowledgement.
+- **Needs refresh**: approving a request flags every other pending request (`needsRefresh`); the raiser refreshes with one click. A request cannot be approved while flagged, and one whose recomputed impact no longer matches the stored one is flagged when someone tries. Added activities get real ids only at approval; the impact fingerprint (`impactFingerprint`) ignores those ids.
+- **Decided requests are immutable** (trigger `change_request_no_update`); the app never deletes one.
+- **Projects list RAG** comes from `loadProjectHealth` (`src/server/project-health.ts`), which uses the same `healthOf` / `trackedFromRows` (`src/lib/progress/health.ts`) as `loadTracking`. Change the dashboard's health numbers there, not in the page.
+- Tests: `tests/unit/change/`, `tests/integration/change-control.test.ts`, `tests/integration/project-health.test.ts`, `tests/e2e/change-control.spec.ts`. Each guard was mutation-checked once by hand (list in docs/PROGRESS.md section 1g). Changing the self-approval setting in a browser test would change the shared demo organization: cover it in integration tests.

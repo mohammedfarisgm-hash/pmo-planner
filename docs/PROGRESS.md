@@ -1,6 +1,6 @@
 # PMO Planner: Progress Log
 
-Status: Phases 0 to 7 are complete, plus a pre-Phase-4 hardening pass (section 1a) and the real-provider fixes (section 1b). Phase 8 (exports) is next and has not been started.
+Status: Phases 0 to 7 are complete (including the two Phase 7 follow-ups, change control and the projects-list RAG; section 1g), plus a pre-Phase-4 hardening pass (section 1a) and the real-provider fixes (section 1b). Phase 8 (exports) is next and has not been started.
 For architecture and conventions read `CLAUDE.md`; the functional spec is `docs/SPEC.md` (verbatim copy of the original brief); this file is the project history, open issues and next steps.
 
 ## 1. Summary
@@ -15,18 +15,19 @@ For architecture and conventions read `CLAUDE.md`; the functional spec is `docs/
 | 5 | see git log | Scheduling engine, calendar, wizard Steps 5-6, Gantt chart, feasibility warning, WBS prompt v3 | Done (section 1d) |
 | 6 | see git log | RACI matrix, risk register with heat map, communication plan, wizard Step 7 | Done (section 1e) |
 | 7 | see git log | Approve & Baseline, progress tracking, dashboard, auto re-planning diff, drag-to-reschedule, Milestones and Gates tab | Done (section 1f) |
+| 7b | see git log | Change control after a baseline; real RAG on the projects list | Done (section 1g) |
 | 8-10 | n/a | Exports, templates, i18n/E2E | Not started |
 
 Phase 2 was amended after its first commit (to remove a stray `.dev.log`), so its hash is `16bb6fc`, not the `e73ad5c` quoted earlier in chat. The Phase 1 commit still contains that `.dev.log` in history; harmless, `*.log` is now gitignored.
 
-**Test status after Phase 7** (full `npm run ci`, all green, run on this machine):
-- 839 unit tests passed, 2 skipped (30 files); scheduler coverage 98% statements, 91% branches, 100% functions, 99% lines
-- 199 integration tests passed against a real PostgreSQL (9 files)
-- 33 Playwright tests passed in real Chromium
+**Test status after the Phase 7 follow-ups** (full `npm run ci`, all green, run on this machine):
+- 872 unit tests passed, 2 skipped (31 files); scheduler coverage 98% statements, 91% branches, 100% functions, 99% lines
+- 230 integration tests passed against a real PostgreSQL (11 files)
+- 36 Playwright tests passed in real Chromium
 - `npm run test:live` (not part of ci): last run (before Phase 4) 6 tests passed against real Gemini. Live tests for the stakeholder schema (Phase 4) and for the RACI, risk and communication-plan schemas (Phase 6) have **not been run** (no live AI calls were made, as instructed).
 - typecheck, ESLint, Prettier, the hardcoded-model guard and `prisma validate` and `next build` all pass
 
-Tests added per phase: Phase 1 = 21 unit + 18 integration; Phase 2 = 112 unit (+2 skipped) + 20 integration; Phase 3 = 169 unit + 26 integration + 2 E2E. The smoke test is from Phase 0. The hardening pass added 11 unit, 26 integration and 5 E2E tests. Phase 6 added 82 unit, 21 integration and 3 E2E tests. Phase 7 added 82 unit, 23 integration and 4 E2E tests. It also made the Phase 6 risk-register E2E wait for its autosave to reach the database instead of pausing a fixed 1.5 seconds (it failed once under parallel load in the full run).
+Tests added per phase: Phase 1 = 21 unit + 18 integration; Phase 2 = 112 unit (+2 skipped) + 20 integration; Phase 3 = 169 unit + 26 integration + 2 E2E. The smoke test is from Phase 0. The hardening pass added 11 unit, 26 integration and 5 E2E tests. Phase 6 added 82 unit, 21 integration and 3 E2E tests. Phase 7 added 82 unit, 23 integration and 4 E2E tests. The change-control and RAG follow-ups added 33 unit, 31 integration and 3 E2E tests. It also made the Phase 6 risk-register E2E wait for its autosave to reach the database instead of pausing a fixed 1.5 seconds (it failed once under parallel load in the full run).
 
 ## 1a. Pre-Phase-4 hardening (after the Phase 0-3 audit against `docs/SPEC.md`)
 
@@ -200,14 +201,37 @@ Built in three committed slices: A (logic and services, `3c7867e`), B (UI, `e707
 **Tests added**: unit (scheduler constraint/forecast/reschedule, readiness, snapshots, progress rules, SPI/RAG/lists/rollup, clock, Gantt rows and tasks), 23 integration in `tests/integration/baseline-tracking.test.ts`, 4 Playwright in `tests/e2e/tracking.spec.ts` (approve flow with the RACI generated in the browser, missed finish with a reason, the full tracking flow with real mouse drags including a blocked one and a re-baseline, and the team-member scope). No live AI calls were made.
 
 **Not done (deliberate)**
-- **Structure changes after a baseline** (adding or removing activities, changing links) are not possible: the wizard is closed once baselined and there is no change-control flow. Dates, lengths and constraints can change through re-planning; scope cannot.
+- **Structure changes after a baseline** are handled by change requests (section 1g), not by the wizard.
 - A started or done activity ignores ALL its incoming links (history is fact); an activity cannot be moved once started, and a done one cannot be resized.
-- **Projects list RAG** still shows "n/a": computing it per project needs a cheap summary query, not `loadTracking` per row.
 - The Gantt today marker is a row, not a vertical line (the library only highlights the browser's own today); the library's bars are not keyboard-operable (the activity panel is the alternative).
 - Dragging in the wizard's Step 6 chart is not enabled (read-only there); the workspace Gantt works for any status, including before a baseline.
 - Drag into the task list area leaves the library waiting for a mouse-up inside the chart (a library limitation; the tests keep the pointer inside).
 - Baseline snapshots store meeting dates for the requested window; they are not compared in the History tab.
 - Not run: live AI tests for the RACI, risk and comm-plan capabilities (still unrun since Phase 6).
+
+## 1g. Phase 7 follow-ups: change control after a baseline, and the projects-list RAG
+
+**Change control** (`src/lib/change/`, `src/server/change-control.ts`, Changes tab at `/projects/[id]/changes`; migration `20261029201450_phase7_change_control`)
+- **What a request can contain** (`ops.ts`): add activities (task, milestone or gate, with links), remove activities (with everything under them), add / change / remove a dependency. Added activities are named by a request-local key starting `new-`; operations run in order; an added activity can only depend on activities that exist or were added earlier. Added activities are appended (existing WBS codes do not move; removals renumber what follows). PMBOK standard items cannot be removed, and neither can work with progress recorded; nothing can be added under started work, a milestone or a gate.
+- **Impact** (`impact.ts`, computed by the scheduler, never the AI): finish date before/after and the shift in working days, against the baseline and the requested finish; critical path count and which activities join or leave it; the re-plan diff against the ACCEPTED dates (so approving also accepts waiting drift); links that disappear; schedule warnings; what approval will fill in; what would block it. Stored on the request.
+- **Who**: raising needs `project:edit` (team members, contributors, viewers and other organizations cannot). Deciding needs the user linked to the project's stakeholder named "Project Sponsor", or an Org Admin, plus project view access. **Whoever raised a request cannot approve it, even an Org Admin.** Organization setting "Allow self-approval of change requests" (Admin > Settings, off by default, `Organization.allowChangeSelfApproval`) lifts that for approvers who are also sponsor or admin; the approver must then write a justification (at least 10 characters), saved on the request (`selfApprovalReason`, `selfApproved`) and audited as `ChangeRequestSelfApproval`. A PM who is neither sponsor nor admin can never approve. The raiser cannot reject their own request (they withdraw it); the self-approval setting does not apply to rejection. Rejecting needs a written reason.
+- **Approval re-runs the baseline readiness check on the CHANGED plan** (`checkBaselineReadiness`). A gate added without an approver gets `suggestApprover`'s pick; the RACI of added activities (and of a parent that lost its last child) is filled with `completeRaci` from the deterministic default. What is filled in is listed on the request ("Approval will fill in"). If violations remain (for example fewer than two stakeholders), or a gate still has no approver, approval is refused with the full list (`BaselineBlockedError`). A missed finish needs a written acknowledgement, kept in the new baseline and on the request, as at baseline time.
+- **Approval is one transaction**: claims the request, removes/adds activities, renumbers, rewrites links, writes the RACI, saves the accepted dates, writes baseline version N+1 with the reason "Change request #n: title" (`recordBaseline`, shared with `approveAndBaseline`/`rebaseline`), and marks the other pending requests. The earlier baselines are untouched (v1 compared equal in a test). `baseline.ts` was refactored for this: `assembleSnapshot` (pure), `recordBaseline` (takes the caller's transaction), `acknowledgementFrom`, `failOnBlockers`.
+- **Needs refresh**: approving one request marks every other PENDING request of the project `needsRefresh`. The Changes tab shows the badge and no Approve button; the raiser (or an Org Admin, with edit rights) recomputes the impact with one click (`refreshChangeRequest`), after which it can be approved. Approving a flagged request throws `ChangeNeedsRefreshError` (a clear message, not a stale-hash error). The same state is set when someone tries to approve a request whose numbers moved for another reason (another baseline version, progress, a new day): the impact is recomputed on the server and compared (id-independent fingerprint). A refresh that can no longer apply (an activity it touches was removed or has started) stays flagged and says to withdraw it and raise a new one.
+- **Rejected, withdrawn and approved requests are kept.** A database trigger (`change_request_no_update`) refuses any UPDATE of a request that is not PENDING; nothing in the app deletes one.
+- **Mutation-checked** (remove the guard, a test fails): raise permission, sponsor-or-admin rule, the named-Project-Sponsor rule, no self-approval by default, the self-approval setting, the justification, the impact hash the approver was shown, readiness blockers, the missed-finish acknowledgement, the rejection reason, foreign request ids, raiser-only withdraw/refresh, marking other pending requests, stale-number detection, the removal rules (started work; standard items need both the removal guard and the plan validator removed), the database trigger, and the Needs-refresh flag (needs the flag check AND the conditional claim removed, because each covers the other; the unique baseline version is a third net). The conditional claim alone is redundant by design.
+- **Tests**: 33 unit (`tests/unit/change/`), 25 integration (`tests/integration/change-control.test.ts`, including two approvals racing for one baseline version), 3 Playwright (`tests/e2e/change-control.spec.ts`: raise, PM cannot approve, admin approves, the other request needs a refresh, refresh, approve; reject and withdraw kept; the setting is offered and off). The setting's behaviour is covered by the integration tests only, because changing it in E2E would change the shared demo organization.
+
+**Projects list RAG** (`src/server/project-health.ts`, `src/lib/progress/health.ts`)
+- The list shows the same RAG as each dashboard (hover for the reasons). `healthOf` and `trackedFromRows` are shared: `loadTracking` calls them too, so the two cannot drift. `loadProjectHealth` loads all listed projects in a handful of queries (activities, workstreams, the latest baseline's buffer and finish via one raw query, calendars and holidays) instead of a full dashboard load per project; `planFromRows` (wizard) and `prepare` (narrowed input type) were extracted for it. Only baselined projects get a value; every query is restricted to the actor's organization (mutation-checked).
+- Tests (`tests/integration/project-health.test.ts`): the list equals the dashboard's RAG, SPI and reasons on four different days, after progress, for a missed finish, under changed thresholds; not baselined gives none; another organization gets none.
+
+**Not done / known**
+- After a baseline the RACI, stakeholders and risks cannot be edited, so a RACI blocker that the defaults cannot fix (too few stakeholders) can only be avoided by changing the request (for example giving the new activity an owner role that exists); adding a stakeholder after baselining is not possible either. A "stakeholders after baseline" flow is a gap.
+- A request cannot insert an activity in the middle of a sibling list, change owner roles, or move activities (drag-to-reschedule and constraints cover dates and lengths).
+- Several pending requests that touch the same activity must be refreshed one after another; there is no merge.
+- The sponsor must have project view access (a project member) to decide; a sponsor-linked user with no access cannot reach the request.
+- Not run: live AI tests (none were requested).
 
 ## 2. What was built
 
@@ -293,10 +317,11 @@ Items 1, 2, 7, 8, 9, 13 from the earlier list are fixed (see section 1a). What r
 - Gantt: "Show meetings" toggle (off by default) overlaying comm-plan recurring meetings as small markers with tooltips, same working-day dates as the Communication tab, setting remembered per user.
 - Gantt: weekend/holiday shading overlay (the library has none; build a custom overlay).
 - Per-workstream buffer (SPEC section 3, Step 5); only a project-level buffer exists today.
+- Gantt Today marker as a vertical line instead of a row.
+- Gantt drag released over the task list leaves the drag waiting; cancel it cleanly.
 
 **Phase 7 follow-ups**
-- No change control after a baseline: scope (activities, links) is frozen with the wizard; only dates, lengths and constraints move through re-planning.
-- The projects list still shows "RAG: n/a"; it needs a cheap per-project summary.
+- (Done: change control and the projects-list RAG, section 1g.)
 - The Gantt today marker is a row, not a vertical line; the chart is not keyboard-operable (the activity panel is the alternative); Step 6 stays read-only.
 - Weekend and holiday shading, the "Show meetings" toggle and the per-workstream buffer are in the Phase 10 to-do above.
 - Risk and RACI are only snapshotted at baseline time; there is no later comparison of them in the History tab.
@@ -362,8 +387,7 @@ Phase 8 scope (spec): exports. Excel (WBS/schedule, stakeholder register, RACI, 
 
 **Things Phase 7 leaves for later phases**
 - Phase 10 owns the Gantt shading, the "Show meetings" toggle and the per-workstream buffer (see section 4), Arabic/RTL, and the full-flow E2E (wizard to baseline to progress to export; the baseline and progress parts are in `tests/e2e/tracking.spec.ts`).
-- Change control after a baseline (adding or removing activities, changing links) does not exist.
-- The projects list RAG badge still says "n/a".
+- (Change control and the projects-list RAG were built after Phase 7; see section 1g.)
 
 ## 7. Decisions (resolved)
 

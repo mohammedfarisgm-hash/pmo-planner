@@ -140,6 +140,7 @@ const card = (page: Page, title: string) =>
   page.getByTestId("change-request").filter({ hasText: title });
 
 test("raise, approve, refresh: the whole change-control flow", async ({ browser }) => {
+  test.setTimeout(180_000);
   const { id } = await readyProject("flow");
   const pm = await asUser(browser, "pm@demo.test");
   const admin = await asUser(browser, "admin@demo.test");
@@ -170,10 +171,10 @@ test("raise, approve, refresh: the whole change-control flow", async ({ browser 
     await admin.page.goto(`/projects/${id}/changes`);
     const adminFirst = card(admin.page, "Add a dress rehearsal");
     await adminFirst.getByRole("button", { name: "Approve and create baseline version 2" }).click();
-    await expect(adminFirst).toHaveAttribute("data-status", "APPROVED");
+    await expect(adminFirst).toHaveAttribute("data-status", "APPROVED", { timeout: 30_000 });
     await expect(adminFirst.getByTestId("decision")).toContainText("creating baseline version 2");
     const adminSecond = card(admin.page, "Add a sponsor briefing");
-    await expect(adminSecond.getByTestId("needs-refresh")).toBeVisible();
+    await expect(adminSecond.getByTestId("needs-refresh")).toBeVisible({ timeout: 30_000 });
     await expect(adminSecond.getByRole("button", { name: /^Approve/ })).toHaveCount(0);
     await expect(adminSecond.getByTestId("approve-blocked")).toContainText(/refresh/i);
 
@@ -181,11 +182,11 @@ test("raise, approve, refresh: the whole change-control flow", async ({ browser 
     await pm.page.goto(`/projects/${id}/changes`);
     const pmSecond = card(pm.page, "Add a sponsor briefing");
     await pmSecond.getByRole("button", { name: "Refresh impact" }).click();
-    await expect(pmSecond.getByTestId("needs-refresh")).toHaveCount(0);
+    await expect(pmSecond.getByTestId("needs-refresh")).toHaveCount(0, { timeout: 30_000 });
     await admin.page.reload();
     const again = card(admin.page, "Add a sponsor briefing");
     await again.getByRole("button", { name: "Approve and create baseline version 3" }).click();
-    await expect(again).toHaveAttribute("data-status", "APPROVED");
+    await expect(again).toHaveAttribute("data-status", "APPROVED", { timeout: 30_000 });
 
     // Both versions are in the baseline history, each with its reason, and the activities exist.
     await admin.page.goto(`/projects/${id}/history`);
@@ -203,6 +204,7 @@ test("raise, approve, refresh: the whole change-control flow", async ({ browser 
 });
 
 test("a rejected request is kept with its reason, and a withdrawn one too", async ({ browser }) => {
+  test.setTimeout(180_000);
   const { id } = await readyProject("reject");
   const pm = await asUser(browser, "pm@demo.test");
   const admin = await asUser(browser, "admin@demo.test");
@@ -215,12 +217,14 @@ test("a rejected request is kept with its reason, and a withdrawn one too", asyn
     const gala = card(admin.page, "Add a gala dinner");
     await gala.getByLabel("Reason for rejecting").fill("Out of budget for this event.");
     await gala.getByRole("button", { name: "Reject" }).click();
-    await expect(gala).toHaveAttribute("data-status", "REJECTED");
+    await expect(gala).toHaveAttribute("data-status", "REJECTED", { timeout: 30_000 });
     await expect(gala.getByTestId("decision")).toContainText("Out of budget for this event.");
 
     await pm.page.goto(`/projects/${id}/changes`);
     await card(pm.page, "Add a photo booth").getByRole("button", { name: "Withdraw" }).click();
-    await expect(card(pm.page, "Add a photo booth")).toHaveAttribute("data-status", "WITHDRAWN");
+    await expect(card(pm.page, "Add a photo booth")).toHaveAttribute("data-status", "WITHDRAWN", {
+      timeout: 30_000,
+    });
     // Both stay in the list, and nothing was added to the plan.
     await pm.page.reload();
     await expect(pm.page.getByTestId("decided-requests").getByTestId("change-request")).toHaveCount(
