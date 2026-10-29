@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { isValidDay } from "@/lib/scheduler/calendar";
 
 export const PROCESS_GROUPS = [
   "INITIATING",
@@ -53,6 +54,11 @@ export interface PlanActivity {
   /** Set for PMBOK standard artifacts and phase gates so they can be recognised after renames. */
   standardKey: string | null;
   dependencies: PlanDependency[];
+  /**
+   * "Start no earlier than", a calendar day set by dragging a bar or in the activity editor. Optional:
+   * a payload that leaves it out leaves the stored constraint alone; `null` removes it.
+   */
+  startNoEarlierThan?: string | null;
 }
 
 export interface PlanWorkstream {
@@ -95,6 +101,11 @@ export const planActivitySchema = z.object({
   isGate: z.boolean(),
   standardKey: z.string().max(60).nullable(),
   dependencies: z.array(planDependencySchema).max(60),
+  startNoEarlierThan: z
+    .string()
+    .refine(isValidDay, "Use a real date (YYYY-MM-DD)")
+    .nullable()
+    .optional(),
 });
 
 export const planWorkstreamSchema = z.object({

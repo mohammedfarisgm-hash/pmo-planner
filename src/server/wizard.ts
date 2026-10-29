@@ -286,6 +286,9 @@ export async function loadPlan(actor: Actor, projectId: string): Promise<Plan> {
       isMilestone: a.isMilestone,
       isGate: a.isGate,
       standardKey: a.standardKey,
+      startNoEarlierThan: a.startNoEarlierThan
+        ? a.startNoEarlierThan.toISOString().slice(0, 10)
+        : null,
       dependencies: a.predecessors.map((d) => ({
         predecessorId: d.predecessorId,
         type: d.type,
@@ -407,6 +410,14 @@ export async function savePlan(
         isMilestone: a.isMilestone,
         isGate: a.isGate,
         order: i,
+        // Left out of the payload = leave the stored constraint alone; null = remove it.
+        ...(a.startNoEarlierThan !== undefined
+          ? {
+              startNoEarlierThan: a.startNoEarlierThan
+                ? new Date(`${a.startNoEarlierThan}T00:00:00.000Z`)
+                : null,
+            }
+          : {}),
       };
       if (isNewId(a.id)) {
         const c = await tx.activity.create({ data: { ...data, projectId, standardKey: null } });

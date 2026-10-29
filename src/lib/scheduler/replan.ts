@@ -96,7 +96,7 @@ export function diffSchedules(args: {
 }
 
 export type ConflictKind =
-  "finish_at_risk" | "negative_float" | "slipped_milestone" | "start_moved";
+  "finish_at_risk" | "negative_float" | "slipped_milestone" | "start_moved" | "dependency_blocked";
 
 export interface ScheduleConflict {
   kind: ConflictKind;

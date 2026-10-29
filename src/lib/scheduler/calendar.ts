@@ -125,6 +125,19 @@ export function prevWorkingDay(cal: WorkCalendar, day: Day): Day {
 }
 
 /**
+ * The working day closest to `day`: `day` itself if it works, otherwise whichever working day is
+ * fewer calendar days away. A tie goes to the LATER day, so a drop between two non-working days
+ * never makes work start earlier than the user pointed.
+ */
+export function nearestWorkingDay(cal: WorkCalendar, day: Day): Day {
+  const n = parseDay(day);
+  if (isWorkingNumber(cal, n)) return formatDay(n);
+  const next = scanNumber(cal, n, 1);
+  const prev = scanNumber(cal, n, -1);
+  return formatDay(next - n <= n - prev ? next : prev);
+}
+
+/**
  * Moves `n` working days from `day` (negative `n` moves back). Only working days are
  * counted; the starting day is not counted. `n = 0` returns `day` unchanged. The result
  * of a non-zero move is always a working day.
@@ -196,5 +209,14 @@ export class WorkAxis {
    */
   countThrough(day: Day): number {
     return workingDaysInclusive(this.cal, this.first, day);
+  }
+
+  /**
+   * The boundary at which work "no earlier than `day`" may begin: the index of the first working
+   * day on or after `day`. 0 when that is the axis's first day or earlier.
+   */
+  indexOnOrAfter(day: Day): number {
+    const d = nextWorkingDay(this.cal, day);
+    return parseDay(d) <= parseDay(this.first) ? 0 : workingDaysBetween(this.cal, this.first, d);
   }
 }

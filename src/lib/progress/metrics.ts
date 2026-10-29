@@ -1,0 +1,238 @@
+import { addCalendarDays, workingDaysBetween, type Day, type WorkCalendar } from "@/lib/scheduler";
+import type { ProgressStatus } from "./rules";
+
+/**
+ * Dashboard numbers. Pure; "today" is always a parameter (see `src/lib/clock.ts`), so every figure is
+ * deterministic in tests.
+ */
+
+export interface TrackedActivity {
+  id: string;
+  wbsCode: string;
+  name: string;
+  parentId: string | null;
+  workstreamId: string;
+  isMilestone: boolean;
+  isGate: boolean;
+  status: ProgressStatus;
+  percentComplete: number;
+  /** The plan as currently accepted. */
+  plannedStart: Day | null;
+  plannedFinish: Day | null;
+  /** The baseline's dates (null until baselined). */
+  baselineStart: Day | null;
+  baselineFinish: Day | null;
+  assigneeId: string | null;
+}
+
+export const isLeaf = (a: TrackedActivity, all: readonly TrackedActivity[]) =>
+  !all.some((x) => x.parentId === a.id);
+
+/** Planned working days of a baselined leaf: its size for progress and earned value. */
+export function baselineDuration(cal: WorkCalendar, a: TrackedActivity): number {
+  if (!a.baselineStart || !a.baselineFinish || a.isMilestone || a.isGate) return 0;
+  return workingDaysBetween(cal, a.baselineStart, addCalendarDays(a.baselineFinish, 1));
+}
+
+export interface EarnedValue {
+  /** Planned value: the work the baseline said would be done by today, in working days. */
+  pv: number;
+  /** Earned value: the work actually done, in the same unit. */
+  ev: number;
+  /** Schedule Performance Index = EV / PV; null while nothing was planned to be done yet. */
+  spi: number | null;
+}
+
+/**
+ * Schedule Performance Index. The unit is baselined working days of work; milestones and gates carry no
+ * weight. PV counts the baseline working days that lie BEFORE today.
+ */
+export function earnedValue(
+  activities: readonly TrackedActivity[],
+  cal: WorkCalendar,
+  today: Day
+): EarnedValue {
+  let pv = 0;
+  let ev = 0;
+  for (const a of activities) {
+    if (!isLeaf(a, activities)) continue;
+    const w = baselineDuration(cal, a);
+    if (w === 0 || !a.baselineStart) continue;
+    const elapsed = today <= a.baselineStart ? 0 : workingDaysBetween(cal, a.baselineStart, today);
+    pv += Math.min(w, Math.max(0, elapsed));
+    ev += (w * Math.min(100, Math.max(0, a.percentComplete))) / 100;
+  }
+  return { pv, ev, spi: pv > 0 ? ev / pv : null };
+}
+
+export type Rag = "GREEN" | "AMBER" | "RED";
+
+export interface RagInput {
+  spi: number | null;
+  /** Forecast finish and the baseline's and the requested finish dates. */
+  forecastFinish: Day | null;
+  baselineFinish: Day | null;
+  requestedFinish: Day | null;
+  /** Percentages (95 = SPI 0.95), from the organization's settings. */
+  amberPct: number;
+  redPct: number;
+}
+
+export interface RagResult {
+  rag: Rag;
+  reasons: string[];
+}
+
+/**
+ * RED: SPI below the red threshold, or the forecast finish is after the requested finish.
+ * AMBER: SPI below the amber threshold, or the forecast finish is after the baseline finish.
+ * GREEN otherwise.
+ */
+export function ragStatus(i: RagInput): RagResult {
+  const red: string[] = [];
+  const amber: string[] = [];
+  if (i.spi !== null) {
+    const pct = Math.round(i.spi * 100);
+    if (pct < i.redPct)
+      red.push(
+        `Schedule performance is ${i.spi.toFixed(2)} (below ${(i.redPct / 100).toFixed(2)}).`
+      );
+    else if (pct < i.amberPct)
+      amber.push(
+        `Schedule performance is ${i.spi.toFixed(2)} (below ${(i.amberPct / 100).toFixed(2)}).`
+      );
+  }
+  if (i.forecastFinish && i.requestedFinish && i.forecastFinish > i.requestedFinish)
+    red.push(
+      `The forecast finish ${i.forecastFinish} is after the requested finish ${i.requestedFinish}.`
+    );
+  else if (i.forecastFinish && i.baselineFinish && i.forecastFinish > i.baselineFinish)
+    amber.push(
+      `The forecast finish ${i.forecastFinish} is after the baseline finish ${i.baselineFinish}.`
+    );
+  if (red.length) return { rag: "RED", reasons: [...red, ...amber] };
+  if (amber.length) return { rag: "AMBER", reasons: amber };
+  return { rag: "GREEN", reasons: [] };
+}
+
+/** Thresholds are percentages; the red one must be lower than the amber one. */
+export function ragThresholdsError(amberPct: number, redPct: number): string | null {
+  if (![amberPct, redPct].every((n) => Number.isInteger(n) && n >= 1 && n <= 150))
+    return "RAG thresholds must be whole percentages between 1 and 150.";
+  if (redPct >= amberPct) return "The red threshold must be lower than the amber one.";
+  return null;
+}
+
+const open = (a: TrackedActivity) => a.status !== "DONE";
+
+/** Work that should be finished by now: planned to finish before today and not done. Oldest first. */
+export function overdueActivities(
+  activities: readonly TrackedActivity[],
+  today: Day
+): TrackedActivity[] {
+  return activities
+    .filter(
+      (a) => isLeaf(a, activities) && open(a) && a.plannedFinish !== null && a.plannedFinish < today
+    )
+    .sort(
+      (x, y) =>
+        x.plannedFinish!.localeCompare(y.plannedFinish!) ||
+        x.wbsCode.localeCompare(y.wbsCode, undefined, { numeric: true })
+    );
+}
+
+/** Work planned to finish from today through the next six days (a rolling week). */
+export function dueThisWeek(activities: readonly TrackedActivity[], today: Day): TrackedActivity[] {
+  const end = addCalendarDays(today, 6);
+  return activities
+    .filter(
+      (a) =>
+        isLeaf(a, activities) &&
+        open(a) &&
+        a.plannedFinish !== null &&
+        a.plannedFinish >= today &&
+        a.plannedFinish <= end
+    )
+    .sort(
+      (x, y) =>
+        x.plannedFinish!.localeCompare(y.plannedFinish!) ||
+        x.wbsCode.localeCompare(y.wbsCode, undefined, { numeric: true })
+    );
+}
+
+/** Milestones and gates not yet done, soonest first. */
+export function upcomingMilestones(
+  activities: readonly TrackedActivity[],
+  today: Day,
+  limit = 6
+): TrackedActivity[] {
+  return activities
+    .filter(
+      (a) =>
+        (a.isMilestone || a.isGate) &&
+        open(a) &&
+        a.plannedFinish !== null &&
+        a.plannedFinish >= today
+    )
+    .sort(
+      (x, y) =>
+        x.plannedFinish!.localeCompare(y.plannedFinish!) ||
+        x.wbsCode.localeCompare(y.wbsCode, undefined, { numeric: true })
+    )
+    .slice(0, limit);
+}
+
+export interface Rollup {
+  overall: number;
+  byWorkstream: Record<string, number>;
+  byActivity: Record<string, number>;
+}
+
+/**
+ * Percent complete rolled up from the leaves, weighted by baselined (else planned) working days. A
+ * group made only of milestones counts each one equally. Everything is a whole percentage.
+ */
+export function rollupPercent(activities: readonly TrackedActivity[], cal: WorkCalendar): Rollup {
+  const weightOf = (a: TrackedActivity) => {
+    const w = baselineDuration(cal, a);
+    if (w > 0) return w;
+    if (a.isMilestone || a.isGate) return 0;
+    if (a.plannedStart && a.plannedFinish)
+      return Math.max(
+        1,
+        workingDaysBetween(cal, a.plannedStart, addCalendarDays(a.plannedFinish, 1))
+      );
+    return 1;
+  };
+  const leaves = activities.filter((a) => isLeaf(a, activities));
+  const kids = new Map<string, string[]>();
+  for (const a of activities)
+    if (a.parentId) kids.set(a.parentId, [...(kids.get(a.parentId) ?? []), a.id]);
+  const byId = new Map(activities.map((a) => [a.id, a]));
+  const leavesUnder = (id: string): TrackedActivity[] => {
+    const k = kids.get(id);
+    return k ? k.flatMap(leavesUnder) : [byId.get(id)!];
+  };
+  const pct = (items: readonly TrackedActivity[]) => {
+    if (items.length === 0) return 0;
+    const total = items.reduce((s, a) => s + weightOf(a), 0);
+    if (total === 0)
+      return Math.round(items.reduce((s, a) => s + a.percentComplete, 0) / items.length);
+    return Math.round(items.reduce((s, a) => s + weightOf(a) * a.percentComplete, 0) / total);
+  };
+  const byWorkstream: Record<string, number> = {};
+  for (const ws of new Set(leaves.map((a) => a.workstreamId)))
+    byWorkstream[ws] = pct(leaves.filter((a) => a.workstreamId === ws));
+  const byActivity: Record<string, number> = {};
+  for (const a of activities) if (kids.has(a.id)) byActivity[a.id] = pct(leavesUnder(a.id));
+  return { overall: pct(leaves), byWorkstream, byActivity };
+}
+
+/** Working days the forecast finish is after (+) or before (-) the baseline finish. */
+export function finishVarianceDays(
+  cal: WorkCalendar,
+  baselineFinish: Day,
+  forecastFinish: Day
+): number {
+  return workingDaysBetween(cal, baselineFinish, forecastFinish);
+}

@@ -166,6 +166,9 @@ model Organization {
   aiAllowPmOverride     Boolean   @default(false)
   // Power/interest score at or above which a stakeholder counts as "high" (1-5 scale). Org Admin setting.
   quadrantThreshold     Int       @default(4)
+  // RAG thresholds on the Schedule Performance Index, as percentages (SPI 0.95 = 95).
+  ragAmberPct           Int       @default(95)
+  ragRedPct             Int       @default(85)
   // Set when an Org Admin finishes or skips the first-run onboarding.
   onboardingCompletedAt DateTime?
   createdAt             DateTime  @default(now())
@@ -419,6 +422,8 @@ model Activity {
   isMilestone           Boolean      @default(false)
   isGate                Boolean      @default(false)
   order                 Int          @default(0)
+  // "Start no earlier than" (UTC midnight): set by dragging a bar or in the activity editor.
+  startNoEarlierThan    DateTime?
 
   plannedStart    DateTime?
   plannedFinish   DateTime?

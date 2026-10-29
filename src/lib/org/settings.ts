@@ -10,6 +10,9 @@ export const orgSettingsSchema = z.object({
   name: z.string().trim().min(1).max(160),
   defaultCurrency: z.enum(CURRENCIES),
   quadrantThreshold: z.number().int().min(MIN_QUADRANT_THRESHOLD).max(MAX_QUADRANT_THRESHOLD),
+  /** RAG thresholds on the Schedule Performance Index, as percentages (95 = SPI 0.95). Omit to keep. */
+  ragAmberPct: z.number().int().min(1).max(150).optional(),
+  ragRedPct: z.number().int().min(1).max(150).optional(),
 });
 export type OrgSettingsInput = z.infer<typeof orgSettingsSchema>;
 

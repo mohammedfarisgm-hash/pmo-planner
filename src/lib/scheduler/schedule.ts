@@ -20,6 +20,8 @@ import { WorkAxis, type Day, type WorkCalendar } from "./calendar";
  *  - Links to or from a summary activity use its rolled-up start and finish. A summary that is a
  *    SUCCESSOR constrains every one of its leaves; a summary that is a PREDECESSOR of a start-based
  *    link (SS, SF) is driven by its earliest-starting leaf.
+ *  - `startNoEarlierThan` holds an activity back until the first working day on or after that date
+ *    (dragging a bar sets it). Links can still push it later; they are never overridden.
  *  - `bufferBefore[id]` adds that many working days of lead-in to every incoming link of an
  *    activity: contingency placed before a key milestone.
  *
@@ -54,6 +56,16 @@ export interface SchedActivity {
   /** PMBOK standard items: scope options never propose removing these. */
   protected?: boolean;
   dependencies: SchedDependency[];
+  /**
+   * "Start no earlier than" constraint. Work begins on the first working day on or after it, and
+   * never before its links allow. On a summary it applies to every leaf below it.
+   */
+  startNoEarlierThan?: Day | null;
+  /**
+   * Facts, not plans: an activity that has already started ignores its incoming links (and any
+   * contingency placed before it), so it stays where it really happened.
+   */
+  ignoreLinks?: boolean;
 }
 
 export interface ScheduleOptions {
@@ -199,7 +211,7 @@ export function schedulePlan(
   const buf = new Map<string, number>();
   for (const id of leafIds) {
     dur.set(id, scheduledDuration(byId.get(id)!, basis));
-    const b = buffer[id] ?? 0;
+    const b = byId.get(id)!.ignoreLinks ? 0 : (buffer[id] ?? 0);
     if (!Number.isInteger(b) || b < 0)
       throw new ScheduleError("Buffer must be a whole number of working days, 0 or more");
     buf.set(id, b);
@@ -223,7 +235,7 @@ export function schedulePlan(
         driver: null,
       };
       edges.push(e);
-      for (const s of e.succLeaves) inEdges.get(s)!.push(e);
+      for (const s of e.succLeaves) if (!byId.get(s)!.ignoreLinks) inEdges.get(s)!.push(e);
       for (const p of e.predLeaves) outEdges.get(p)!.push(e);
     }
   const indegree = new Map<string, number>();
@@ -241,6 +253,7 @@ export function schedulePlan(
     topo.push(id);
     for (const e of outEdges.get(id)!)
       for (const s of e.succLeaves) {
+        if (byId.get(s)!.ignoreLinks) continue;
         const left = indegree.get(s)! - 1;
         indegree.set(s, left);
         if (left === 0) {
@@ -260,13 +273,21 @@ export function schedulePlan(
     );
   }
 
+  // ---- "start no earlier than" constraints, as working-day boundaries -----------------------
+  const notBefore = new Map<string, number>();
+  for (const a of activities) {
+    if (!a.startNoEarlierThan) continue;
+    const at = axis.indexOnOrAfter(a.startNoEarlierThan);
+    for (const leaf of leavesOf(a.id)) notBefore.set(leaf, Math.max(notBefore.get(leaf) ?? 0, at));
+  }
+
   // ---- forward pass ----------------------------------------------------------------------
   const ES = new Map<string, number>();
   const EF = new Map<string, number>();
   for (const id of topo) {
     const d = dur.get(id)!;
     const b = buf.get(id)!;
-    let es = b;
+    let es = Math.max(b, notBefore.get(id) ?? 0);
     for (const e of inEdges.get(id)!) {
       let v: number;
       if (e.type === "FS" || e.type === "FF") {
@@ -295,6 +316,7 @@ export function schedulePlan(
     let lf = finishIndex;
     for (const e of outEdges.get(id)!)
       for (const x of e.succLeaves) {
+        if (byId.get(x)!.ignoreLinks) continue;
         const b = buf.get(x)!;
         const succStart = LS.get(x)! - e.lag - b;
         const succFinish = LF.get(x)! - e.lag - b;

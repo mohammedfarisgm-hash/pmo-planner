@@ -3,6 +3,7 @@ import { prisma } from "@/lib/db/prisma";
 import { writeAudit } from "@/lib/audit/audit";
 import { assertOrgPermission } from "@/lib/auth/permissions";
 import { logoDataUrlError, orgSettingsSchema, type OrgSettingsInput } from "@/lib/org/settings";
+import { ragThresholdsError } from "@/lib/progress/metrics";
 import type { Actor } from "@/server/accounts";
 
 const SELECT = {
@@ -11,11 +12,19 @@ const SELECT = {
   defaultCurrency: true,
   logoUrl: true,
   quadrantThreshold: true,
+  ragAmberPct: true,
+  ragRedPct: true,
   onboardingCompletedAt: true,
 } as const;
 
 /** What the audit log records for settings changes (never the logo image itself). */
-const AUDIT_SELECT = { name: true, defaultCurrency: true, quadrantThreshold: true } as const;
+const AUDIT_SELECT = {
+  name: true,
+  defaultCurrency: true,
+  quadrantThreshold: true,
+  ragAmberPct: true,
+  ragRedPct: true,
+} as const;
 
 export class SettingsValidationError extends Error {
   constructor(message: string) {
@@ -42,6 +51,10 @@ export async function updateOrgSettings(actor: Actor, input: OrgSettingsInput) {
       where: { id: actor.organizationId },
       select: AUDIT_SELECT,
     });
+    const amber = parsed.data.ragAmberPct ?? before.ragAmberPct;
+    const red = parsed.data.ragRedPct ?? before.ragRedPct;
+    const ragError = ragThresholdsError(amber, red);
+    if (ragError) throw new SettingsValidationError(ragError);
     const after = await tx.organization.update({
       where: { id: actor.organizationId },
       data: parsed.data,

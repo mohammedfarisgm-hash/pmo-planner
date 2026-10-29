@@ -252,7 +252,7 @@ export function suggestApprover(
   return (ownerRole.trim() ? byName(ownerRole) : null) ?? byName("Project Sponsor");
 }
 
-interface Context {
+export interface Context {
   project: Awaited<ReturnType<typeof loadProjectAccess>>["project"];
   canEdit: boolean;
   plan: Plan;
@@ -262,7 +262,7 @@ interface Context {
   stored: Map<string, { previous: PreviousDates | null; approverStakeholderId: string | null }>;
 }
 
-async function loadContext(actor: Actor, projectId: string): Promise<Context> {
+export async function loadContext(actor: Actor, projectId: string): Promise<Context> {
   const { project, ctx } = await loadProjectAccess(actor, projectId);
   assertProjectPermission(ctx, "project:view");
   const [plan, calendars, stakeholders, stored] = await Promise.all([
@@ -324,9 +324,9 @@ async function loadContext(actor: Actor, projectId: string): Promise<Context> {
   };
 }
 
-type Prepared = { ok: true; input: FitInput } | { ok: false; reason: string };
+export type Prepared = { ok: true; input: FitInput } | { ok: false; reason: string };
 
-function prepare(c: Context): Prepared {
+export function prepare(c: Context): Prepared {
   const { project, plan } = c;
   if (!project.startDate || !project.finishDate)
     return { ok: false, reason: "Set the start and finish dates in the timeline step first." };
@@ -353,6 +353,7 @@ function prepare(c: Context): Prepared {
       isMilestone: a.isMilestone,
       isGate: a.isGate,
       protected: !!a.standardKey,
+      startNoEarlierThan: a.startNoEarlierThan ?? null,
       dependencies: a.dependencies.map((d) => ({ ...d })),
     }));
     return {
