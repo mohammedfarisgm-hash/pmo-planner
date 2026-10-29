@@ -2,6 +2,8 @@ import Link from "next/link";
 import { requireActor } from "@/lib/auth/session";
 import { listProjects } from "@/server/projects";
 import { getOrgSettings } from "@/server/org-settings";
+import { loadProjectHealth } from "@/server/project-health";
+import { RagBadge } from "@/components/tracking/format";
 import { hasOrgPermission } from "@/lib/auth/permissions";
 import { PROJECT_TYPE_LABELS, PROJECT_TYPES } from "@/lib/plan/project-types";
 import { filterProjects, parseProjectFilter, PROJECT_STATUSES } from "@/lib/projects/filter";
@@ -18,6 +20,7 @@ export default async function DashboardPage({
   const filter = parseProjectFilter(await searchParams);
   const [all, org] = await Promise.all([listProjects(actor), getOrgSettings(actor)]);
   const projects = filterProjects(all, filter);
+  const health = await loadProjectHealth(actor, projects);
   const filtered = Boolean(filter.q || filter.status || filter.type);
   return (
     <section className="space-y-4">
@@ -109,12 +112,7 @@ export default async function DashboardPage({
                 </Link>
               </div>
               <div className="flex items-center gap-2">
-                <Badge
-                  variant="outline"
-                  title="Schedule health appears once a baseline and progress exist"
-                >
-                  RAG: n/a
-                </Badge>
+                <RagBadge rag={health.get(p.id)?.rag ?? null} reasons={health.get(p.id)?.reasons} />
                 <Badge variant="secondary">{p.status}</Badge>
               </div>
             </li>

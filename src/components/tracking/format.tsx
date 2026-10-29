@@ -34,7 +34,7 @@ const RAG_TEXT: Record<Rag, { label: string; classes: string }> = {
 };
 
 /** The RAG status as words as well as colour. */
-export function RagBadge({ rag }: { rag: Rag | null }) {
+export function RagBadge({ rag, reasons }: { rag: Rag | null; reasons?: readonly string[] }) {
   if (!rag)
     return (
       <span className="rounded-full border px-2 py-0.5 text-xs" data-testid="rag">
@@ -45,6 +45,7 @@ export function RagBadge({ rag }: { rag: Rag | null }) {
   return (
     <span
       className={`rounded-full border px-2 py-0.5 text-xs font-medium ${t.classes}`}
+      title={reasons?.length ? reasons.join(" ") : undefined}
       data-testid="rag"
       data-rag={rag}
     >

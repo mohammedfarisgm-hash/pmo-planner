@@ -263,6 +263,17 @@ export async function loadPlan(actor: Actor, projectId: string): Promise<Plan> {
       include: { predecessors: true },
     }),
   ]);
+  return planFromRows(workstreams, activities);
+}
+
+type WorkstreamRow = { id: string; name: string; description: string | null };
+type ActivityRow = Prisma.ActivityGetPayload<{ include: { predecessors: true } }>;
+
+/** The plan model from database rows (activities with their predecessors, in plan order). Pure. */
+export function planFromRows(
+  workstreams: readonly WorkstreamRow[],
+  activities: readonly ActivityRow[]
+): Plan {
   return {
     workstreams: workstreams.map((w) => ({
       id: w.id,

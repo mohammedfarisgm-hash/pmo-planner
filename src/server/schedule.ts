@@ -326,7 +326,14 @@ export async function loadContext(actor: Actor, projectId: string): Promise<Cont
 
 export type Prepared = { ok: true; input: FitInput } | { ok: false; reason: string };
 
-export function prepare(c: Context): Prepared {
+export type PrepareInput = {
+  project: Pick<Context["project"], "startDate" | "finishDate" | "bufferPct" | "scheduleBasis">;
+  plan: Plan;
+  calendar: Context["calendar"];
+  holidayDays: Context["holidayDays"];
+};
+
+export function prepare(c: PrepareInput): Prepared {
   const { project, plan } = c;
   if (!project.startDate || !project.finishDate)
     return { ok: false, reason: "Set the start and finish dates in the timeline step first." };

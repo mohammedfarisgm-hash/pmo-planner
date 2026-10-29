@@ -37,14 +37,13 @@ import {
 import { snapshotSchema, type BaselineSnapshot } from "@/lib/baseline/snapshot";
 import {
   dueThisWeek,
-  earnedValue,
   finishVarianceDays,
   overdueActivities,
-  ragStatus,
   rollupPercent,
   upcomingMilestones,
   type TrackedActivity,
 } from "@/lib/progress/metrics";
+import { healthOf, trackedFromRows } from "@/lib/progress/health";
 import { normalizeProgress, type ProgressStatus } from "@/lib/progress/rules";
 import type {
   BaselineInfo,
@@ -148,7 +147,12 @@ export interface Core {
   };
 }
 
-function progressFacts(acts: readonly ActRow[]): Record<string, ProgressFact> {
+export function progressFacts(
+  acts: readonly Pick<
+    ActRow,
+    "id" | "parentId" | "status" | "percentComplete" | "actualStart" | "actualFinish"
+  >[]
+): Record<string, ProgressFact> {
   const parents = new Set(acts.map((a) => a.parentId).filter((v): v is string => !!v));
   const out: Record<string, ProgressFact> = {};
   for (const a of acts)
@@ -373,39 +377,43 @@ export async function loadTracking(actor: Actor, projectId: string): Promise<Tra
       approverName: a.approverStakeholderId ? (stName.get(a.approverStakeholderId) ?? null) : null,
     };
   });
-  const tracked: TrackedActivity[] = rows.map((r) => ({
-    id: r.id,
-    wbsCode: r.code,
-    name: r.name,
-    parentId: r.parentId,
-    workstreamId: r.workstreamId,
-    isMilestone: r.kind === "milestone",
-    isGate: r.kind === "gate",
-    status: r.status,
-    percentComplete: r.percentComplete,
-    plannedStart: r.plannedStart,
-    plannedFinish: r.plannedFinish,
-    baselineStart: r.baselineStart,
-    baselineFinish: r.baselineFinish,
-    assigneeId: r.assigneeId,
-  }));
+  // The same activities, and the same SPI and RAG calculation, as the projects list (project-health.ts).
+  const tracked: TrackedActivity[] = trackedFromRows(
+    acts.map((a) => ({
+      id: a.id,
+      wbsCode: a.wbsCode,
+      name: a.name,
+      parentId: a.parentId,
+      workstreamId: a.workstreamId,
+      isMilestone: a.isMilestone,
+      isGate: a.isGate,
+      status: a.status,
+      percentComplete: a.percentComplete,
+      plannedStart: dayOrNull(a.plannedStart),
+      plannedFinish: dayOrNull(a.plannedFinish),
+      baselineStart: dayOrNull(a.baselineStart),
+      baselineFinish: dayOrNull(a.baselineFinish),
+      assigneeId: a.assigneeId,
+    })),
+    sched
+  );
   const rollup = rollupPercent(tracked, cal);
-  const ev = earnedValue(tracked, cal, today);
   const snapshot = core.baseline?.snapshot ?? null;
   const forecastFinish = core.current?.projectedFinish ?? null;
   const baselineFinish = snapshot?.window.projectedFinish ?? null;
   const requestedFinish = c.project.finishDate ? toDay(c.project.finishDate) : null;
-  const rag =
-    core.isTracking && snapshot
-      ? ragStatus({
-          spi: ev.spi,
-          forecastFinish,
-          baselineFinish,
-          requestedFinish,
-          amberPct: core.org.ragAmberPct,
-          redPct: core.org.ragRedPct,
-        })
-      : null;
+  const health = healthOf({
+    tracked,
+    calendar: cal,
+    today,
+    forecastFinish,
+    baselineFinish,
+    requestedFinish,
+    amberPct: core.org.ragAmberPct,
+    redPct: core.org.ragRedPct,
+  });
+  const ev = health.ev;
+  const rag = core.isTracking && snapshot ? health.rag : null;
   const byId = new Map(rows.map((r) => [r.id, r]));
   const pick = (list: TrackedActivity[]) => list.map((t) => byId.get(t.id)!);
 
