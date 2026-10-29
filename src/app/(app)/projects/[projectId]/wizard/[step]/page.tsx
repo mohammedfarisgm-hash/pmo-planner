@@ -13,6 +13,7 @@ import { loadPlan, loadWizard, WIZARD_STEPS } from "@/server/wizard";
 import { loadStakeholders } from "@/server/stakeholders";
 import { computeScheduleView, loadTimeline } from "@/server/schedule";
 import { loadComms, loadRaci, loadRisks } from "@/server/governance";
+import { loadBaselineReadiness } from "@/server/baseline";
 import type { ProjectScaleName, ProjectType } from "@/lib/plan/project-types";
 
 export default async function WizardStepPage({
@@ -133,10 +134,11 @@ export default async function WizardStepPage({
     );
   }
 
-  const [raci, risks, comms] = await Promise.all([
+  const [raci, risks, comms, readiness] = await Promise.all([
     loadRaci(actor, projectId),
     loadRisks(actor, projectId),
     loadComms(actor, projectId),
+    loadBaselineReadiness(actor, projectId),
   ]);
   return (
     <ReviewStep
@@ -170,6 +172,7 @@ export default async function WizardStepPage({
           meetings: comms.meetings,
           hasTimeline: comms.hasTimeline,
         },
+        readiness,
       }}
     />
   );

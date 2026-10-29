@@ -1,7 +1,14 @@
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { prisma } from "@/lib/db/prisma";
 import { createOrgUser, signupOrganization, type Actor } from "@/server/accounts";
-import { createProjectFromIntake, generatePlan, type IntakeInput } from "@/server/wizard";
+import {
+  PlanValidationError,
+  createProjectFromIntake,
+  generatePlan,
+  loadPlan,
+  savePlan,
+  type IntakeInput,
+} from "@/server/wizard";
 import { saveStakeholders } from "@/server/stakeholders";
 import { generateRaci, loadRaci, saveRaci } from "@/server/governance";
 import { commitSchedule, saveTimeline } from "@/server/schedule";
@@ -724,5 +731,33 @@ describe("the RACI check is the one the baseline uses", () => {
       rebaseline(pm, projectId, { reason: "A perfectly good reason." })
     ).rejects.toBeInstanceOf(BaselineBlockedError);
     await prisma.raciAssignment.create({ data: { projectId, ...cell } });
+  });
+});
+
+describe("the start-no-earlier-than constraint in the plan editor", () => {
+  it("is saved, loaded, kept when a payload leaves it out, and removed with null", async () => {
+    const plan = await loadPlan(pm, otherId);
+    const target = plan.activities.find((a) => !a.isGate && !a.isMilestone)!;
+    expect(target.startNoEarlierThan).toBeNull();
+
+    const set = (value: string | null | undefined) => ({
+      ...plan,
+      activities: plan.activities.map((a) => {
+        if (a.id !== target.id) return a;
+        const { startNoEarlierThan: _drop, ...rest } = a;
+        void _drop;
+        return value === undefined ? rest : { ...rest, startNoEarlierThan: value };
+      }),
+    });
+    const find = (p: Awaited<ReturnType<typeof loadPlan>>) =>
+      p.activities.find((a) => a.id === target.id)!.startNoEarlierThan;
+
+    expect(find(await savePlan(pm, otherId, set("2027-05-02")))).toBe("2027-05-02");
+    expect(find(await savePlan(pm, otherId, set(undefined)))).toBe("2027-05-02"); // left out: kept
+    await expect(savePlan(pm, otherId, set("2027-02-30"))).rejects.toBeInstanceOf(
+      PlanValidationError
+    );
+    expect(find(await loadPlan(pm, otherId))).toBe("2027-05-02"); // the bad save changed nothing
+    expect(find(await savePlan(pm, otherId, set(null)))).toBeNull(); // removed
   });
 });

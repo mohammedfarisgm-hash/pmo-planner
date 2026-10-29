@@ -10,6 +10,10 @@ import "gantt-task-react/dist/index.css";
  *
  * Dates are calendar days ("YYYY-MM-DD"), exactly as the scheduler produces them. They are
  * turned into local-midnight Dates here only for drawing, so no time-zone shift can move a bar.
+ *
+ * Baseline and actual bars are drawn on thin rows under the activity they belong to (the library
+ * draws one bar per row). "Today" is a marker row driven by the app's clock helper, not the
+ * browser's, so the line is deterministic in tests.
  */
 export type GanttZoom = "day" | "week" | "month";
 
@@ -31,6 +35,33 @@ export interface GanttRow {
   dependsOn: string[];
   /** Extra text for the tooltip, e.g. float and approver. */
   detail?: string;
+  /** Baseline dates (first and last working day), drawn on their own thin row when shown. */
+  baselineStart?: string | null;
+  baselineEnd?: string | null;
+  /** Actual dates; an unfinished activity's actual bar runs to `today`. */
+  actualStart?: string | null;
+  actualEnd?: string | null;
+  /** Percent complete, drawn as the filled part of the bar. */
+  percent?: number;
+  /** True when the bar may be dragged (moved or resized). */
+  canDrag?: boolean;
+}
+
+/** What a drag asks for. The server snaps the dates to real working days and proposes the result. */
+export interface GanttDrag {
+  id: string;
+  kind: "move" | "resize";
+  start: string;
+  /** Last day of the bar as dropped. */
+  end: string;
+}
+
+export interface GanttOptions {
+  /** The app's "today" (from the clock helper). Shown as a marker row. */
+  today?: string;
+  showBaseline?: boolean;
+  showActual?: boolean;
+  baselineLabel?: string;
 }
 
 const ZOOM: Record<GanttZoom, { mode: ViewMode; columnWidth: number }> = {
@@ -45,12 +76,26 @@ export const GANTT_COLORS = {
   summary: "#475569",
   gate: "#7c3aed",
   milestone: "#0d9488",
+  baseline: "#94a3b8",
+  actual: "#16a34a",
+  today: "#e11d48",
 } as const;
+
+const GHOST = { base: "base:", actual: "actual:", today: "__today" } as const;
+export const isGhostId = (id: string) =>
+  id.startsWith(GHOST.base) || id.startsWith(GHOST.actual) || id === GHOST.today;
 
 /** "YYYY-MM-DD" to a local-midnight Date (what the chart draws with). */
 export function dayToDate(day: string): Date {
   const [y, m, d] = day.split("-").map(Number);
   return new Date(y, m - 1, d);
+}
+
+/** A drawn Date back to a calendar day, rounding to the nearest midnight (a drag can land mid-day). */
+export function dateToDay(d: Date): string {
+  const r = new Date(d.getFullYear(), d.getMonth(), d.getDate() + (d.getHours() >= 12 ? 1 : 0));
+  const p = (n: number) => String(n).padStart(2, "0");
+  return `${r.getFullYear()}-${p(r.getMonth() + 1)}-${p(r.getDate())}`;
 }
 
 function addCalendarDay(d: Date, n: number): Date {
@@ -59,10 +104,35 @@ function addCalendarDay(d: Date, n: number): Date {
   return x;
 }
 
+type NewTask = Omit<Task, "displayOrder">;
+
+const barStyles = (color: string, progressColor = color) => ({
+  backgroundColor: color,
+  backgroundSelectedColor: color,
+  progressColor,
+  progressSelectedColor: progressColor,
+});
+
 /** Converts our rows to the library's tasks. Exported for tests. */
-export function toGanttTasks(rows: GanttRow[], collapsed: ReadonlySet<string> = new Set()): Task[] {
+export function toGanttTasks(
+  rows: GanttRow[],
+  collapsed: ReadonlySet<string> = new Set(),
+  opts: GanttOptions = {}
+): Task[] {
   const hasChildren = new Set(rows.map((r) => r.parentId).filter((v): v is string => !!v));
-  return rows.map((r, i) => {
+  const out: NewTask[] = [];
+  if (opts.today)
+    out.push({
+      id: GHOST.today,
+      name: `Today (${opts.today})`,
+      type: "milestone",
+      start: dayToDate(opts.today),
+      end: dayToDate(opts.today),
+      progress: 0,
+      isDisabled: true,
+      styles: barStyles(GANTT_COLORS.today),
+    });
+  for (const r of rows) {
     const isPoint = r.kind === "milestone" || r.kind === "gate";
     const color =
       r.kind === "gate"
@@ -75,28 +145,54 @@ export function toGanttTasks(rows: GanttRow[], collapsed: ReadonlySet<string> = 
               ? GANTT_COLORS.critical
               : GANTT_COLORS.normal;
     const start = dayToDate(r.start);
-    return {
+    out.push({
       id: r.id,
       name: r.code ? `${r.code} ${r.name}` : r.name,
       type: isPoint ? "milestone" : hasChildren.has(r.id) ? "project" : "task",
       start,
       // The bar must cover the whole last working day, so it ends when the next day begins.
       end: isPoint ? start : addCalendarDay(dayToDate(r.end), 1),
-      progress: 0,
+      progress: r.percent ?? 0,
       project: r.parentId ?? undefined,
       dependencies: r.dependsOn,
-      isDisabled: true, // read-only: dates come from the scheduler, never from dragging
-      // The library treats 0 as "unset" and sorts it last, so numbering starts at 1.
-      displayOrder: i + 1,
+      // Dates come from the scheduler. A drag only ever PROPOSES a change; the server decides.
+      isDisabled: !r.canDrag,
       hideChildren: collapsed.has(r.id),
-      styles: {
-        backgroundColor: color,
-        backgroundSelectedColor: color,
-        progressColor: color,
-        progressSelectedColor: color,
-      },
-    };
-  });
+      styles: barStyles(color, r.percent ? "rgba(255,255,255,0.55)" : color),
+    });
+    const ghost = (id: string, name: string, from: string, to: string, c: string) =>
+      out.push({
+        id,
+        name,
+        type: "task",
+        start: dayToDate(from),
+        end: addCalendarDay(dayToDate(to), 1),
+        progress: 0,
+        project: r.parentId ?? undefined,
+        isDisabled: true,
+        styles: barStyles(c),
+      });
+    if (opts.showBaseline && r.baselineStart && r.baselineEnd && !isPoint)
+      ghost(
+        `${GHOST.base}${r.id}`,
+        `  Baseline${opts.baselineLabel ? ` ${opts.baselineLabel}` : ""}`,
+        r.baselineStart,
+        r.baselineEnd,
+        GANTT_COLORS.baseline
+      );
+    if (opts.showActual && r.actualStart && (r.actualEnd || opts.today) && !isPoint) {
+      const to = r.actualEnd ?? opts.today!;
+      ghost(
+        `${GHOST.actual}${r.id}`,
+        "  Actual",
+        r.actualStart,
+        to < r.actualStart ? r.actualStart : to,
+        GANTT_COLORS.actual
+      );
+    }
+  }
+  // The library treats 0 as "unset" and sorts it last, so numbering starts at 1.
+  return out.map((t, i) => ({ ...t, displayOrder: i + 1 }));
 }
 
 const fmt = (d: Date) =>
@@ -140,7 +236,7 @@ function ListHeader({
   );
 }
 
-function makeListTable(onToggle: (id: string) => void) {
+function makeListTable(onToggle: (id: string) => void, onSelect?: (id: string) => void) {
   return function ListTable({
     rowHeight,
     tasks,
@@ -165,9 +261,14 @@ function makeListTable(onToggle: (id: string) => void) {
           <div
             key={t.id}
             data-testid="gantt-list-row"
+            data-task-id={t.id}
+            data-ghost={isGhostId(t.id) ? "true" : undefined}
             className={`flex ${t.id === selectedTaskId ? "bg-sky-50" : "bg-white"}`}
             style={{ height: rowHeight, fontSize }}
-            onClick={() => setSelectedTask(t.id)}
+            onClick={() => {
+              setSelectedTask(t.id);
+              if (!isGhostId(t.id)) onSelect?.(t.id);
+            }}
           >
             <div className={cell} style={{ width: NAME_W }} title={t.name}>
               {t.type === "project" ? (
@@ -185,7 +286,11 @@ function makeListTable(onToggle: (id: string) => void) {
               ) : (
                 <span className="mr-1 inline-block w-3" />
               )}
-              <span className={`truncate ${t.type === "project" ? "font-semibold" : ""}`}>
+              <span
+                className={`truncate ${t.type === "project" ? "font-semibold" : ""} ${
+                  isGhostId(t.id) ? "text-xs text-slate-500 italic" : ""
+                }`}
+              >
                 {t.name}
               </span>
             </div>
@@ -227,18 +332,27 @@ function Tooltip({
 }
 
 /**
- * The chart. `rows` must be in display order (parents before children). Read-only:
- * rescheduling by dragging arrives with the re-planning work in Phase 7.
+ * The chart. `rows` must be in display order (parents before children). Bars with `canDrag` can be
+ * moved or resized; a drop calls `onDrag` and the bar snaps back, because the new dates only appear
+ * after the server has proposed the change and the user has confirmed it.
  */
 export function GanttChart({
   rows,
   zoom,
   height = 520,
+  today,
+  showBaseline,
+  showActual,
+  baselineLabel,
+  onDrag,
+  onSelect,
 }: {
   rows: GanttRow[];
   zoom: GanttZoom;
   height?: number;
-}) {
+  onDrag?: (drag: GanttDrag) => void;
+  onSelect?: (id: string) => void;
+} & GanttOptions) {
   const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(new Set());
   const toggle = useCallback(
     (id: string) =>
@@ -250,15 +364,42 @@ export function GanttChart({
       }),
     []
   );
-  const tasks = useMemo(() => toGanttTasks(rows, collapsed), [rows, collapsed]);
+  const tasks = useMemo(
+    () => toGanttTasks(rows, collapsed, { today, showBaseline, showActual, baselineLabel }),
+    [rows, collapsed, today, showBaseline, showActual, baselineLabel]
+  );
   const byId = useMemo(() => new Map(rows.map((r) => [r.id, r])), [rows]);
-  const ListTable = useMemo(() => makeListTable(toggle), [toggle]);
+  const ListTable = useMemo(() => makeListTable(toggle, onSelect), [toggle, onSelect]);
   const TooltipContent = useMemo(
     () =>
       function Content(p: { task: Task; fontSize: string; fontFamily: string }) {
         return <Tooltip {...p} rows={byId} />;
       },
     [byId]
+  );
+  const handleDateChange = useCallback(
+    (task: Task) => {
+      const row = byId.get(task.id);
+      if (!row || !onDrag) return false;
+      const start = dateToDay(task.start);
+      if (row.kind === "milestone" || row.kind === "gate") {
+        if (start !== row.start) onDrag({ id: row.id, kind: "move", start, end: start });
+        return false;
+      }
+      // The bar ends when the NEXT day begins, so its last day is the day before.
+      const end = dateToDay(addCalendarDay(task.end, -1));
+      if (start === row.start && end === row.end) return false;
+      const length = (a: string, b: string) =>
+        Math.round((dayToDate(b).getTime() - dayToDate(a).getTime()) / 86_400_000);
+      onDrag({
+        id: row.id,
+        kind: length(start, end) === length(row.start, row.end) ? "move" : "resize",
+        start,
+        end,
+      });
+      return false; // snap back: nothing changes until the user has confirmed the diff
+    },
+    [byId, onDrag]
   );
   if (tasks.length === 0)
     return <p className="text-muted-foreground text-sm">Nothing to show yet.</p>;
@@ -269,6 +410,7 @@ export function GanttChart({
       data-testid="gantt"
       data-zoom={zoom}
       data-task-count={rows.length}
+      data-today={today}
     >
       <Gantt
         tasks={tasks}
@@ -279,13 +421,17 @@ export function GanttChart({
         rowHeight={32}
         headerHeight={48}
         barCornerRadius={3}
-        todayColor="rgba(250, 204, 21, 0.25)"
+        // With an injected "today" the Today row is the marker; the library's own highlight would use
+        // the browser's clock instead.
+        todayColor={today ? "transparent" : "rgba(250, 204, 21, 0.25)"}
         arrowColor="#64748b"
         locale="en-GB"
+        timeStep={86_400_000}
         TaskListHeader={ListHeader}
         TaskListTable={ListTable}
         // The library only hides a group's children when it is given this handler.
         onExpanderClick={(t) => toggle(t.id)}
+        onDateChange={onDrag ? handleDateChange : undefined}
         TooltipContent={TooltipContent}
       />
     </div>

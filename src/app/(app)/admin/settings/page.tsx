@@ -66,6 +66,36 @@ export default async function OrgSettingsPage({
             grid. Default 4.
           </span>
         </label>
+        <fieldset className="grid gap-3 rounded-md border p-3">
+          <legend className="px-1 text-sm font-medium">Schedule health (RAG) thresholds</legend>
+          <label className="grid gap-1 text-sm">
+            Amber below a Schedule Performance Index of (percent)
+            <Input
+              name="ragAmberPct"
+              type="number"
+              min={1}
+              max={150}
+              defaultValue={org.ragAmberPct}
+              required
+            />
+          </label>
+          <label className="grid gap-1 text-sm">
+            Red below a Schedule Performance Index of (percent)
+            <Input
+              name="ragRedPct"
+              type="number"
+              min={1}
+              max={150}
+              defaultValue={org.ragRedPct}
+              required
+            />
+          </label>
+          <span className="text-muted-foreground text-sm">
+            95 means an index of 0.95: the work done is 95% of the work the baseline planned by
+            today. Red must be lower than amber. A forecast finish after the baseline finish is also
+            amber, and after the requested finish red.
+          </span>
+        </fieldset>
         <div>
           <Button type="submit">Save settings</Button>
         </div>

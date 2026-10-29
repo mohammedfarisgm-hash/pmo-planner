@@ -17,6 +17,8 @@ export async function saveSettingsAction(formData: FormData): Promise<void> {
       name: String(formData.get("name") ?? ""),
       defaultCurrency: String(formData.get("defaultCurrency") ?? "") as "USD",
       quadrantThreshold: Number(formData.get("quadrantThreshold")),
+      ragAmberPct: Number(formData.get("ragAmberPct")),
+      ragRedPct: Number(formData.get("ragRedPct")),
     });
   } catch (e) {
     if (e instanceof SettingsValidationError) back("error", e.message);

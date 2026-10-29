@@ -280,6 +280,32 @@ function Row({ plan, a, canEdit, expanded, issues, onToggle, onChange, onOp }: R
               }
             />
           </label>
+          <div className="grid gap-1 text-sm">
+            <label htmlFor={`snet-${a.id}`}>Start no earlier than</label>
+            <div className="flex items-center gap-2">
+              <Input
+                id={`snet-${a.id}`}
+                type="date"
+                value={a.startNoEarlierThan ?? ""}
+                disabled={!canEdit}
+                onChange={(e) => onChange(a.id, { startNoEarlierThan: e.target.value || null })}
+              />
+              {a.startNoEarlierThan && canEdit && (
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => onChange(a.id, { startNoEarlierThan: null })}
+                >
+                  Remove
+                </Button>
+              )}
+            </div>
+            <span className="text-muted-foreground text-xs">
+              Optional. Work will not be scheduled before this day (links can still hold it later).
+              Dragging a bar on the Gantt sets it too.
+            </span>
+          </div>
           <label className="grid gap-1 text-sm">
             Process group
             <select

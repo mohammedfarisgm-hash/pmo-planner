@@ -20,6 +20,8 @@ import {
   type CommStakeholderOption,
   type MeetingSeriesView,
 } from "@/components/comms/comm-plan";
+import { MilestonesGates } from "./milestones-gates";
+import type { ReadinessView } from "@/lib/progress/view-types";
 import type { RaciCell } from "@/lib/raci/model";
 import type { RiskRow } from "@/lib/risks/model";
 import type { CommRowInput } from "@/lib/comms/model";
@@ -41,6 +43,7 @@ export interface ReviewData {
     meetings: MeetingSeriesView[];
     hasTimeline: boolean;
   };
+  readiness: ReadinessView;
 }
 
 /**
@@ -73,6 +76,10 @@ export function ReviewStep({
   const regRisks = reg("risks");
   const regComms = reg("comms");
 
+  const flushAll = async () => {
+    for (const s of savers.values()) if (s.dirty()) await s.flush();
+  };
+
   const finish = async () => {
     setError(null);
     setLeaving(true);
@@ -100,6 +107,12 @@ export function ReviewStep({
             </TabsTrigger>
             <TabsTrigger value="risks">Risk register ({data.risks.rows.length})</TabsTrigger>
             <TabsTrigger value="comms">Communication plan ({data.comms.rows.length})</TabsTrigger>
+            <TabsTrigger value="gates">
+              Milestones and gates
+              {data.readiness.blockers.length > 0
+                ? ` (${data.readiness.blockers.length} to fix)`
+                : ""}
+            </TabsTrigger>
           </TabsList>
           <TabsContent value="raci" keepMounted>
             <RaciGrid
@@ -133,6 +146,15 @@ export function ReviewStep({
               hasTimeline={data.comms.hasTimeline}
               canEdit={canEdit}
               registerSave={regComms}
+            />
+          </TabsContent>
+          <TabsContent value="gates" keepMounted>
+            <MilestonesGates
+              projectId={projectId}
+              initial={data.readiness}
+              canEdit={canEdit}
+              active={tab === "gates"}
+              flushAll={flushAll}
             />
           </TabsContent>
         </Tabs>

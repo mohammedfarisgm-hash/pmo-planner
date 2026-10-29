@@ -38,6 +38,9 @@ export default defineConfig({
       // user per minute) would make them fail each other. The limiter itself is covered by unit tests.
       AI_RATE_LIMIT_USER_PER_MIN: "1000",
       AI_RATE_LIMIT_ORG_PER_MIN: "1000",
+      // The app's "today" (see src/lib/clock.ts) is fixed so overdue lists, the SPI, RAG and the Gantt
+      // today marker are deterministic. A Monday inside the 2027 windows the tests seed.
+      APP_FIXED_TODAY: "2027-04-12",
     },
   },
 });

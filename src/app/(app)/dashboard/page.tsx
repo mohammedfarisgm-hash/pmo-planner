@@ -96,6 +96,11 @@ export default async function DashboardPage({
                     Continue planning (step {p.wizardStep})
                   </Link>
                 )}
+                {p.status !== "DRAFT" && p.status !== "PLANNING" && (
+                  <Link href={`/projects/${p.id}`} className="text-sm underline">
+                    Open project
+                  </Link>
+                )}
                 <Link
                   href={`/projects/${p.id}/team`}
                   className="text-muted-foreground ml-3 text-sm underline"
