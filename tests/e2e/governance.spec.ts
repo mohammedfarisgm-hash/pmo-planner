@@ -158,7 +158,10 @@ test("Risks: 2-4 per workstream, heat map matches the register, edits recompute 
   await first.getByLabel(/Likelihood for/).selectOption("5");
   await first.getByLabel(/Impact for/).selectOption("5");
   await expect(first).toContainText("25 Critical");
-  await page.waitForTimeout(1500);
+  // Wait until the autosave has really reached the database (a fixed pause is flaky under load).
+  await expect
+    .poll(() => prisma.risk.count({ where: { projectId: id, score: 25 } }), { timeout: 15_000 })
+    .toBe(1);
   await page.reload();
   await page.getByRole("tab", { name: /Risk register/ }).click();
   await expect(page.getByTestId("risk-list")).toContainText("25 Critical");

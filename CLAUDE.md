@@ -198,13 +198,16 @@ src/
   proxy.ts                [built]   auth gate (Next 16 `proxy`, formerly middleware)
   app/
     (auth)/               [built]   login, signup, server actions
-    (app)/                [built]   dashboard, admin/users, admin/ai (+usage),
-                                    projects/new, projects/[projectId]/wizard/[step]
+    (app)/                [built]   dashboard, my-tasks, admin/users, admin/ai (+usage), admin/settings,
+                                    projects/new, projects/[projectId]/wizard/[step],
+                                    projects/[projectId]/(workspace)/ (dashboard, gantt, progress,
+                                    history, team)
     api/                  [built]   auth/[...nextauth], wizard/generate (NDJSON stream)
   components/
     ui/                   [built]   shadcn/ui primitives (generated; see §4)
     wizard/               [built]   shell, intake form, questions, WBS editor, hooks
     gantt/                [built]   gantt-chart.tsx (our wrapper around gantt-task-react)
+    tracking/             [built]   project-gantt, progress-table, baseline-history, replan-panel, change-list
     stakeholders/         [built]   power-interest-grid.tsx
     raci/, risks/, comms/ [built]   raci-grid, risk-register (+heat map), comm-plan (+meeting timeline)
     charts/               [planned] empty dir
@@ -215,12 +218,15 @@ src/
                                     questions, project-types, templates/ (13 built-ins)
     auth/                 [built]   auth.ts, permissions.ts, session.ts
     crypto/, db/, audit/  [built]   encryption; prisma/tenant/guards; audit writer
-    scheduler/            [built]   calendar, schedule (CPM), fit, options, replan, view-types
+    scheduler/            [built]   calendar, schedule (CPM), fit, options, replan, forecast,
+                                    reschedule, view-types
+    baseline/, progress/  [built]   readiness + snapshot; rules, metrics (SPI, RAG), gantt-rows, view-types
+    clock.ts              [built]   the one source of "today" (injectable)
     raci/, risks/, comms/ [built]   pure models, from-ai mappers, template fallbacks and repair
     exports/              [planned] excel, pdf, pptx, msproject-xml, csv (empty dirs)
   server/                 [built]   accounts, projects, wizard, ai-admin, stakeholders, schedule,
-                                    governance (RACI, risks, comms) (take an Actor)
-prisma/                   schema.prisma, seed.ts, migrations/ (4 so far)
+                                    governance (RACI, risks, comms), baseline, tracking (take an Actor)
+prisma/                   schema.prisma, seed.ts, migrations/ (8 so far)
 tests/
   unit/                   Vitest: plan, ai, auth, audit, crypto (no DB)
   integration/            Vitest against real Postgres (tenant isolation, ai-admin, wizard)
@@ -286,7 +292,7 @@ Detailed history, decisions, known bugs and the next-phase starting point are in
 - [x] Phase 4 — stakeholders (library, AI suggestions, power/interest grid; see section 18)
 - [x] Phase 5 — scheduling engine + unit tests, calendar, Steps 5–6, Gantt, feasibility warning (see section 19)
 - [x] Phase 6 — RACI, risk register + heat map, communication plan, wizard Step 7 (see section 20)
-- [ ] Phase 7 — baseline, progress tracking, dashboard, auto re-planning diff
+- [x] Phase 7 — Approve & Baseline, progress tracking, dashboard, auto re-planning diff, drag-to-reschedule, Milestones and Gates tab (see section 21)
 - [ ] Phase 8 — exports (Excel, PDF, PPTX, MS Project XML, CSV)
 - [ ] Phase 9 — template library
 - [ ] Phase 10 — Arabic/RTL, accessibility, performance, Playwright E2E for full flow
@@ -364,7 +370,7 @@ Detailed history, decisions, known bugs and the next-phase starting point are in
 - **Semantics worth knowing:** durations round UP to whole working days; milestones and gates take 0 days and are dated on the last working day before them; a link to a group constrains all its leaves; required length = critical path + buffer (buffer goes before gates, the rest at the end); `totalFloat` is measured against the project's own finish, `deadlineFloat` against the requested finish (negative = cannot make it).
 - **Feasibility options are computed, not guessed**: every preview is a real re-schedule, every candidate a real activity or link. The server re-computes them before applying (`applyFeasibilityOption`) and accepts only change keys the engine proposed. Anything an AI later does here may only SELECT among engine candidates.
 - **Gates**: each gate's approver is a stakeholder of THIS project (`Activity.approverStakeholderId`, cleared if the stakeholder is removed); suggestions come from `suggestApprover`.
-- **Gantt**: use `GanttChart` (plain rows in, no library types out). `gantt-task-react` works on React 19.3 here; its quirks are listed in docs/PROGRESS.md section 1d. The chart is read-only until Phase 7.
+- **Gantt**: use `GanttChart` (plain rows in, no library types out). `gantt-task-react` works on React 19.3 here; its quirks are listed in docs/PROGRESS.md section 1d. Since Phase 7 it also draws baseline and actual rows and a Today marker, and proposes drags (section 21).
 - **Prompt**: `generate-wbs@3` asks for explicit delivery activities after Go-Live Approval ("Execute Day 1", ...); `ensureStandardItems` makes the closing items wait for them.
 - **Saving**: `computeScheduleView` is read-only; `commitSchedule` writes planned/early/late dates, float and the critical flag, and never touches baseline fields.
 - **Browser tests** seed plans straight into the database (`tests/e2e/schedule.spec.ts`); they must not change org-wide settings (the demo organization is shared).
@@ -374,8 +380,20 @@ Detailed history, decisions, known bugs and the next-phase starting point are in
 - **Layout:** pure logic in `src/lib/raci/`, `src/lib/risks/`, `src/lib/comms/` (`model.ts` rules + template/default, `from-ai.ts` untrusted AI output -> rows); capabilities in `src/lib/ai/capabilities/raci-risks-comms.ts` (`generateRACI`, `generateRisks`, `generateCommPlan`); one service file `src/server/governance.ts`; actions in `src/app/(app)/projects/governance-actions.ts`; UI in `src/components/{raci,risks,comms}/` and `src/components/wizard/review-step.tsx` (Step 7).
 - **Same rules as the stakeholder register:** payload ids are untrusted and must belong to the project (foreign = missing = `ForbiddenError`), writes go through `loadEditable`, every save is audited, generation only ADDS what is missing unless `replace` is passed (the UI asks for confirmation). Each guard in `governance.ts` was mutation-checked.
 - **The AI sees keys, not ids** ("a1", "s2", "w3") and never produces dates or scores. Results are repaired deterministically after validation (`completeRaci`, `risksFromAI`, `commsFromAI`), so what is saved always satisfies the invariants. Score = likelihood x impact is computed on save and on read, never stored from a client value.
-- **RACI invariants:** exactly one Accountable and at least one Responsible per leaf activity and gate; one role per person per activity. Drafts may be saved with violations (they are returned and shown); the Phase 7 baseline must refuse them (`validateRaci`).
+- **RACI invariants:** exactly one Accountable and at least one Responsible per leaf activity and gate; one role per person per activity. Drafts may be saved with violations (they are returned and shown); the baseline refuses them (`validateRaci`, section 21).
 - **The Project Manager is a RACI column**: `generateRaci` adds a "Project Manager" stakeholder (internal, power 4, interest 5, linked to the project owner) when none exists.
 - **Meetings:** recurring meetings are dates computed on read by `meetingDates` with the project's work calendar (`loadSchedulingWindow` in `src/server/schedule.ts`); they always sit on working days. They are shown as a strip in the communication tab, not on the Gantt.
 - **UI:** each Step 7 tab remounts on its own `key` after a generation (the chosen tab is kept), autosaves with `useAutosave`, and registers its `flush` with the container so "Save and go to dashboard" waits for pending saves.
 - **E2E:** `tests/e2e/governance.spec.ts` seeds plans with `tests/helpers/seed-plan.ts`. The Playwright dev server runs with a high AI rate limit (see `playwright.config.ts`) because all tests share one demo user.
+
+## 21. Phase 7 notes (baseline, tracking, re-planning, drag)
+
+- **Layout:** pure logic in `src/lib/baseline/` (`readiness.ts`, `snapshot.ts`), `src/lib/progress/` (`rules.ts`, `metrics.ts`, `gantt-rows.ts`, `view-types.ts`) and `src/lib/scheduler/` (`forecast.ts`, `reschedule.ts`); services `src/server/baseline.ts` and `src/server/tracking.ts`; actions `src/app/(app)/projects/tracking-actions.ts`; UI in `src/components/tracking/`, `src/components/wizard/milestones-gates.tsx` and the `(workspace)` route group.
+- **"Today" comes only from `todayDay()` in `src/lib/clock.ts`.** Pure functions take `today` as a parameter; services call `todayDay()` once. Tests use `fixToday()` / `resetClock()`; the Playwright server sets `APP_FIXED_TODAY=2027-04-12`. Never call `new Date()` for "today" in app code.
+- **After a baseline, `loadEditable` blocks plan edits on purpose.** Tracking has its own permission path in `tracking.ts`: progress = `project:update_progress` (and the activity assigned to the actor unless they have `project:edit`), reschedule/assign = `project:edit`, baseline = `project:baseline`. Foreign and missing ids give the same `ForbiddenError`; every write is audited.
+- **Baselines are written once.** `approveAndBaseline` (v1) and `rebaseline` (v N+1, needs a written reason) only ever INSERT a `Baseline` row; a DB trigger refuses UPDATE. The snapshot (`snapshotSchema`) holds dates, links, RACI, risks, meeting dates, calendar, contingency and any acknowledgement. `Activity.baselineStart/Finish` always mirror the latest version; the scheduler and `writePlanned` never write them.
+- **Readiness** (`checkBaselineReadiness`): RACI violations, plan errors, gates without a saved approver, no schedule, scheduling conflicts and (re-baseline) unconfirmed re-plan changes are blockers and are listed. Only a missed finish can be acknowledged, with a written reason kept in the snapshot and audited. Do not add other acknowledgeable cases without asking.
+- **The current schedule** is `computePlanSchedule` (`forecast.ts`): `fitToWindow` before a baseline; after it, the plan adjusted by progress facts (`applyProgress`: done work pinned to actuals, in-progress work = time spent + time left, unstarted work not before today) with the contingency FROZEN from the baseline snapshot. Started and done work uses `SchedActivity.ignoreLinks`. The stored `plannedStart/Finish` are the ACCEPTED plan; the forecast differs until the user accepts the re-plan.
+- **Proposals, then confirm.** Re-plan (`confirmReplan`) and drag/constraint changes (`proposeScheduleChange` then `applyScheduleChange`) are proposed with a hash of the diff shown; apply recomputes on the server and refuses a stale hash. A drag cannot override a link: it comes back as `dependency_blocked` with `applicable: false`.
+- **Gantt drags** go through `GanttChart`'s `onDrag`; the bar always snaps back and the new dates appear only after confirmation. The library only hears a mouse-up over its own drawing, so tests keep the pointer inside the chart. Bar class names in `tests/e2e/tracking.spec.ts` are the library's hashed ones (gantt-task-react 0.3.9).
+- **Security tests**: `tests/integration/baseline-tracking.test.ts`. Each guard was mutation-checked once by hand (list in docs/PROGRESS.md section 1f).

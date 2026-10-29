@@ -1,6 +1,6 @@
 # PMO Planner: Progress Log
 
-Status: Phases 0 to 6 are complete, plus a pre-Phase-4 hardening pass (section 1a) and the real-provider fixes (section 1b). Phase 7 (baseline, progress tracking, dashboard, auto re-planning diff) is next and has not been started.
+Status: Phases 0 to 7 are complete, plus a pre-Phase-4 hardening pass (section 1a) and the real-provider fixes (section 1b). Phase 8 (exports) is next and has not been started.
 For architecture and conventions read `CLAUDE.md`; the functional spec is `docs/SPEC.md` (verbatim copy of the original brief); this file is the project history, open issues and next steps.
 
 ## 1. Summary
@@ -14,18 +14,19 @@ For architecture and conventions read `CLAUDE.md`; the functional spec is `docs/
 | 4 | see git log | Stakeholder library screen, AI stakeholder suggestions, power/interest grid, wizard Step 4 | Done (section 1c) |
 | 5 | see git log | Scheduling engine, calendar, wizard Steps 5-6, Gantt chart, feasibility warning, WBS prompt v3 | Done (section 1d) |
 | 6 | see git log | RACI matrix, risk register with heat map, communication plan, wizard Step 7 | Done (section 1e) |
-| 7-10 | n/a | Baseline/tracking, exports, templates, i18n/E2E | Not started |
+| 7 | see git log | Approve & Baseline, progress tracking, dashboard, auto re-planning diff, drag-to-reschedule, Milestones and Gates tab | Done (section 1f) |
+| 8-10 | n/a | Exports, templates, i18n/E2E | Not started |
 
 Phase 2 was amended after its first commit (to remove a stray `.dev.log`), so its hash is `16bb6fc`, not the `e73ad5c` quoted earlier in chat. The Phase 1 commit still contains that `.dev.log` in history; harmless, `*.log` is now gitignored.
 
-**Test status after Phase 6** (full `npm run ci`, all green, run on this machine):
-- 757 unit tests passed, 2 skipped (25 files); scheduler coverage 99% statements, 95% branches, 100% functions and lines
-- 176 integration tests passed against a real PostgreSQL (8 files)
-- 29 Playwright tests passed in real Chromium
+**Test status after Phase 7** (full `npm run ci`, all green, run on this machine):
+- 839 unit tests passed, 2 skipped (30 files); scheduler coverage 98% statements, 91% branches, 100% functions, 99% lines
+- 199 integration tests passed against a real PostgreSQL (9 files)
+- 33 Playwright tests passed in real Chromium
 - `npm run test:live` (not part of ci): last run (before Phase 4) 6 tests passed against real Gemini. Live tests for the stakeholder schema (Phase 4) and for the RACI, risk and communication-plan schemas (Phase 6) have **not been run** (no live AI calls were made, as instructed).
 - typecheck, ESLint, Prettier, the hardcoded-model guard and `prisma validate` and `next build` all pass
 
-Tests added per phase: Phase 1 = 21 unit + 18 integration; Phase 2 = 112 unit (+2 skipped) + 20 integration; Phase 3 = 169 unit + 26 integration + 2 E2E. The smoke test is from Phase 0. The hardening pass added 11 unit, 26 integration and 5 E2E tests. Phase 6 added 82 unit, 21 integration and 3 E2E tests.
+Tests added per phase: Phase 1 = 21 unit + 18 integration; Phase 2 = 112 unit (+2 skipped) + 20 integration; Phase 3 = 169 unit + 26 integration + 2 E2E. The smoke test is from Phase 0. The hardening pass added 11 unit, 26 integration and 5 E2E tests. Phase 6 added 82 unit, 21 integration and 3 E2E tests. Phase 7 added 82 unit, 23 integration and 4 E2E tests. It also made the Phase 6 risk-register E2E wait for its autosave to reach the database instead of pausing a fixed 1.5 seconds (it failed once under parallel load in the full run).
 
 ## 1a. Pre-Phase-4 hardening (after the Phase 0-3 audit against `docs/SPEC.md`)
 
@@ -167,10 +168,46 @@ Verified on real output: the first re-run removed 10 of 11 duplicates and expose
 **Not done (deliberate)**
 - Real-model verification of the three prompts (live test written, not run).
 - Risk and RACI **export** (Phase 8), the baseline check that blocks on RACI violations (Phase 7), per-risk history and a risk-owner link to people (owners are roles).
-- The Step 7 "Milestones and Gates" tab from the spec is not built (gates and milestones are already visible in the Step 6 schedule).
+- The Step 7 "Milestones and Gates" tab from the spec was not built in Phase 6; it was built in Phase 7 (section 1f).
 - Drag-and-drop or bulk edit in the RACI grid; filtering the grid by stakeholder.
 - The RACI grid is a plain table of buttons (keyboard and screen-reader friendly, tested by label) but has no virtualisation: a 300-activity plan renders about 300 x columns buttons.
 - Meeting dates are computed on load, not stored; "Daily" meetings produce a marker per working day (capped at 200 per series).
+
+## 1f. Phase 7: baseline, progress tracking, dashboard, re-planning, drag to reschedule
+
+Built in three committed slices: A (logic and services, `3c7867e`), B (UI, `e707690`), C (docs and the final CI run).
+
+**What is built**
+- **Approve & Baseline** (Step 7, new "Milestones and gates" tab: who approves each gate, the milestones, and the approval panel). It is refused, and the refusal LISTS each thing to fix with a link to where, while: the plan has errors, the RACI has violations, a gate has no saved approver (a suggestion is not an approver until accepted), there is no schedule (timeline incomplete, or a cycle), or there is any scheduling conflict other than a missed finish. **Only a missed finish date can be accepted instead of fixed**, with a written reason (10 to 2000 characters) that is stored inside the baseline snapshot and written to the audit log (`BaselineAcknowledgement`). Approving saves the schedule, writes baseline version 1, copies the baseline dates onto the activities and moves the project to BASELINED (EXECUTING on the first progress update).
+- **Baselines are immutable.** Each is a new `Baseline` row with a full snapshot (activities with dates and links, RACI, risks, stakeholders, meeting dates, calendar, contingency, acknowledgement). No function updates or deletes one, and a database trigger (`baseline_no_update`) refuses an UPDATE (mutation-checked: dropping the trigger fails two tests). **Re-baselining** needs a written reason (and an acknowledgement if the finish is missed), requires that the accepted plan has no unconfirmed re-plan changes, creates version N+1 and keeps every earlier version untouched. The History tab lists versions with reasons, compares any two, and holds the re-baseline form.
+- **Project workspace** `/projects/[id]` with tabs Dashboard, Gantt, Progress, History, Team, plus **My tasks** (`/my-tasks`, overdue / due this week / later across projects).
+- **Progress tracking.** Status (Not started, In progress, Blocked, Done), percent complete, actual start and finish, comment, per-activity history. Rules are enforced by `normalizeProgress` (done means 100% and has a finish date, 100% means done, a milestone is done or not, no future dates, finish not before start). A team member can update only activities **assigned to them**; whoever can edit the plan can update and assign everything. Assigning needs the person to be on the project.
+- **Dashboard**: overall and per-workstream percent, RAG, SPI, baseline / requested / forecast finish and the variance in working days, upcoming milestones and gates, overdue, due this week, top risks, a feasibility warning when the forecast misses the requested finish, and a banner when the plan needs re-planning.
+- **Auto re-planning.** The current schedule (`computePlanSchedule`) is the plan adjusted for what really happened: done work keeps its actual dates and ignores its links; work in progress is pinned to its actual start with length = days already spent + planned length x (1 - percent) rounded up; work not started cannot start before today; the contingency fixed at baseline time stays fixed. The Gantt, Progress and Dashboard show the diff against the accepted plan (before/after of every changed activity, slipped milestones, finish at risk, negative float, dependency conflicts) and the plan changes only when the user clicks "Accept the new plan". The baseline never moves.
+- **Gantt**: baseline bars and actual bars (thin rows under each activity, toggles), percent fill, a Today marker row, zoom, and **drag**. Drag semantics (decided with the user):
+  - Moving a bar sets a **"start no earlier than"** constraint (`Activity.startNoEarlierThan`); resizing changes the **length in working days** (the left edge also sets the constraint, so the finish stays where it was dropped).
+  - Dropped dates **snap to the nearest working day** (a Friday drop goes to Thursday, a Saturday drop to Sunday; ties go later); never a weekend day or a holiday.
+  - Every drag is first **proposed** (nothing saved): the user sees the before/after diff and all conflicts, then confirms or cancels. Apply re-computes the proposal on the server and refuses a stale hash.
+  - A drop that would break a link is **never applied**. It is reported as a `dependency_blocked` conflict naming the link that holds the activity back, the constraint is not stored (it would do nothing), and Confirm is disabled. To start earlier, change or remove the link. (The same message is used when the only thing holding it back is today or the project start.)
+  - The constraint is **visible and removable** in the activity editor: the Step 3 WBS editor ("Start no earlier than" with Remove) and the workspace Gantt's activity panel (set / remove, through the same confirm step). The panel is also the keyboard alternative to dragging.
+- **Clock helper** `src/lib/clock.ts`: `todayDay()` is the only source of "today" (a clock installed with `setClock`/`fixToday`, else `APP_FIXED_TODAY`, else the real UTC date). Pure functions take `today` as a parameter. Playwright fixes it to 2027-04-12. The Gantt today marker, SPI, overdue lists, RAG and forecasts are therefore deterministic in tests.
+- **RAG thresholds** are Organization settings (`ragAmberPct` 95, `ragRedPct` 85, Admin > Settings). RED = SPI below the red threshold or forecast finish after the requested finish; AMBER = SPI below the amber threshold or forecast finish after the baseline finish.
+
+**Layout**: `src/lib/baseline/` (`readiness`, `snapshot`), `src/lib/progress/` (`rules`, `metrics`, `gantt-rows`, `view-types`), `src/lib/scheduler/` additions (`forecast`, `reschedule`, `startNoEarlierThan` and `ignoreLinks` in `schedule`, `nearestWorkingDay`), `src/lib/clock.ts`, `src/server/baseline.ts`, `src/server/tracking.ts`, `src/app/(app)/projects/tracking-actions.ts`, `src/app/(app)/projects/[projectId]/(workspace)/` (layout, dashboard, gantt, progress, history, team), `src/app/(app)/my-tasks/`, `src/components/tracking/`, `src/components/wizard/milestones-gates.tsx`. Migration `20261029135049_phase7_baseline_tracking` (constraint column, RAG columns, immutability trigger).
+
+**Security**: tracking has its own permission path because `loadEditable` blocks plan edits after a baseline: progress needs `project:update_progress` (and the activity assigned to the actor unless they can edit), rescheduling and assigning need `project:edit`, baselining needs `project:baseline`. Every activity, person and project id is checked against THIS project; a foreign id is the same "not found" as a missing one. Every write is audited (`Baseline`, `BaselineAcknowledgement`, `Progress`, `ActivityAssignee`, `Replan`, `Reschedule`). **Mutation-checked** (remove the guard, a test fails): assignee rule, activity-in-project, `update_progress` permission (needed a test with an assigned viewer), reschedule hash, re-plan hash, reschedule activity-in-project, reschedule edit permission, assign person-on-project, baseline blockers, acknowledgement reason, re-baseline reason, baseline permission, pending re-plan check, and the database trigger.
+
+**Tests added**: unit (scheduler constraint/forecast/reschedule, readiness, snapshots, progress rules, SPI/RAG/lists/rollup, clock, Gantt rows and tasks), 23 integration in `tests/integration/baseline-tracking.test.ts`, 4 Playwright in `tests/e2e/tracking.spec.ts` (approve flow with the RACI generated in the browser, missed finish with a reason, the full tracking flow with real mouse drags including a blocked one and a re-baseline, and the team-member scope). No live AI calls were made.
+
+**Not done (deliberate)**
+- **Structure changes after a baseline** (adding or removing activities, changing links) are not possible: the wizard is closed once baselined and there is no change-control flow. Dates, lengths and constraints can change through re-planning; scope cannot.
+- A started or done activity ignores ALL its incoming links (history is fact); an activity cannot be moved once started, and a done one cannot be resized.
+- **Projects list RAG** still shows "n/a": computing it per project needs a cheap summary query, not `loadTracking` per row.
+- The Gantt today marker is a row, not a vertical line (the library only highlights the browser's own today); the library's bars are not keyboard-operable (the activity panel is the alternative).
+- Dragging in the wizard's Step 6 chart is not enabled (read-only there); the workspace Gantt works for any status, including before a baseline.
+- Drag into the task list area leaves the library waiting for a mouse-up inside the chart (a library limitation; the tests keep the pointer inside).
+- Baseline snapshots store meeting dates for the requested window; they are not compared in the History tab.
+- Not run: live AI tests for the RACI, risk and comm-plan capabilities (still unrun since Phase 6).
 
 ## 2. What was built
 
@@ -257,6 +294,13 @@ Items 1, 2, 7, 8, 9, 13 from the earlier list are fixed (see section 1a). What r
 - Gantt: weekend/holiday shading overlay (the library has none; build a custom overlay).
 - Per-workstream buffer (SPEC section 3, Step 5); only a project-level buffer exists today.
 
+**Phase 7 follow-ups**
+- No change control after a baseline: scope (activities, links) is frozen with the wizard; only dates, lengths and constraints move through re-planning.
+- The projects list still shows "RAG: n/a"; it needs a cheap per-project summary.
+- The Gantt today marker is a row, not a vertical line; the chart is not keyboard-operable (the activity panel is the alternative); Step 6 stays read-only.
+- Weekend and holiday shading, the "Show meetings" toggle and the per-workstream buffer are in the Phase 10 to-do above.
+- Risk and RACI are only snapshotted at baseline time; there is no later comparison of them in the History tab.
+
 **Phase 6 follow-ups**
 - Real-model output for RACI, risks and communication plans is untried (section 1e); expect a first-contact surprise like the Gemini one in section 1b.
 - The baseline must refuse a RACI with violations (`validateRaci`); Phase 7 owns that.
@@ -301,24 +345,25 @@ npx prisma migrate deploy && npm run db:seed
 npm run ci                # SKIP_E2E=1 / SKIP_INTEGRATION=1 to skip steps
 ```
 
-## 6. What Phase 7 should start with
+## 6. What Phase 8 should start with
 
-Phase 7 scope (spec): baseline ("Approve & Baseline" locks version 1 and moves the project to Execution/Tracking), progress tracking, dashboard, auto re-planning with a before/after diff, drag-to-reschedule, baseline-versus-actual bars, today line.
+Phase 8 scope (spec): exports. Excel (WBS/schedule, stakeholder register, RACI, risk register, communication plan, milestones), PDF (executive summary, Gantt snapshot, RACI, risks), PowerPoint status deck (title, AI executive summary, RAG overview, milestone timeline, progress by stream, top risks, decisions needed, next steps), MS Project XML, CSV.
 
 **Before writing code**
 1. Run `npm run ci` on a clean checkout and confirm it is green (start `npm run db:local` first).
-2. Run `npm run test:live` once if a real key is available, to see the stakeholder, RACI, risk and comm-plan schemas and the `generate-wbs@3` prompt against a real model (none has been run).
+2. Run `npm run test:live` once if a real key is available. None of the stakeholder, RACI, risk or comm-plan schemas, nor the `generate-wbs@3` prompt, has been run against a real model.
 
-**Build order**
-1. **Pure logic first** (`src/lib/baseline/` or similar): snapshot shape (activities with planned dates, dependencies, RACI, risks), immutability, version numbering, re-baseline needs a reason, plus progress rules (percent complete, actual start/finish, status).
-2. **Approve & Baseline gate**: refuse while `validateRaci` reports violations, while the plan fails `validatePlan`, while there is no schedule, or the finish date is missed without an explicit acknowledgement. Models `Baseline`, `ProgressUpdate`, `Activity.baselineStart/Finish`, `actualStart/Finish`, `percentComplete` already exist.
-3. **Re-planning**: `diffSchedules` and `detectConflicts` exist in `src/lib/scheduler/replan.ts` and are tested; build the confirm-the-diff UI and the actions around them. The scheduler never reads or writes baseline fields; keep it that way.
-4. **Gantt**: baseline bars, actual bars, today line, drag to change dates (re-plans), weekend/holiday shading if the library allows; the wrapper in `src/components/gantt/` takes plain rows.
-5. **Dashboard and tracking screens**, then the project status change to BASELINED/EXECUTING (note that `loadEditable` blocks edits outside DRAFT/PLANNING; tracking needs its own permission path).
+**What Phase 7 leaves ready for exports**
+- `loadTracking(actor, projectId)` in `src/server/tracking.ts` returns everything a status report needs in one plain object (`TrackingView`, `src/lib/progress/view-types.ts`): rows with planned, forecast, baseline and actual dates, workstream progress, SPI, RAG with reasons, forecast / baseline / requested finish, upcoming milestones, overdue, due this week, top risks, the re-plan diff and the baseline history. The PowerPoint status deck and the PDF are mostly formatting of that object.
+- `loadRaci`, `loadRisks`, `loadComms` (in `src/server/governance.ts`) and the baseline snapshot (`loadBaselineVersion`, `src/server/baseline.ts`) hold the rest. Use the snapshot for "as baselined" exports.
+- `GanttChart` takes plain rows (`buildGanttRows` in `src/lib/progress/gantt-rows.ts`), so a Gantt image for the PDF can be rendered from the same rows.
+- Permission `project:export` already exists (viewers have it). Every export must be tenant-scoped through the same service functions, and the AI-written executive summary must go through `runCapability` with a template fallback.
+- MS Project XML needs working-day durations and the calendar: both are in `PlanScheduleInput` (`src/lib/scheduler/forecast.ts`) and the snapshot's `calendar`.
 
-**Things Phase 6 leaves for later phases**
-- Phase 8 owns exports: RACI, risk register and communication plan need Excel/PDF/PPTX/CSV writers (the data is ready in the `src/server/governance.ts` loaders).
-- Meeting dates are computed on read, not stored; a baseline snapshot should store whatever it needs from them.
+**Things Phase 7 leaves for later phases**
+- Phase 10 owns the Gantt shading, the "Show meetings" toggle and the per-workstream buffer (see section 4), Arabic/RTL, and the full-flow E2E (wizard to baseline to progress to export; the baseline and progress parts are in `tests/e2e/tracking.spec.ts`).
+- Change control after a baseline (adding or removing activities, changing links) does not exist.
+- The projects list RAG badge still says "n/a".
 
 ## 7. Decisions (resolved)
 
@@ -326,3 +371,6 @@ Phase 7 scope (spec): baseline ("Approve & Baseline" locks version 1 and moves t
 2. **Quadrant threshold:** "high" = 4 or above, as an Org Admin setting (default 4, range 2-5).
 3. **Live provider tests:** minimal `npm run test:live` added now; full coverage stays in Phase 10.
 4. **Rate limiting:** single instance for V1, behind a store interface so Redis can be added without changing callers.
+5. **Gantt drag (Phase 7):** moving a bar sets a "start no earlier than" constraint, resizing changes the length in working days; dropped dates snap to the nearest working day; a drag that would break a link is never applied silently: it is shown in the diff as a conflict and cannot be confirmed; the constraint is stored and visible/removable in the activity editor.
+6. **Missed finish at baseline (Phase 7):** allowed only with a written acknowledgement reason, saved in the baseline and audit-logged. RACI violations, missing gate approvers, scheduling conflicts and a missing schedule can never be acknowledged; they must be fixed.
+7. **Clock (Phase 7):** "today" is injectable (`src/lib/clock.ts`) so SPI, overdue lists, RAG and the Gantt today marker are deterministic in tests.
