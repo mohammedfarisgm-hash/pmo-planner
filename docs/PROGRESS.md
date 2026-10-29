@@ -254,6 +254,8 @@ Items 1, 2, 7, 8, 9, 13 from the earlier list are fixed (see section 1a). What r
 
 **Phase 10 to-do**
 - Gantt: "Show meetings" toggle (off by default) overlaying comm-plan recurring meetings as small markers with tooltips, same working-day dates as the Communication tab, setting remembered per user.
+- Gantt: weekend/holiday shading overlay (the library has none; build a custom overlay).
+- Per-workstream buffer (SPEC section 3, Step 5); only a project-level buffer exists today.
 
 **Phase 6 follow-ups**
 - Real-model output for RACI, risks and communication plans is untried (section 1e); expect a first-contact surprise like the Gemini one in section 1b.
