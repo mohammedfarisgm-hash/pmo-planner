@@ -1,0 +1,156 @@
+import "server-only";
+import { prisma } from "@/lib/db/prisma";
+import { writeAudit } from "@/lib/audit/audit";
+import { assertProjectPermission } from "@/lib/auth/permissions";
+import { todayDay } from "@/lib/clock";
+import type { Actor } from "@/server/accounts";
+import { loadProjectAccess } from "@/server/projects";
+import { loadPlan } from "@/server/wizard";
+import { loadStakeholders } from "@/server/stakeholders";
+import { loadComms, loadRaci, loadRisks } from "@/server/governance";
+import { loadTracking, toDay } from "@/server/tracking";
+import { loadBaselineReadiness } from "@/server/baseline";
+import { loadChangeControl } from "@/server/change-control";
+import { assembleExportModel, type ExportModel } from "@/lib/exports/model";
+import { exportFileName } from "@/lib/exports/sanitize";
+import { TABLE_IDS, buildTable, type TableId } from "@/lib/exports/tables";
+import { tableToCsv } from "@/lib/exports/csv/csv";
+import { buildWorkbook } from "@/lib/exports/excel/excel";
+import { buildMsProjectXml } from "@/lib/exports/msproject-xml/msproject";
+
+/**
+ * Exports. One loader assembles the plain `ExportModel` through the SAME service functions the screens use,
+ * so what a person may export is exactly what they may see: tenant scoping and project access are decided by
+ * those functions, and exporting additionally needs `project:export` on the project. A foreign project is the
+ * same "not found" as a missing one. The writers (`src/lib/exports/`) are pure and know nothing of the
+ * database. Every export is written to the audit log.
+ */
+
+export class ExportError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "ExportError";
+  }
+}
+
+export const EXPORT_FORMATS = ["excel", "csv", "msproject"] as const;
+export type ExportFormat = (typeof EXPORT_FORMATS)[number];
+
+export const isExportFormat = (v: string): v is ExportFormat =>
+  (EXPORT_FORMATS as readonly string[]).includes(v);
+
+export async function loadExportModel(actor: Actor, projectId: string): Promise<ExportModel> {
+  const { project, ctx } = await loadProjectAccess(actor, projectId);
+  assertProjectPermission(ctx, "project:export");
+  const [tracking, plan, stakeholders, raci, risks, comms, control, readiness, org] =
+    await Promise.all([
+      loadTracking(actor, project.id),
+      loadPlan(actor, project.id),
+      loadStakeholders(actor, project.id),
+      loadRaci(actor, project.id),
+      loadRisks(actor, project.id),
+      loadComms(actor, project.id),
+      loadChangeControl(actor, project.id),
+      loadBaselineReadiness(actor, project.id).catch(() => null),
+      prisma.organization.findUniqueOrThrow({
+        where: { id: actor.organizationId },
+        select: { name: true, logoUrl: true },
+      }),
+    ]);
+  return assembleExportModel({
+    project: {
+      id: project.id,
+      name: project.name,
+      description: project.description,
+      type: project.type,
+      currency: project.currency,
+      budgetAmount: project.budgetAmount === null ? null : Number(project.budgetAmount),
+      scale: project.scale,
+      pmPosition: project.pmPosition,
+      startDate: project.startDate ? toDay(project.startDate) : null,
+    },
+    organization: org,
+    exportDate: todayDay(),
+    tracking,
+    plan,
+    stakeholders: stakeholders.rows,
+    raci,
+    risks,
+    comms,
+    changes: control.requests,
+    readiness,
+  });
+}
+
+export interface ExportFile {
+  fileName: string;
+  contentType: string;
+  body: Buffer;
+}
+
+export interface ExportOptions {
+  /** For CSV: which table (default: the schedule). */
+  table?: string;
+}
+
+const XLSX_TYPE = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
+
+/** Builds one export file for the actor, writes the audit entry, and returns the file. */
+export async function createExport(
+  actor: Actor,
+  projectId: string,
+  format: ExportFormat,
+  opts: ExportOptions = {}
+): Promise<ExportFile> {
+  const model = await loadExportModel(actor, projectId);
+  const base = {
+    projectName: model.meta.projectName,
+    date: model.meta.exportDate,
+    baselineVersion: model.meta.baselineVersion,
+  };
+  let file: ExportFile;
+  let detail: Record<string, unknown> = {};
+  switch (format) {
+    case "excel":
+      file = {
+        fileName: exportFileName({ ...base, kind: "excel", ext: "xlsx" }),
+        contentType: XLSX_TYPE,
+        body: await buildWorkbook(model),
+      };
+      break;
+    case "msproject":
+      file = {
+        fileName: exportFileName({ ...base, kind: "msproject", ext: "xml" }),
+        contentType: "application/xml; charset=utf-8",
+        body: Buffer.from(buildMsProjectXml(model), "utf8"),
+      };
+      break;
+    case "csv": {
+      const id = (opts.table ?? "schedule") as TableId;
+      if (!(TABLE_IDS as readonly string[]).includes(id))
+        throw new ExportError(`Unknown table. Choose one of: ${TABLE_IDS.join(", ")}.`);
+      file = {
+        fileName: exportFileName({ ...base, kind: `csv-${id}`, ext: "csv" }),
+        contentType: "text/csv; charset=utf-8",
+        body: Buffer.from(tableToCsv(buildTable(model, id)), "utf8"),
+      };
+      detail = { table: id };
+      break;
+    }
+  }
+  await writeAudit({
+    organizationId: actor.organizationId,
+    userId: actor.userId,
+    entityType: "Export",
+    entityId: projectId,
+    action: "CREATE",
+    after: {
+      format,
+      fileName: file.fileName,
+      bytes: file.body.length,
+      baselineVersion: model.meta.baselineVersion,
+      ...detail,
+    },
+  });
+  return file;
+}

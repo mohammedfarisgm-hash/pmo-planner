@@ -1,0 +1,505 @@
+import { createCalendar, workingDaysInclusive, type Day } from "@/lib/scheduler";
+import type { Plan, DependencyType } from "@/lib/plan/types";
+import type { Rag } from "@/lib/progress/metrics";
+import type { BaselineInfo, ReadinessView, TrackingView } from "@/lib/progress/view-types";
+import type { ChangeRequestView, ChangeStatus } from "@/lib/change/view-types";
+import { riskLevel, LEVEL_LABELS, type RiskLevel } from "@/lib/risks/model";
+
+/**
+ * The plain data every export is written from. One model, assembled once from the same loaders the screens
+ * use (so permissions and tenant isolation are decided THERE, not here), and consumed by pure writers
+ * (CSV, Excel, PDF, PowerPoint, MS Project XML). No database, no server imports.
+ *
+ * Dates are calendar days (`YYYY-MM-DD`). "Baseline" values come from the latest baseline version, "planned"
+ * values are the accepted plan, "forecast" values are what the facts imply today.
+ */
+
+export interface ExportMeta {
+  projectId: string;
+  projectName: string;
+  description: string;
+  projectType: string;
+  status: TrackingView["projectStatus"];
+  organizationName: string;
+  /** A validated raster data URL, or null. */
+  logoDataUrl: string | null;
+  /** The clock's "today": the date the export was made. */
+  exportDate: Day;
+  /** The latest baseline version, or null before the first baseline. */
+  baselineVersion: number | null;
+  baselineCreatedAt: string | null;
+  currency: string;
+  budgetAmount: number | null;
+  scale: string;
+  pmPosition: string;
+  startDate: Day | null;
+  requestedFinish: Day | null;
+  forecastFinish: Day | null;
+  baselineFinish: Day | null;
+  finishVarianceDays: number | null;
+  rag: Rag | null;
+  ragReasons: string[];
+  spi: number | null;
+  overallPercent: number;
+}
+
+export interface ExportCalendar {
+  weekendDays: number[];
+  holidays: Day[];
+}
+
+export interface ExportActivity {
+  id: string;
+  code: string;
+  name: string;
+  workstreamId: string;
+  workstreamName: string;
+  /** 1 for a top-level activity of a workstream, 2 for its children, and so on. */
+  depth: number;
+  parentId: string | null;
+  kind: "summary" | "task" | "milestone" | "gate";
+  isLeaf: boolean;
+  status: string;
+  percentComplete: number;
+  /** Working days from the planned start to the planned finish, inclusive; 0 for milestones and gates. */
+  durationDays: number;
+  plannedStart: Day | null;
+  plannedFinish: Day | null;
+  forecastStart: Day | null;
+  forecastFinish: Day | null;
+  baselineStart: Day | null;
+  baselineFinish: Day | null;
+  actualStart: Day | null;
+  actualFinish: Day | null;
+  isCritical: boolean;
+  startNoEarlierThan: Day | null;
+  ownerRole: string;
+  assignee: string;
+  approver: string;
+  predecessors: { id: string; code: string; type: DependencyType; lagDays: number }[];
+}
+
+export interface ExportWorkstream {
+  id: string;
+  name: string;
+  percentComplete: number;
+  start: Day | null;
+  finish: Day | null;
+}
+
+export interface ExportStakeholder {
+  id: string;
+  name: string;
+  roleTitle: string;
+  isExternal: boolean;
+  power: number;
+  interest: number;
+  quadrant: string;
+  attitude: string;
+  concerns: string;
+  engagementStrategy: string;
+  contactEmail: string;
+}
+
+export interface ExportRaci {
+  /** The work the matrix covers: leaf activities and gates, in plan order. */
+  activities: { id: string; code: string; name: string; isGate: boolean }[];
+  stakeholders: { id: string; name: string }[];
+  /** R, A, C or I, by `${activityId}|${stakeholderId}`. */
+  letters: Record<string, "R" | "A" | "C" | "I">;
+}
+
+export interface ExportRisk {
+  id: string;
+  title: string;
+  description: string;
+  category: string;
+  cause: string;
+  likelihood: number;
+  impact: number;
+  score: number;
+  level: RiskLevel;
+  levelLabel: string;
+  strategy: string;
+  mitigationActions: string;
+  ownerRole: string;
+  status: string;
+  trigger: string;
+  workstream: string;
+}
+
+export interface ExportComm {
+  audience: string;
+  stakeholder: string;
+  informationNeeded: string;
+  format: string;
+  frequency: string;
+  channel: string;
+  ownerRole: string;
+  isRecurringMeeting: boolean;
+}
+
+export interface ExportChange {
+  number: number;
+  title: string;
+  status: ChangeStatus;
+  reason: string;
+  raisedBy: string;
+  raisedAt: string;
+  decidedBy: string;
+  decidedAt: string;
+  decisionComment: string;
+  /** The baseline version an approval created. */
+  resultingVersion: number | null;
+  baseVersion: number;
+  finishBefore: Day;
+  finishAfter: Day;
+  finishShiftWorkingDays: number;
+  selfApproved: boolean;
+  selfApprovalReason: string;
+  acknowledgementReason: string;
+  /** One plain line per change in the request. */
+  summary: string[];
+  activitiesAdded: number;
+  activitiesRemoved: number;
+  stakeholdersChanged: number;
+  raciChanges: number;
+}
+
+/** A fact the status deck's "Decisions needed" slide is built from. The AI may only phrase these. */
+export interface DecisionFact {
+  kind: "CHANGE_REQUEST" | "BASELINE_BLOCKER" | "RED_RISK_NO_OWNER" | "OVERDUE_GATE";
+  /** A complete plain sentence stating the fact, written here, never by a model. */
+  text: string;
+  /** What to look at: a request number, an activity code or a risk title. */
+  ref: string;
+}
+
+export interface ExportModel {
+  meta: ExportMeta;
+  calendar: ExportCalendar;
+  workstreams: ExportWorkstream[];
+  activities: ExportActivity[];
+  stakeholders: ExportStakeholder[];
+  raci: ExportRaci;
+  risks: ExportRisk[];
+  comms: ExportComm[];
+  changes: ExportChange[];
+  baselines: BaselineInfo[];
+  /** Milestones and gates, soonest first, from the dashboard. */
+  upcomingMilestones: {
+    code: string;
+    name: string;
+    kind: string;
+    date: Day | null;
+    status: string;
+  }[];
+  overdueCount: number;
+  decisions: DecisionFact[];
+}
+
+// ---------------------------------------------------------------------------------------------
+// Assembling the model from what the loaders return
+// ---------------------------------------------------------------------------------------------
+
+export interface RawExportInputs {
+  project: {
+    id: string;
+    name: string;
+    description: string;
+    type: string;
+    currency: string;
+    budgetAmount: number | null;
+    scale: string;
+    pmPosition: string;
+    startDate: Day | null;
+  };
+  organization: { name: string; logoUrl: string | null };
+  exportDate: Day;
+  tracking: TrackingView;
+  plan: Plan;
+  stakeholders: {
+    id: string;
+    name: string;
+    roleTitle: string;
+    isExternal: boolean;
+    power: number;
+    interest: number;
+    quadrant: string;
+    attitude: string;
+    concerns: string;
+    engagementStrategy: string;
+    contactEmail: string | null;
+  }[];
+  raci: {
+    activities: { id: string; wbsCode: string; name: string; isGate: boolean }[];
+    stakeholders: { id: string; name: string }[];
+    cells: { activityId: string; stakeholderId: string; role: string }[];
+  };
+  risks: {
+    rows: {
+      id: string;
+      title: string;
+      description: string;
+      category: string;
+      cause: string;
+      likelihood: number;
+      impact: number;
+      score: number;
+      strategy: string;
+      mitigationActions: string;
+      ownerRole: string;
+      status: string;
+      trigger: string;
+      workstreamId: string | null;
+    }[];
+    workstreams: { id: string; name: string }[];
+  };
+  comms: {
+    rows: {
+      stakeholderId: string | null;
+      audienceLabel: string;
+      informationNeeded: string;
+      format: string;
+      frequency: string;
+      channel: string;
+      ownerRole: string;
+      isRecurringMeeting: boolean;
+    }[];
+  };
+  changes: ChangeRequestView[];
+  readiness: Pick<ReadinessView, "blockers"> | null;
+}
+
+const LETTER: Record<string, "R" | "A" | "C" | "I"> = {
+  RESPONSIBLE: "R",
+  ACCOUNTABLE: "A",
+  CONSULTED: "C",
+  INFORMED: "I",
+};
+
+const titleCase = (s: string) =>
+  s.length === 0 ? "" : s.charAt(0) + s.slice(1).toLowerCase().replace(/_/g, " ");
+
+/** The decisions a sponsor has to take, as facts. Nothing here comes from a model. */
+export function decisionFacts(input: {
+  today: Day;
+  changes: readonly ExportChange[];
+  readiness: RawExportInputs["readiness"];
+  risks: readonly ExportRisk[];
+  activities: readonly ExportActivity[];
+}): DecisionFact[] {
+  const out: DecisionFact[] = [];
+  for (const c of input.changes.filter((x) => x.status === "PENDING"))
+    out.push({
+      kind: "CHANGE_REQUEST",
+      ref: `#${c.number}`,
+      text: `Change request #${c.number} "${c.title}" is waiting for a decision (finish ${
+        c.finishShiftWorkingDays === 0
+          ? "unchanged"
+          : `${Math.abs(c.finishShiftWorkingDays)} working day${Math.abs(c.finishShiftWorkingDays) === 1 ? "" : "s"} ${c.finishShiftWorkingDays > 0 ? "later" : "earlier"}`
+      }).`,
+    });
+  for (const b of input.readiness?.blockers ?? [])
+    out.push({ kind: "BASELINE_BLOCKER", ref: b.kind, text: `Baseline blocker: ${b.message}` });
+  for (const r of input.risks.filter(
+    (x) => x.level === "CRITICAL" && x.status !== "CLOSED" && x.ownerRole.trim() === ""
+  ))
+    out.push({
+      kind: "RED_RISK_NO_OWNER",
+      ref: r.title,
+      text: `Critical risk "${r.title}" (score ${r.score}) has no owner.`,
+    });
+  for (const g of input.activities.filter(
+    (a) =>
+      a.kind === "gate" &&
+      a.status !== "DONE" &&
+      (a.forecastFinish ?? a.plannedFinish) !== null &&
+      (a.forecastFinish ?? a.plannedFinish)! < input.today
+  ))
+    out.push({
+      kind: "OVERDUE_GATE",
+      ref: g.code,
+      text: `Gate ${g.code} ${g.name} was due on ${(g.forecastFinish ?? g.plannedFinish)!} and is not approved.`,
+    });
+  return out;
+}
+
+export function assembleExportModel(i: RawExportInputs): ExportModel {
+  const t = i.tracking;
+  const cal = createCalendar({ weekendDays: t.weekendDays, holidays: t.holidayDates });
+  const codeOf = new Map(t.rows.map((r) => [r.id, r.code]));
+  const depsOf = new Map(i.plan.activities.map((a) => [a.id, a.dependencies]));
+
+  const activities: ExportActivity[] = t.rows.map((r) => {
+    const days =
+      r.kind === "milestone" || r.kind === "gate" || !r.plannedStart || !r.plannedFinish
+        ? 0
+        : workingDaysInclusive(cal, r.plannedStart, r.plannedFinish);
+    return {
+      id: r.id,
+      code: r.code,
+      name: r.name,
+      workstreamId: r.workstreamId,
+      workstreamName: r.workstreamName,
+      depth: Math.max(1, r.code.split(".").length - 1),
+      parentId: r.parentId,
+      kind: r.kind,
+      isLeaf: r.isLeaf,
+      status: r.status,
+      percentComplete: r.percentComplete,
+      durationDays: days,
+      plannedStart: r.plannedStart,
+      plannedFinish: r.plannedFinish,
+      forecastStart: r.forecastStart,
+      forecastFinish: r.forecastFinish,
+      baselineStart: r.baselineStart,
+      baselineFinish: r.baselineFinish,
+      actualStart: r.actualStart,
+      actualFinish: r.actualFinish,
+      isCritical: r.isCritical,
+      startNoEarlierThan: r.startNoEarlierThan,
+      ownerRole: r.ownerRole,
+      assignee: r.assigneeName ?? "",
+      approver: r.approverName ?? "",
+      predecessors: (depsOf.get(r.id) ?? []).map((d) => ({
+        id: d.predecessorId,
+        code: codeOf.get(d.predecessorId) ?? "",
+        type: d.type,
+        lagDays: d.lagDays,
+      })),
+    };
+  });
+
+  const stName = new Map(i.stakeholders.map((s) => [s.id, s.name]));
+  const wsName = new Map(i.risks.workstreams.map((w) => [w.id, w.name]));
+  const risks: ExportRisk[] = i.risks.rows.map((r) => {
+    const level = riskLevel(r.score);
+    return {
+      id: r.id,
+      title: r.title,
+      description: r.description,
+      category: titleCase(r.category),
+      cause: r.cause,
+      likelihood: r.likelihood,
+      impact: r.impact,
+      score: r.score,
+      level,
+      levelLabel: LEVEL_LABELS[level],
+      strategy: titleCase(r.strategy),
+      mitigationActions: r.mitigationActions,
+      ownerRole: r.ownerRole,
+      status: titleCase(r.status),
+      trigger: r.trigger,
+      workstream: r.workstreamId ? (wsName.get(r.workstreamId) ?? "") : "",
+    };
+  });
+  // Risk rows keep their raw status for the facts below.
+  const riskFacts = risks.map((r, k) => ({ ...r, status: i.risks.rows[k].status }));
+
+  const changes: ExportChange[] = [...i.changes]
+    .sort((a, b) => a.number - b.number)
+    .map((c) => ({
+      number: c.number,
+      title: c.title,
+      status: c.status,
+      reason: c.reason,
+      raisedBy: c.raisedByName ?? "",
+      raisedAt: c.createdAt,
+      decidedBy: c.decidedByName ?? "",
+      decidedAt: c.decidedAt ?? "",
+      decisionComment: c.decisionComment ?? "",
+      resultingVersion: c.resultingVersion,
+      baseVersion: c.baseVersion,
+      finishBefore: c.impact.finish.before,
+      finishAfter: c.impact.finish.after,
+      finishShiftWorkingDays: c.impact.finish.shiftWorkingDays,
+      selfApproved: c.selfApproved,
+      selfApprovalReason: c.selfApprovalReason ?? "",
+      acknowledgementReason: c.acknowledgementReason ?? "",
+      summary: c.impact.summary,
+      activitiesAdded: c.impact.activities.added,
+      activitiesRemoved: c.impact.activities.removed,
+      stakeholdersChanged:
+        c.impact.governance.stakeholdersAdded +
+        c.impact.governance.stakeholdersEdited +
+        c.impact.governance.stakeholdersRemoved,
+      raciChanges: c.impact.governance.raciChanges,
+    }));
+
+  const decisions = decisionFacts({
+    today: i.exportDate,
+    changes,
+    readiness: i.readiness,
+    risks: riskFacts,
+    activities,
+  });
+
+  return {
+    meta: {
+      projectId: i.project.id,
+      projectName: i.project.name,
+      description: i.project.description,
+      projectType: titleCase(i.project.type),
+      status: t.projectStatus,
+      organizationName: i.organization.name,
+      logoDataUrl: i.organization.logoUrl,
+      exportDate: i.exportDate,
+      baselineVersion: t.baseline?.version ?? null,
+      baselineCreatedAt: t.baseline?.createdAt ?? null,
+      currency: i.project.currency,
+      budgetAmount: i.project.budgetAmount,
+      scale: titleCase(i.project.scale),
+      pmPosition: i.project.pmPosition,
+      startDate: i.project.startDate,
+      requestedFinish: t.metrics.requestedFinish,
+      forecastFinish: t.metrics.forecastFinish,
+      baselineFinish: t.metrics.baselineFinish,
+      finishVarianceDays: t.metrics.finishVarianceDays,
+      rag: t.metrics.rag,
+      ragReasons: t.metrics.ragReasons,
+      spi: t.metrics.spi,
+      overallPercent: t.metrics.overallPercent,
+    },
+    calendar: { weekendDays: t.weekendDays, holidays: t.holidayDates },
+    workstreams: t.workstreams.map((w) => ({ ...w })),
+    activities,
+    stakeholders: i.stakeholders.map((s) => ({ ...s, contactEmail: s.contactEmail ?? "" })),
+    raci: {
+      activities: i.raci.activities.map((a) => ({
+        id: a.id,
+        code: a.wbsCode,
+        name: a.name,
+        isGate: a.isGate,
+      })),
+      stakeholders: i.raci.stakeholders.map((s) => ({ id: s.id, name: s.name })),
+      letters: Object.fromEntries(
+        i.raci.cells
+          .filter((c) => LETTER[c.role])
+          .map((c) => [`${c.activityId}|${c.stakeholderId}`, LETTER[c.role]])
+      ),
+    },
+    risks,
+    comms: i.comms.rows.map((r) => ({
+      audience: r.audienceLabel,
+      stakeholder: r.stakeholderId ? (stName.get(r.stakeholderId) ?? "") : "",
+      informationNeeded: r.informationNeeded,
+      format: r.format,
+      frequency: r.frequency,
+      channel: r.channel,
+      ownerRole: r.ownerRole,
+      isRecurringMeeting: r.isRecurringMeeting,
+    })),
+    changes,
+    baselines: t.baselines,
+    upcomingMilestones: t.upcomingMilestones.map((m) => ({
+      code: m.code,
+      name: m.name,
+      kind: m.kind,
+      date: m.forecastFinish ?? m.plannedFinish,
+      status: m.status,
+    })),
+    overdueCount: t.overdue.length,
+    decisions,
+  };
+}
