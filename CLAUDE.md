@@ -202,7 +202,8 @@ src/
                                     projects/new, projects/[projectId]/wizard/[step],
                                     projects/[projectId]/(workspace)/ (dashboard, gantt, progress,
                                     history, changes, team)
-    api/                  [built]   auth/[...nextauth], wizard/generate (NDJSON stream)
+    api/                  [built]   auth/[...nextauth], wizard/generate (NDJSON stream),
+                                    projects/[projectId]/export/[format] (downloads)
   components/
     ui/                   [built]   shadcn/ui primitives (generated; see §4)
     wizard/               [built]   shell, intake form, questions, WBS editor, hooks
@@ -225,10 +226,11 @@ src/
     change/               [built]   ops (request operations, pure apply), impact, view-types
     clock.ts              [built]   the one source of "today" (injectable)
     raci/, risks/, comms/ [built]   pure models, from-ai mappers, template fallbacks and repair
-    exports/              [planned] excel, pdf, pptx, msproject-xml, csv (empty dirs)
+    exports/              [built]   model (ExportModel), sanitize (formula escaping, file names), tables, status-facts,
+                                    csv/, excel/, pdf/ (react-pdf), pptx/ (pptxgenjs), msproject-xml/
   server/                 [built]   accounts, projects, wizard, ai-admin, stakeholders, schedule,
                                     governance (RACI, risks, comms), baseline, tracking,
-                                    change-control, project-health (take an Actor)
+                                    change-control, project-health, exports (take an Actor)
 prisma/                   schema.prisma, seed.ts, migrations/ (9 so far)
 tests/
   unit/                   Vitest: plan, ai, auth, audit, crypto (no DB)
@@ -296,7 +298,7 @@ Detailed history, decisions, known bugs and the next-phase starting point are in
 - [x] Phase 5 — scheduling engine + unit tests, calendar, Steps 5–6, Gantt, feasibility warning (see section 19)
 - [x] Phase 6 — RACI, risk register + heat map, communication plan, wizard Step 7 (see section 20)
 - [x] Phase 7 — Approve & Baseline, progress tracking, dashboard, auto re-planning diff, drag-to-reschedule, Milestones and Gates tab (see section 21)
-- [ ] Phase 8 — exports (Excel, PDF, PPTX, MS Project XML, CSV)
+- [x] Phase 8 — exports (Excel with Change Log, PDF plan, PowerPoint status deck, MS Project XML, CSV; see section 23)
 - [ ] Phase 9 — template library
 - [ ] Phase 10 — Arabic/RTL, accessibility, performance, Playwright E2E for full flow
 
@@ -411,3 +413,14 @@ Detailed history, decisions, known bugs and the next-phase starting point are in
 - **Projects list RAG** comes from `loadProjectHealth` (`src/server/project-health.ts`), which uses the same `healthOf` / `trackedFromRows` (`src/lib/progress/health.ts`) as `loadTracking`. Change the dashboard's health numbers there, not in the page.
 - Tests: `tests/unit/change/`, `tests/integration/change-control.test.ts`, `tests/integration/project-health.test.ts`, `tests/e2e/change-control.spec.ts`. Each guard was mutation-checked once by hand (list in docs/PROGRESS.md section 1g). Changing the self-approval setting in a browser test would change the shared demo organization: cover it in integration tests.
 - **Stakeholders, RACI and gate approvers** are change-request operations too (`src/lib/change/governance.ts`, applied after the plan operations). Removing a stakeholder who approves a gate or is the only Accountable person on an activity is blocked unless the same request reassigns it; do not make the default RACI fill that gap. Changing who counts as "Project Sponsor" changes who can approve requests: it is flagged in the impact. `loadChangeControl` also reports a sponsor who cannot open the project (`sponsorWarning`), fixed by `addSponsorAsViewer`.
+
+## 23. Phase 8 notes (exports)
+
+- **One model, pure writers.** `loadExportModel` (`src/server/exports.ts`) builds the plain `ExportModel` (`src/lib/exports/model.ts`) through the screens' own service functions, so access and tenant scoping are decided there; every writer in `src/lib/exports/` takes only the model. Add a format by adding a writer and a case in `createExport`; every export is audited (`Export`).
+- **Text that goes into a CSV or an Excel cell MUST go through `safeText`** (`src/lib/exports/sanitize.ts`): it removes control characters and prefixes a value starting with `=`, `+`, `-`, `@`, a tab or a carriage return with a single quote. Headers too. Numbers and dates are written as numbers and dates. A new table in `tables.ts` gets this for free; a new writer must call it.
+- **File names** come only from `exportFileName`; never build one from user text by hand. The Content-Disposition comes from `contentDisposition`.
+- **Change log**: PDF = approved requests only; Excel Change Log = all requests with a Status column (the audit copy). Keep it that way.
+- **The status deck's AI part** (`statusSummary`) only PHRASES facts (`statusFacts`). Its text is rejected if it states a figure that is not a whole figure in the facts; "Decisions needed" is built from `decisionFacts` (facts), and a model's phrasing is used for a fact only if it keeps the fact's reference and numbers (`applyDecisionPhrasing`). If the AI is unavailable the deck is still produced from `templateStatusText`. Do not let the model add or remove decisions.
+- **MS Project XML** follows MSPDI: weekday numbers 1 (Sunday) to 7 (Saturday), link types FF 0, FS 1, SF 2, SS 3, lag in tenths of a minute (1 working day = 4800), constraint type 4 = start no earlier than, Baseline 0 = the latest baseline. Dates always come from the scheduler, never from MS Project.
+- **Arabic/RTL is not done** (Phase 10): the PDF and deck writers take a `dir`, labels are English and no Arabic font is bundled.
+- Tests: `tests/unit/exports/`, `tests/integration/exports.test.ts`, `tests/e2e/exports.spec.ts`; helpers `tests/helpers/export-model.ts` (a realistic model without a database, plus the formula-injection payloads), `pdf-text.ts`, `pptx-text.ts`. The files are read back with real parsers (exceljs, csv-parse, fast-xml-parser, pdf.js, jszip). They have NOT been opened in Excel, PowerPoint, Adobe Reader or MS Project.

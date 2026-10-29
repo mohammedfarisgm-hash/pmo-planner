@@ -1,6 +1,6 @@
 # PMO Planner: Progress Log
 
-Status: Phases 0 to 7 are complete (including the two Phase 7 follow-ups, change control and the projects-list RAG; section 1g), plus a pre-Phase-4 hardening pass (section 1a) and the real-provider fixes (section 1b). Phase 8 (exports) is next and has not been started.
+Status: Phases 0 to 8 are complete, with the Phase 7 follow-ups (change control, projects-list RAG; section 1g) and Phase 8, the exports (section 1h). Phase 9 (template library) is next and has not been started.
 For architecture and conventions read `CLAUDE.md`; the functional spec is `docs/SPEC.md` (verbatim copy of the original brief); this file is the project history, open issues and next steps.
 
 ## 1. Summary
@@ -16,18 +16,19 @@ For architecture and conventions read `CLAUDE.md`; the functional spec is `docs/
 | 6 | see git log | RACI matrix, risk register with heat map, communication plan, wizard Step 7 | Done (section 1e) |
 | 7 | see git log | Approve & Baseline, progress tracking, dashboard, auto re-planning diff, drag-to-reschedule, Milestones and Gates tab | Done (section 1f) |
 | 7b | see git log | Change control after a baseline; real RAG on the projects list | Done (section 1g) |
-| 8-10 | n/a | Exports, templates, i18n/E2E | Not started |
+| 8 | see git log | Exports: Excel (with Change Log), PDF plan, PowerPoint status deck, MS Project XML, CSV | Done (section 1h) |
+| 9-10 | n/a | Template library, i18n/E2E | Not started |
 
 Phase 2 was amended after its first commit (to remove a stray `.dev.log`), so its hash is `16bb6fc`, not the `e73ad5c` quoted earlier in chat. The Phase 1 commit still contains that `.dev.log` in history; harmless, `*.log` is now gitignored.
 
-**Test status after the Phase 7 follow-ups** (full `npm run ci`, all green, run on this machine):
-- 900 unit tests passed, 2 skipped (32 files); scheduler coverage 98% statements, 91% branches, 100% functions, 99% lines
-- 239 integration tests passed against a real PostgreSQL (11 files)
-- 37 Playwright tests passed in real Chromium
+**Test status after Phase 8** (full `npm run ci`, all green, run on this machine):
+- 1002 unit tests passed, 2 skipped (37 files); scheduler coverage 98% statements, 91% branches, 100% functions, 99% lines
+- 257 integration tests passed against a real PostgreSQL (12 files)
+- 39 Playwright tests passed in real Chromium
 - `npm run test:live` (not part of ci): last run (before Phase 4) 6 tests passed against real Gemini. Live tests for the stakeholder schema (Phase 4) and for the RACI, risk and communication-plan schemas (Phase 6) have **not been run** (no live AI calls were made, as instructed).
 - typecheck, ESLint, Prettier, the hardcoded-model guard and `prisma validate` and `next build` all pass
 
-Tests added per phase: Phase 1 = 21 unit + 18 integration; Phase 2 = 112 unit (+2 skipped) + 20 integration; Phase 3 = 169 unit + 26 integration + 2 E2E. The smoke test is from Phase 0. The hardening pass added 11 unit, 26 integration and 5 E2E tests. Phase 6 added 82 unit, 21 integration and 3 E2E tests. Phase 7 added 82 unit, 23 integration and 4 E2E tests. The change-control and RAG follow-ups added 33 unit, 31 integration and 3 E2E tests; stakeholders/RACI in change requests and the sponsor warning added 28 unit, 9 integration and 1 E2E test. It also made the Phase 6 risk-register E2E wait for its autosave to reach the database instead of pausing a fixed 1.5 seconds (it failed once under parallel load in the full run).
+Tests added per phase: Phase 1 = 21 unit + 18 integration; Phase 2 = 112 unit (+2 skipped) + 20 integration; Phase 3 = 169 unit + 26 integration + 2 E2E. The smoke test is from Phase 0. The hardening pass added 11 unit, 26 integration and 5 E2E tests. Phase 6 added 82 unit, 21 integration and 3 E2E tests. Phase 7 added 82 unit, 23 integration and 4 E2E tests. The change-control and RAG follow-ups added 33 unit, 31 integration and 3 E2E tests; stakeholders/RACI in change requests and the sponsor warning added 28 unit, 9 integration and 1 E2E test. Phase 8 added 102 unit, 18 integration and 2 E2E tests. It also made the Phase 6 risk-register E2E wait for its autosave to reach the database instead of pausing a fixed 1.5 seconds (it failed once under parallel load in the full run).
 
 ## 1a. Pre-Phase-4 hardening (after the Phase 0-3 audit against `docs/SPEC.md`)
 
@@ -241,6 +242,31 @@ Built in three committed slices: A (logic and services, `3c7867e`), B (UI, `e707
 - The sponsor must have project view access (a project member) to decide; a sponsor-linked user with no access cannot reach the request.
 - Not run: live AI tests (none were requested).
 
+## 1h. Phase 8: exports
+
+**What exists** (`src/lib/exports/`, `src/server/exports.ts`, `src/app/api/projects/[projectId]/export/[format]/route.ts`, the Exports tab at `/projects/[id]/exports`)
+- **One model, pure writers.** `loadExportModel(actor, projectId)` assembles a plain `ExportModel` (`model.ts`) through the SAME service functions the screens use (tracking, plan, stakeholders, RACI, risks, communication plan, change control, baseline readiness). `assembleExportModel` is pure. The writers take only the model: `excel/excel.ts`, `csv/csv.ts` (both from the shared tables in `tables.ts`), `pdf/plan-document.tsx` (react-pdf), `pptx/status-deck.ts` (pptxgenjs), `msproject-xml/msproject.ts`.
+- **Permissions and tenants.** An export needs `project:export` on the project (every role that can view has it, so the check is a second line, not the first). The service functions that load the data enforce project access and organization scoping; a foreign, missing or inaccessible project is the same "not found" (HTTP 404 from the route). A signed-out request is sent to the login page by the proxy. Each successful export writes an `Export` audit entry (format, file name, size, baseline version; for the deck, whether the AI wrote the summary). A refused export writes nothing.
+- **File names**: `<project name>_<export type>_<YYYY-MM-DD>_baseline-v<N>.<ext>` (`exportFileName`): letters, digits, spaces, dashes and underscores only (any language), spaces become dashes, 60 characters at most, `no-baseline` before the first baseline, the date is the clock's. Export types: `excel`, `plan` (PDF), `status-deck`, `msproject`, `csv-<table>`. The Content-Disposition has an ASCII fallback plus the exact UTF-8 name; responses are `no-store` and `nosniff`.
+- **Excel**: About, WBS & Schedule, Stakeholders, RACI (a matrix), Risks, Communication Plan, Milestones, **Change Log**. The Change Log lists EVERY request (approved, rejected, withdrawn, pending) with a Status column, who raised and decided it, the baseline version it created, the finish shift, the self-approval justification and the missed-finish acknowledgement, because the workbook is the audit copy. Dates are real dates, numbers are numbers, headers are frozen with filters.
+- **CSV**: one table per file (`?table=schedule|stakeholders|raci|risks|comms|milestones|changes`, default the schedule), UTF-8 with a byte order mark, CRLF.
+- **Formula injection**: every TEXT value in a CSV or Excel file (cells and headers) goes through `safeText`: control characters are removed and a value starting with `=`, `+`, `-`, `@`, a tab or a carriage return gets a leading single quote. Numbers, dates and Yes/No are written as such and are not touched (a negative number stays a number). Tests use malicious activity, stakeholder, risk, request and communication-plan names and scan every cell of every sheet and CSV. (A leading quote shows as a visible apostrophe in the cell; that was the requested trade-off.)
+- **PDF**: cover (logo when it is PNG or JPEG), charter summary, scope, WBS, schedule, Gantt snapshot (drawn from the same dates, paginated), stakeholders, RACI, risks, communication plan, and a **Change log of APPROVED requests only**. The cover and every footer show the baseline version and the export date.
+- **PowerPoint**: eight slides (title, executive summary, RAG overview, milestone timeline, progress by workstream as a native chart, top risks, decisions needed, next steps). The first slide and every footer show the baseline version and the export date.
+- **The deck's wording** (`statusSummary`, `src/lib/ai/capabilities/status-summary.ts`; schema `schema/status-summary.ts`, found automatically by the Gemini sanitizer tests; prompt `status-summary@1`; Mock fixture; live test added but not run). It goes through `runCapability` with a no-AI fallback (`templateStatusText`, only restating the facts). The model gets FACTS (`statusFacts`) and may only phrase them: a number or date in its text that is not a whole figure in the facts is rejected and re-prompted (then the template is used). If the AI cannot be used at all (rate limit, error) the deck is still produced from the facts and the audit entry says `summarySource: template`.
+- **"Decisions needed" is built from facts, not AI**: pending change requests, open baseline blockers (`loadBaselineReadiness`), critical (red) risks with no owner, and gates that are past due and not done (`decisionFacts`). The AI may only rephrase each fact (by id); a phrasing replaces the fact's sentence only when it contains the fact's reference and every number in it, otherwise the fact's own sentence is shown. It cannot add, drop or reorder decisions. The facts are also in the speaker notes.
+- **MS Project XML (MSPDI)**: the project's calendar as a base calendar (weekend days from the organization's calendar, Friday and Saturday by default, as non-working weekdays; 08:00-12:00 and 13:00-17:00 on working days; every holiday and blackout as a non-working exception), the project summary task, one summary task per workstream, then the activities with WBS code and outline level, working-day durations (8 hours each), milestones and gates with zero duration, dependencies with type (FF 0, FS 1, SF 2, SS 3) and lag in tenths of a minute (1 day = 4800, a lead is negative), "start no earlier than" as constraint type 4 with its date, and the latest baseline as Baseline 0. No task starts or finishes on a non-working day.
+- **Tests**: unit (`tests/unit/exports/`: sanitizer and file names, tables, CSV read back with `csv-parse`, Excel read back with exceljs, MSPDI read back with fast-xml-parser, PDF read back with pdf.js, PPTX opened as a zip, facts, phrasing checks), integration (`tests/integration/exports.test.ts`: permissions, tenant isolation, audit, file names, content fidelity against the database for every format, the AI-unavailable deck), Playwright (`tests/e2e/exports.spec.ts`: every format downloaded from the Exports tab and opened with a parser; a viewer can download, a non-member gets 404 for the page and every file, a signed-out visitor goes to login). New dev dependencies, used only by tests: `csv-parse`, `fast-xml-parser`, `jszip`, `pdfjs-dist`.
+- **Mutation-checked** (remove the guard, a test fails): formula escaping in each writer and for headers, the file-name cleaning, the table whitelist, the audit entry, the approved-only PDF change log, the baseline version and date on the PDF cover and footer and on the first slide, invented figures in the AI text (detection, whole-figure comparison, rejection), the phrasing checks (reference and numbers), and the fall-back when the AI summary fails. NOT distinguishable by any test: `assertProjectPermission(ctx, "project:export")`, because every role that can view can also export (it is a guard for a future role that can view but not export).
+
+**Not done / known**
+- **Arabic and right-to-left**: i18n is not wired (Phase 10). The writers take a text direction and all labels are English; no Arabic font is bundled, so Arabic text in a PDF or deck will not render correctly. The SPEC line "all exports respect the selected language and RTL" is NOT met yet (Phase 10 to-do).
+- **Not opened in the real applications.** Nothing here ran Excel, PowerPoint, Adobe Reader or MS Project; the files are checked by parsers (exceljs, pdf.js, a zip reader, an XML parser). The MSPDI file follows the documented element order and numbering but has not been loaded into MS Project.
+- A WebP logo is left off the PDF and the deck (the libraries draw PNG and JPEG).
+- The PDF uses the built-in Latin fonts; characters outside them may not print. Table header rows are not repeated on continuation pages.
+- MS Project: resources and assignments are not exported (the project does not model them); only the latest baseline is written (as Baseline 0).
+- No live AI test was run (the status-summary live test exists and is skipped without a key).
+
 ## 2. What was built
 
 ### Phase 0: foundation
@@ -327,6 +353,7 @@ Items 1, 2, 7, 8, 9, 13 from the earlier list are fixed (see section 1a). What r
 - Per-workstream buffer (SPEC section 3, Step 5); only a project-level buffer exists today.
 - Gantt Today marker as a vertical line instead of a row.
 - Gantt drag released over the task list leaves the drag waiting; cancel it cleanly.
+- Arabic/RTL exports: bundle an Arabic font for PDF and PPTX, translate export labels, right-to-left layout.
 
 **Phase 7 follow-ups**
 - (Done: change control and the projects-list RAG, section 1g.)
@@ -378,24 +405,20 @@ npx prisma migrate deploy && npm run db:seed
 npm run ci                # SKIP_E2E=1 / SKIP_INTEGRATION=1 to skip steps
 ```
 
-## 6. What Phase 8 should start with
+## 6. What Phase 9 should start with
 
-Phase 8 scope (spec): exports. Excel (WBS/schedule, stakeholder register, RACI, risk register, communication plan, milestones), PDF (executive summary, Gantt snapshot, RACI, risks), PowerPoint status deck (title, AI executive summary, RAG overview, milestone timeline, progress by stream, top risks, decisions needed, next steps), MS Project XML, CSV.
+Phase 9 scope (spec): the template library. The 13 built-in templates are in `src/lib/plan/templates/` (they are also the no-AI fallback and must stay that way); the schema already has a `Template` model, and the permissions `org:manage_templates` and `template:use` exist. Read SPEC.md for the screen (My Tasks, Template Library) before designing.
 
 **Before writing code**
 1. Run `npm run ci` on a clean checkout and confirm it is green (start `npm run db:local` first).
-2. Run `npm run test:live` once if a real key is available. None of the stakeholder, RACI, risk or comm-plan schemas, nor the `generate-wbs@3` prompt, has been run against a real model.
+2. Run `npm run test:live` once if a real key is available. None of the stakeholder, RACI, risk, comm-plan or status-summary schemas, nor the `generate-wbs@3` prompt, has been run against a real model.
 
-**What Phase 7 leaves ready for exports**
-- `loadTracking(actor, projectId)` in `src/server/tracking.ts` returns everything a status report needs in one plain object (`TrackingView`, `src/lib/progress/view-types.ts`): rows with planned, forecast, baseline and actual dates, workstream progress, SPI, RAG with reasons, forecast / baseline / requested finish, upcoming milestones, overdue, due this week, top risks, the re-plan diff and the baseline history. The PowerPoint status deck and the PDF are mostly formatting of that object.
-- `loadRaci`, `loadRisks`, `loadComms` (in `src/server/governance.ts`) and the baseline snapshot (`loadBaselineVersion`, `src/server/baseline.ts`) hold the rest. Use the snapshot for "as baselined" exports.
-- `GanttChart` takes plain rows (`buildGanttRows` in `src/lib/progress/gantt-rows.ts`), so a Gantt image for the PDF can be rendered from the same rows.
-- Permission `project:export` already exists (viewers have it). Every export must be tenant-scoped through the same service functions, and the AI-written executive summary must go through `runCapability` with a template fallback.
-- MS Project XML needs working-day durations and the calendar: both are in `PlanScheduleInput` (`src/lib/scheduler/forecast.ts`) and the snapshot's `calendar`.
+**What Phase 8 leaves ready**
+- `ExportModel` is the single plain view of a project; a "save as template" feature can start from `loadPlan` and the plan model rather than from exports.
+- Exports are tenant-scoped and audited; any new export format should go through `createExport` in `src/server/exports.ts`.
 
-**Things Phase 7 leaves for later phases**
-- Phase 10 owns the Gantt shading, the "Show meetings" toggle and the per-workstream buffer (see section 4), Arabic/RTL, and the full-flow E2E (wizard to baseline to progress to export; the baseline and progress parts are in `tests/e2e/tracking.spec.ts`).
-- (Change control and the projects-list RAG were built after Phase 7; see section 1g.)
+**Things left for later phases**
+- Phase 10 owns Arabic/RTL (including the export fonts and labels, see the Phase 10 to-do in section 4), the Gantt shading and "Show meetings" toggle, the per-workstream buffer, and the full-flow E2E (wizard to baseline to progress to export; each part has its own E2E today).
 
 ## 7. Decisions (resolved)
 
@@ -406,3 +429,7 @@ Phase 8 scope (spec): exports. Excel (WBS/schedule, stakeholder register, RACI, 
 5. **Gantt drag (Phase 7):** moving a bar sets a "start no earlier than" constraint, resizing changes the length in working days; dropped dates snap to the nearest working day; a drag that would break a link is never applied silently: it is shown in the diff as a conflict and cannot be confirmed; the constraint is stored and visible/removable in the activity editor.
 6. **Missed finish at baseline (Phase 7):** allowed only with a written acknowledgement reason, saved in the baseline and audit-logged. RACI violations, missing gate approvers, scheduling conflicts and a missing schedule can never be acknowledged; they must be fixed.
 7. **Clock (Phase 7):** "today" is injectable (`src/lib/clock.ts`) so SPI, overdue lists, RAG and the Gantt today marker are deterministic in tests.
+8. **Export file names (Phase 8):** `<project name>_<export type>_<YYYY-MM-DD>_baseline-v<N>.<ext>`, unsafe characters removed; the baseline version and the export date are also on the PDF cover and the first slide of the deck.
+9. **Formula injection (Phase 8):** every text cell in CSV and Excel that starts with `=`, `+`, `-`, `@`, a tab or a carriage return is prefixed with a single quote.
+10. **Change log in exports (Phase 8):** the PDF shows approved requests only; the Excel Change Log lists all of them with a Status column, as the audit copy.
+11. **Decisions slide (Phase 8):** built from facts (pending change requests, open baseline blockers, red risks without an owner, overdue gates); the AI may only phrase them.
