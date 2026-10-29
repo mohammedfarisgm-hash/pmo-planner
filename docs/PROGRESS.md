@@ -252,6 +252,9 @@ Items 1, 2, 7, 8, 9, 13 from the earlier list are fixed (see section 1a). What r
 11. **Logo is stored as a data URL in the database column** (max 150 KB). Fine for V1; move to object storage if logos get larger or are needed in exports at scale.
 12. **Playwright E2E and the dev server share the demo org.** The admin E2E test restores the settings it changes and deletes the orgs it creates, but a crash mid-test could leave the demo threshold at 5 or a leftover org; re-seeding fixes the demo org.
 
+**Phase 10 to-do**
+- Gantt: "Show meetings" toggle (off by default) overlaying comm-plan recurring meetings as small markers with tooltips, same working-day dates as the Communication tab, setting remembered per user.
+
 **Phase 6 follow-ups**
 - Real-model output for RACI, risks and communication plans is untried (section 1e); expect a first-contact surprise like the Gemini one in section 1b.
 - The baseline must refuse a RACI with violations (`validateRaci`); Phase 7 owns that.
