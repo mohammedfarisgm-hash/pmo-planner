@@ -1,3 +1,4 @@
+import { readyInTimeText } from "@/lib/progress/feasibility-text";
 import PptxGenJS from "pptxgenjs";
 import { stripControl } from "@/lib/exports/sanitize";
 import type { ExportModel } from "@/lib/exports/model";
@@ -260,7 +261,7 @@ export async function buildStatusDeck(input: DeckInput): Promise<Buffer> {
           ? [
               row(
                 "Preparation (working days)",
-                `Needs ${meta.preparation.neededDays} (${meta.preparation.neededWithContingencyDays} with contingency); ${meta.preparation.availableDays} available before Event Day 1`
+                `Needs ${meta.preparation.neededDays} (${meta.preparation.neededWithContingencyDays} with contingency); ${meta.preparation.availableDays} available before Event Day 1${readyInTimeText(meta.preparation) ? `. ${readyInTimeText(meta.preparation)}` : ""}`
               ),
             ]
           : []),

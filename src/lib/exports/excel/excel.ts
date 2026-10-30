@@ -1,5 +1,5 @@
 import ExcelJS from "exceljs";
-import { PREPARATION_COUNT_EXPLAINED } from "@/lib/progress/feasibility-text";
+import { PREPARATION_COUNT_EXPLAINED, readyInTimeText } from "@/lib/progress/feasibility-text";
 import { safeText } from "@/lib/exports/sanitize";
 import type { ExportModel } from "@/lib/exports/model";
 import { buildTables, type CellValue, type ExportColumn } from "@/lib/exports/tables";
@@ -62,6 +62,9 @@ export async function buildWorkbook(model: ExportModel): Promise<Buffer> {
             m.preparation.neededWithContingencyDays,
           ],
           ["Available before Event Day 1 (working days)", m.preparation.availableDays],
+          ...(readyInTimeText(m.preparation)
+            ? ([["Ready in time", readyInTimeText(m.preparation)]] as [string, CellValue][])
+            : []),
           ["What these count", PREPARATION_COUNT_EXPLAINED],
         ] as [string, CellValue][])
       : []),

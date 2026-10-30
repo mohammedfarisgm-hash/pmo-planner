@@ -93,6 +93,20 @@ export function preparationLateness(input: {
 }
 
 /**
+ * The length of the preparation: where the first event day starts when the event's pins are ignored (`free`). Null when
+ * no activity is held to an event day.
+ */
+export function preparationLength(
+  activities: readonly SchedActivity[],
+  free: ScheduleResult
+): number | null {
+  const held = activities.filter((a) => a.fixedDay && a.eventDay && !a.isGate);
+  if (held.length === 0) return null;
+  const first = held.reduce((a, b) => ((a.eventDay as number) <= (b.eventDay as number) ? a : b));
+  return free.byId[first.id].startIndex;
+}
+
+/**
  * What a fixed event asks of the PREPARATION alone, in working days: the work up to Go-Live Approval (and the
  * contingency in front of it) against the working days from the earliest start to the day before Event Day 1.
  * Work after the event (closing, settlement) is not counted anywhere in here.
@@ -272,7 +286,10 @@ export function fitToWindow(input: FitInput): FitResult {
   });
   const pinned = input.activities.some((a) => a.eventPin);
   const criticalPathDays = base.finishIndex;
-  const total = bufferDaysFor(criticalPathDays, input.bufferPct);
+  // A fixed event: the contingency is a share of the PREPARATION (the work up to Go-Live Approval), so work after the
+  // event cannot change it. Everything else: a share of the whole critical path.
+  const prepLength = input.noPreparationCount ? null : preparationLength(input.activities, base);
+  const total = bufferDaysFor(prepLength ?? criticalPathDays, input.bufferPct);
 
   const childIds = new Set(input.activities.map((a) => a.parentId).filter((v): v is string => !!v));
   // Contingency belongs ahead of the gates BEFORE the event. A gate that only comes after work the event holds

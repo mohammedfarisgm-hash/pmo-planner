@@ -37,7 +37,20 @@ export interface PreparationCount {
 
 /** The numbers, in one sentence. The same on Step 5, Step 6, the dashboard and every export. */
 export function preparationCountText(p: PreparationCount): string {
-  return `The preparation needs ${plural(p.neededDays, "working day")} (${p.neededWithContingencyDays} with the contingency); ${p.availableDays} are available before Event Day 1.`;
+  const counts = `The preparation needs ${plural(p.neededDays, "working day")} (${p.neededWithContingencyDays} with the contingency); ${p.availableDays} are available before Event Day 1.`;
+  const ready = readyInTimeText(p);
+  return ready ? `${counts} ${ready}` : counts;
+}
+
+/**
+ * The GREEN wording: both spare figures, before and after the contingency. Null unless the preparation AND the whole
+ * contingency fit (late is RED and a short contingency is AMBER; they have their own sentences).
+ */
+export function readyInTimeText(p: PreparationCount): string | null {
+  const spare = p.availableDays - p.neededDays;
+  const after = p.availableDays - p.neededWithContingencyDays;
+  if (spare < 0 || after < 0) return null;
+  return `Ready in time: ${plural(spare, "working day")} spare, ${after} after contingency.`;
 }
 
 /** What those numbers measure, so nobody reads them as the length of the whole project. */

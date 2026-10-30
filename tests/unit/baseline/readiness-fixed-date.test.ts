@@ -2,6 +2,8 @@ import { describe, expect, it } from "vitest";
 import { checkBaselineReadiness, type ReadinessInput } from "@/lib/baseline/readiness";
 import { ragStatus } from "@/lib/progress/metrics";
 import {
+  preparationCountText,
+  readyInTimeText,
   contingencyShortText,
   eventAtRiskText,
   feasibilityState,
@@ -104,5 +106,23 @@ describe("schedule health for a fixed date", () => {
     expect(
       ragStatus({ ...base, forecastFinish: "2030-01-01", baselineFinish: "2030-01-01" }).rag
     ).toBe("GREEN");
+  });
+});
+
+describe("the GREEN wording", () => {
+  const p = { neededDays: 56, neededWithContingencyDays: 63, availableDays: 69 };
+  it("shows both spare figures, before and after the contingency", () => {
+    expect(readyInTimeText(p)).toBe("Ready in time: 13 working days spare, 6 after contingency.");
+    expect(readyInTimeText({ ...p, availableDays: 57 })).toBeNull(); // contingency short: amber has its own words
+    expect(readyInTimeText({ ...p, availableDays: 50 })).toBeNull(); // late: red
+    expect(readyInTimeText({ ...p, availableDays: 57, neededWithContingencyDays: 57 })).toBe(
+      "Ready in time: 1 working day spare, 0 after contingency."
+    );
+  });
+  it("is part of the one preparation sentence every screen and export shows", () => {
+    expect(preparationCountText(p)).toContain(
+      "Ready in time: 13 working days spare, 6 after contingency."
+    );
+    expect(preparationCountText({ ...p, availableDays: 50 })).not.toContain("Ready in time");
   });
 });

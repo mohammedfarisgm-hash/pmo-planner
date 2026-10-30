@@ -91,10 +91,12 @@ describe("preparation count of a fixed event", () => {
     expect(g.preparation!.neededDays).toBe(f.preparation!.neededDays);
     expect(g.preparation!.availableDays).toBe(f.preparation!.availableDays);
     expect(g.requiredDays).toBeGreaterThan(f.requiredDays);
-    // The contingency is a percentage of the whole critical path, so it is the one figure that follows the closing work.
-    expect(g.preparation!.neededWithContingencyDays).toBe(
-      g.preparation!.neededDays + g.contingencyDays
-    );
+    // The contingency is a share of the preparation, so work after the event cannot change it, or the state.
+    expect(g.contingencyDays).toBe(f.contingencyDays);
+    expect(g.preparation!.neededWithContingencyDays).toBe(f.preparation!.neededWithContingencyDays);
+    expect(g.spareDays).toBe(f.spareDays);
+    expect(g.contingencyShortDays).toBe(f.contingencyShortDays);
+    expect(feasibilityState(g)).toBe(feasibilityState(f));
   });
 
   it("work before the event does count", () => {
@@ -134,6 +136,33 @@ describe("preparation count of a fixed event", () => {
     expect(feasibilityState(r)).toBe("contingency");
     expect(r.spareDays).toBe(1);
     expect(r.contingencyShortDays).toBe(r.contingencyDays - 1);
+  });
+
+  it("the contingency is the buffer % of the preparation (rounded up), not of the whole critical path (see the closing-work test)", () => {
+    const p = f.preparation!;
+    expect(f.contingencyDays).toBe(Math.ceil(p.neededDays * 0.1 - 1e-9));
+  });
+
+  it("the old rule stays when there is no fixed date to be ready for", () => {
+    const applied = applyEvent({
+      activities: schedFromPlan(plan),
+      goLiveId,
+      calendar: cal,
+      startDay: START,
+      basis: "MOST_LIKELY",
+      event: IN_TIME,
+    });
+    const g = fitToWindow({
+      activities: applied.activities,
+      calendar: cal,
+      startDay: START,
+      finishDay: applied.requestedFinish,
+      bufferPct: 10,
+      basis: "MOST_LIKELY",
+      noPreparationCount: true,
+    }).feasibility;
+    expect(g.preparation).toBeNull();
+    expect(g.contingencyDays).toBe(Math.ceil(g.criticalPathDays * 0.1 - 1e-9));
   });
 
   it("a plan without a fixed event has no preparation count", () => {

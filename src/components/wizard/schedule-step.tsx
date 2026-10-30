@@ -238,7 +238,11 @@ export function ScheduleStep({
               ) : (
                 <Stat
                   label="Ready with"
-                  value={`${days(f!.spareDays)} to spare`}
+                  value={`${days(f!.spareDays)} to spare${
+                    state === "ok" && f!.preparation
+                      ? ` (${f!.preparation.availableDays - f!.preparation.neededWithContingencyDays} after contingency)`
+                      : ""
+                  }`}
                   tone={amber ? "warn" : "good"}
                 />
               )}
