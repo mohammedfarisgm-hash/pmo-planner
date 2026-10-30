@@ -256,6 +256,14 @@ export async function buildStatusDeck(input: DeckInput): Promise<Buffer> {
         ...(meta.dateMode === "event"
           ? []
           : [row("Requested finish", meta.requestedFinish ?? "n/a")]),
+        ...(meta.preparation
+          ? [
+              row(
+                "Preparation (working days)",
+                `Needs ${meta.preparation.neededDays} (${meta.preparation.neededWithContingencyDays} with contingency); ${meta.preparation.availableDays} available before Event Day 1`
+              ),
+            ]
+          : []),
         row("Baseline finish", meta.baselineFinish ?? "n/a"),
         row("Forecast finish", meta.forecastFinish ?? "n/a"),
         ...(meta.buffer

@@ -22,9 +22,10 @@ import {
   isWorkingDay,
   type DurationBasis,
   type LatestSafeStart,
-  type LatestSafeStarts,
+  type SafeStartInfo,
   type TimelineView,
 } from "@/lib/scheduler";
+import { PREPARATION_COUNT_EXPLAINED, preparationCountText } from "@/lib/progress/feasibility-text";
 import { useAutosave } from "./use-generate";
 import { WizardShell } from "./wizard-shell";
 
@@ -48,7 +49,7 @@ function LatestSafeStartNote({
   fmt,
   noFixed,
 }: {
-  safe: LatestSafeStarts | null;
+  safe: SafeStartInfo | null;
   fmt: (d: string) => string;
   noFixed: boolean;
 }) {
@@ -65,6 +66,12 @@ function LatestSafeStartNote({
         Latest safe start, with full contingency:{" "}
         <strong>{bare.status === "late" ? one(bare) : one(full)}</strong>.
       </p>
+      {safe.preparation && (
+        <p data-testid="preparation-count">
+          <strong>{preparationCountText(safe.preparation)}</strong>
+        </p>
+      )}
+      {safe.preparation && <p className="text-muted-foreground">{PREPARATION_COUNT_EXPLAINED}</p>}
       <p className="text-muted-foreground">
         Starting after the first date leaves the event at risk; starting after the second leaves
         less contingency than planned.
@@ -92,7 +99,7 @@ export function TimelineStep({
   // An event runs for one or more days; every other kind of project has one go-live / deadline date.
   const isEvent = isEventProjectType(initial.projectType);
   const noun = isEvent ? "event" : "go-live / deadline date";
-  const [safe, setSafe] = useState<LatestSafeStarts | null>(null);
+  const [safe, setSafe] = useState<SafeStartInfo | null>(null);
   const [calendarId, setCalendarId] = useState(
     initial.calendarId ?? initial.calendars[0]?.id ?? ""
   );

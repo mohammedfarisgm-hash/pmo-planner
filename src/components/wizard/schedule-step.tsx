@@ -14,9 +14,11 @@ import {
 } from "@/app/(app)/projects/schedule-actions";
 import type { FeasibilityOption, LatestSafeStart, ScheduleView } from "@/lib/scheduler";
 import {
+  PREPARATION_COUNT_EXPLAINED,
   contingencyShortText,
   eventAtRiskText,
   feasibilityState,
+  preparationCountText,
 } from "@/lib/progress/feasibility-text";
 import { describeWeekend } from "./timeline-step";
 import { WizardShell } from "./wizard-shell";
@@ -250,6 +252,18 @@ export function ScheduleStep({
                 }
                 tone={amber ? "warn" : undefined}
               />
+              {f!.preparation && (
+                <>
+                  <Stat
+                    label="Preparation needs"
+                    value={`${days(f!.preparation.neededDays)} (${f!.preparation.neededWithContingencyDays} with contingency)`}
+                  />
+                  <Stat
+                    label="Available before Event Day 1"
+                    value={days(f!.preparation.availableDays)}
+                  />
+                </>
+              )}
               <SafeStart view={view} />
               <Stat
                 label="Calculated finish"
@@ -286,6 +300,13 @@ export function ScheduleStep({
             </>
           )}
         </section>
+
+        {view.event && f!.preparation && (
+          <p className="text-muted-foreground text-sm" data-testid="preparation-count">
+            <strong className="text-foreground">{preparationCountText(f!.preparation)}</strong>{" "}
+            {PREPARATION_COUNT_EXPLAINED}
+          </p>
+        )}
 
         {!fits && (
           <section

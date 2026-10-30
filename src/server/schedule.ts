@@ -35,6 +35,7 @@ import {
   eventDays,
   latestSafeStarts,
   type LatestSafeStarts,
+  type SafeStartInfo,
   createCalendar,
   detectConflicts,
   diffSchedules,
@@ -536,7 +537,7 @@ export function prepare(c: PrepareInput): Prepared {
         derivedEvent: !!event,
         flexible: false,
         noFixedDate: noFixed,
-        input: { ...common, activities: placed, finishDay },
+        input: { ...common, activities: placed, finishDay, noPreparationCount: true },
       };
     }
     // The event holds the delivery work back; the finish is where the plan ends when the preparation is ready
@@ -1115,16 +1116,21 @@ export async function loadSchedulingWindow(actor: Actor, projectId: string) {
     : null;
 }
 
-/** The latest safe start for the Timeline step: null while the timeline or the plan is not complete. */
+/** The latest safe start for the Timeline step (with the preparation count): not ok while the timeline or plan is incomplete. */
 export async function loadLatestSafeStart(
   actor: Actor,
   projectId: string
-): Promise<{ ok: true; value: LatestSafeStarts } | { ok: false; reason: string }> {
+): Promise<{ ok: true; value: SafeStartInfo } | { ok: false; reason: string }> {
   const c = await loadContext(actor, projectId);
   const p = prepare(c);
   if (!p.ok) return { ok: false, reason: p.reason };
+  const fixedEvent = !!p.event && !p.derivedEvent && !p.noFixedDate;
   return {
     ok: true,
-    value: latestStartOf(p.input, p.derivedEvent ? null : p.event, p.noFixedDate || p.derivedEvent),
+    value: {
+      ...latestStartOf(p.input, p.derivedEvent ? null : p.event, p.noFixedDate || p.derivedEvent),
+      // The same preparation count Step 6, the dashboard and the exports show.
+      preparation: fixedEvent ? fitToWindow(p.input).feasibility.preparation : null,
+    },
   };
 }

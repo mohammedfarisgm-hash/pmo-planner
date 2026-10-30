@@ -50,6 +50,8 @@ export interface PlanScheduleInput {
   finishDay: Day;
   bufferPct: number;
   basis: DurationBasis;
+  /** No fixed date to be ready for: the whole-window rule applies (see FitInput). */
+  noPreparationCount?: boolean;
   frozenBuffer?: FrozenBuffer | null;
   progress?: Readonly<Record<string, ProgressFact>>;
   /** Required when `progress` is given. */
@@ -203,7 +205,6 @@ export function computePlanSchedule(input: PlanScheduleInput): PlanSchedule {
     adjusted,
     projectedFinish,
     feasibility: {
-      fits,
       startDay: axis.first,
       startAdjusted: axis.first !== input.startDay,
       requestedFinish: input.finishDay,
@@ -211,14 +212,14 @@ export function computePlanSchedule(input: PlanScheduleInput): PlanSchedule {
       criticalPathDays: base.finishIndex,
       bufferDays: requiredDays - base.finishIndex,
       requiredDays,
-      slackDays: fits ? windowDays - requiredDays : 0,
-      shortfallDays: fits ? 0 : requiredDays - windowDays,
       projectedFinish,
       ...contingencyNumbers({
         activities: adjusted,
         bare: base,
         calendar: input.calendar,
         startDay: input.startDay,
+        basis: input.basis,
+        noPreparationCount: input.noPreparationCount,
         windowDays,
         fits,
         shortfallDays: fits ? 0 : requiredDays - windowDays,

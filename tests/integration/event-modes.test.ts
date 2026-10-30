@@ -398,7 +398,7 @@ describe("the latest safe start", () => {
     const safe = view.latestSafeStart.withoutContingency.day!;
     expect(safe >= START).toBe(true);
     const r = await loadLatestSafeStart(pm, id);
-    expect(r).toEqual({ ok: true, value: view.latestSafeStart });
+    expect(r).toMatchObject({ ok: true, value: view.latestSafeStart });
     // Starting on that day is ready in time ...
     await saveTimeline(pm, id, timeline({ ...FAR, startDate: safe }));
     expect((await computeScheduleView(pm, id)).feasibility!.bareFits).toBe(true);

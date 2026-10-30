@@ -1,5 +1,5 @@
 import { createCalendar, workingDaysInclusive, type Day } from "@/lib/scheduler";
-import { eventAtRiskText } from "@/lib/progress/feasibility-text";
+import { eventAtRiskText, type PreparationCount } from "@/lib/progress/feasibility-text";
 import type { Plan, DependencyType } from "@/lib/plan/types";
 import { finishVarianceDays, type Rag } from "@/lib/progress/metrics";
 import type { BufferView } from "@/lib/progress/buffer";
@@ -65,6 +65,8 @@ export interface ExportMeta {
   lateByDays: number | null;
   /** Working days the preparation finishes after Event Day 1 of a fixed event (0: in time). */
   eventAtRiskDays: number;
+  /** Fixed event: the preparation's working days needed vs available before Event Day 1 (null otherwise). */
+  preparation: PreparationCount | null;
   rag: Rag | null;
   ragReasons: string[];
   spi: number | null;
@@ -551,6 +553,7 @@ export function assembleExportModel(i: RawExportInputs): ExportModel {
       finishVarianceDays: t.metrics.finishVarianceDays,
       lateByDays,
       eventAtRiskDays: t.metrics.eventAtRiskDays,
+      preparation: t.metrics.preparation,
       rag: t.metrics.rag,
       ragReasons: t.metrics.ragReasons,
       spi: t.metrics.spi,

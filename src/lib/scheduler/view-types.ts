@@ -4,6 +4,7 @@ import type { Feasibility } from "./fit";
 import type { FeasibilityOption } from "./options";
 import type { ScheduleChange, ScheduleConflict } from "./replan";
 import type { DurationBasis } from "./schedule";
+import type { PreparationCount } from "@/lib/progress/feasibility-text";
 
 /**
  * Plain data the wizard's timeline and schedule steps exchange with the server. No imports
@@ -88,6 +89,9 @@ export interface EventView {
   /** Working days the preparation finishes after Event Day 1 (0 when it is in time). */
   preparationLateDays: number;
 }
+
+/** The latest safe starts and, for a fixed event, the preparation count shown beside them (Step 5). */
+export type SafeStartInfo = LatestSafeStarts & { preparation: PreparationCount | null };
 
 export interface ScheduleView {
   /** Present when the project has event dates. */

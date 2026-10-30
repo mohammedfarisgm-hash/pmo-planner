@@ -140,3 +140,53 @@ describe("every export reports the same finish date", () => {
     expect(buildMsProjectXml(plain)).not.toContain("contingency buffer (end of project)");
   });
 });
+
+describe("every export reports the same preparation count", () => {
+  const prep = model.meta.preparation!;
+  const flat = (s: string) => s.replace(/\s+/g, " ");
+
+  it("the sample is a fixed event with a preparation count", () => {
+    expect(prep.neededDays).toBeLessThan(prep.neededWithContingencyDays);
+    expect(prep.neededWithContingencyDays).toBeLessThanOrEqual(prep.availableDays);
+  });
+
+  it("Excel About sheet and the CSV timeline carry the three numbers and what they count", async () => {
+    const wb = new ExcelJS.Workbook();
+    await wb.xlsx.load((await buildWorkbook(model)) as unknown as ExcelJS.Buffer);
+    const about = new Map<string, unknown>();
+    wb.getWorksheet("About")!.eachRow((r) =>
+      about.set(String(r.getCell(1).value), r.getCell(2).value)
+    );
+    expect(about.get("Preparation needs (working days)")).toBe(prep.neededDays);
+    expect(about.get("Preparation needs with contingency (working days)")).toBe(
+      prep.neededWithContingencyDays
+    );
+    expect(about.get("Available before Event Day 1 (working days)")).toBe(prep.availableDays);
+    expect(String(about.get("What these count"))).toContain("closing, survey, settlement");
+    const rows = parse(tableToCsv(buildTable(model, "timeline")), { bom: true }) as string[][];
+    const line = rows.find((r) => r[0] === "Preparation (working days)")!;
+    expect(line[2]).toContain(
+      `${prep.neededDays} working days (${prep.neededWithContingencyDays} with the contingency); ${prep.availableDays} are available before Event Day 1`
+    );
+  });
+
+  it("PDF charter summary and the status deck show them too", async () => {
+    const pdf = await parsePdf(await buildPlanPdf(model));
+    const text = flat(pdf.pages.join("\n"));
+    expect(text).toContain(
+      `needs ${prep.neededDays} working days (${prep.neededWithContingencyDays} with the contingency); ${prep.availableDays} are available before Event Day 1`
+    );
+    const facts = statusFacts(model);
+    const pptx = await parsePptx(
+      await buildStatusDeck({
+        model,
+        text: templateStatusText(facts),
+        decisions: applyDecisionPhrasing(facts, []),
+        source: "template",
+      })
+    );
+    expect(flat(pptx.slides.join("\n"))).toContain(
+      `Needs ${prep.neededDays} (${prep.neededWithContingencyDays} with contingency); ${prep.availableDays} available before Event Day 1`
+    );
+  }, 60_000);
+});

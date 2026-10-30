@@ -3,6 +3,7 @@ import type { Rag } from "./metrics";
 import type { ProgressStatus } from "./rules";
 import type { Blocker, ReadinessWarning } from "@/lib/baseline/readiness";
 import type { BufferView } from "./buffer";
+import type { PreparationCount } from "./feasibility-text";
 
 /**
  * Plain data the tracking screens (dashboard, Gantt, progress, history) exchange with the server.
@@ -117,6 +118,8 @@ export interface TrackingView {
     contingencyShort: { spareDays: number; neededDays: number; shortDays: number } | null;
     /** Working days the preparation finishes after Event Day 1 (0: in time, or no fixed event). */
     eventAtRiskDays: number;
+    /** Fixed event: the preparation's working days needed against available before Event Day 1 (null otherwise). */
+    preparation: PreparationCount | null;
     /** The contingency in the current forecast, and in the latest baseline. */
     buffer: BufferView | null;
     baselineBuffer: BufferView | null;

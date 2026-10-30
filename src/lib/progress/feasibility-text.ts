@@ -27,3 +27,19 @@ export type FeasibilityState = "ok" | "contingency" | "late";
 export function feasibilityState(f: { fits: boolean; bareFits: boolean }): FeasibilityState {
   return !f.bareFits ? "late" : f.fits ? "ok" : "contingency";
 }
+
+/** The preparation count of a fixed event: what is needed up to Go-Live Approval against what is there before Event Day 1. */
+export interface PreparationCount {
+  neededDays: number;
+  neededWithContingencyDays: number;
+  availableDays: number;
+}
+
+/** The numbers, in one sentence. The same on Step 5, Step 6, the dashboard and every export. */
+export function preparationCountText(p: PreparationCount): string {
+  return `The preparation needs ${plural(p.neededDays, "working day")} (${p.neededWithContingencyDays} with the contingency); ${p.availableDays} are available before Event Day 1.`;
+}
+
+/** What those numbers measure, so nobody reads them as the length of the whole project. */
+export const PREPARATION_COUNT_EXPLAINED =
+  "Counted from the earliest start to the day before Event Day 1, up to Go-Live Approval. The event days and the work after them (closing, survey, settlement) are not counted.";

@@ -536,6 +536,7 @@ export async function loadTracking(actor: Actor, projectId: string): Promise<Tra
       fixedDate,
       contingencyShort,
       eventAtRiskDays,
+      preparation: fixedDate && feas ? feas.preparation : null,
       buffer: core.current
         ? bufferView({
             pct: Number(c.project.bufferPct),

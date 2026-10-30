@@ -29,6 +29,8 @@ export interface FitInput {
   /** Project buffer, a percentage of the critical path (0 for none). */
   bufferPct: number;
   basis: DurationBasis;
+  /** True when there is no fixed date to be ready for (execution days placed by the plan itself): the whole-window rule applies. */
+  noPreparationCount?: boolean;
 }
 
 export interface Feasibility {
@@ -64,6 +66,11 @@ export interface Feasibility {
   contingencyShortDays: number;
   /** Working days the preparation could slip with no contingency used up (N): 0 when it is late. */
   spareDays: number;
+  /**
+   * With a fixed event: what the preparation alone needs against what is available before Event Day 1. Null otherwise.
+   * When set, `fits`, `slackDays` and `shortfallDays` are measured on it, not on the whole window.
+   */
+  preparation: PreparationDays | null;
 }
 
 /**
@@ -85,21 +92,95 @@ export function preparationLateness(input: {
   return Math.max(0, late);
 }
 
-/** The preparation-late / contingency-short numbers, from the schedule with no contingency (`bare`). */
+/**
+ * What a fixed event asks of the PREPARATION alone, in working days: the work up to Go-Live Approval (and the
+ * contingency in front of it) against the working days from the earliest start to the day before Event Day 1.
+ * Work after the event (closing, settlement) is not counted anywhere in here.
+ */
+export interface PreparationDays {
+  /** Working days the preparation needs with no contingency (the work up to Go-Live Approval). */
+  neededDays: number;
+  /** The same with the whole contingency in front of it. */
+  neededWithContingencyDays: number;
+  /** Working days from the earliest start to the day before Event Day 1, both ends included. */
+  availableDays: number;
+}
+
+/** Preparation days for a plan whose execution days are held to calendar days; null when there are none. */
+export function preparationDays(input: {
+  activities: readonly SchedActivity[];
+  calendar: WorkCalendar;
+  startDay: Day;
+  basis: DurationBasis;
+  contingencyDays: number;
+}): PreparationDays | null {
+  const held = input.activities.filter((a) => a.fixedDay && a.eventDay && !a.isGate);
+  if (held.length === 0) return null;
+  const axis = new WorkAxis(input.calendar, input.startDay);
+  const first = held.reduce((a, b) => ((a.eventDay as number) <= (b.eventDay as number) ? a : b));
+  // With the event's pins taken away the first event day starts as soon as its links allow: that is what the
+  // preparation needs. The days available are the working days before the first event day.
+  const free = schedulePlan(input.activities, {
+    calendar: input.calendar,
+    startDay: input.startDay,
+    basis: input.basis,
+    ignoreEventPins: true,
+  });
+  const neededDays = free.byId[first.id].startIndex;
+  return {
+    neededDays,
+    neededWithContingencyDays: neededDays + input.contingencyDays,
+    availableDays: axis.indexOnOrAfter(first.fixedDay as Day),
+  };
+}
+
+/**
+ * The preparation-late / contingency-short numbers. With a fixed event they are measured on the preparation only
+ * (`preparationDays`) and they also decide `fits`; otherwise on the whole window, from the schedule with no
+ * contingency (`bare`).
+ */
 export function contingencyNumbers(i: {
   activities: readonly SchedActivity[];
   bare: ScheduleResult;
   calendar: WorkCalendar;
   startDay: Day;
+  basis: DurationBasis;
   windowDays: number;
   fits: boolean;
   shortfallDays: number;
   slackDays: number;
   contingencyDays: number;
+  noPreparationCount?: boolean;
 }): Pick<
   Feasibility,
-  "bareFits" | "preparationLateDays" | "contingencyDays" | "contingencyShortDays" | "spareDays"
+  | "bareFits"
+  | "preparationLateDays"
+  | "contingencyDays"
+  | "contingencyShortDays"
+  | "spareDays"
+  | "preparation"
+  | "fits"
+  | "shortfallDays"
+  | "slackDays"
 > {
+  const prep = i.noPreparationCount ? null : preparationDays(i);
+  if (prep) {
+    const { neededDays: n, neededWithContingencyDays: nc, availableDays: a } = prep;
+    const bareFits = n <= a;
+    const spare = bareFits ? a - n : 0;
+    const fits = nc <= a;
+    return {
+      bareFits,
+      preparationLateDays: bareFits ? 0 : n - a,
+      contingencyDays: i.contingencyDays,
+      contingencyShortDays: bareFits ? Math.max(0, i.contingencyDays - spare) : 0,
+      spareDays: spare,
+      preparation: prep,
+      fits,
+      shortfallDays: fits ? 0 : nc - a,
+      slackDays: fits ? a - nc : 0,
+    };
+  }
   const bareFits = i.bare.finishIndex <= i.windowDays;
   const late = bareFits
     ? 0
@@ -120,6 +201,10 @@ export function contingencyNumbers(i: {
     contingencyShortDays: short,
     // What fits of the contingency, plus whatever float is left over once all of it fits.
     spareDays: bareFits ? Math.max(0, i.contingencyDays - short) + i.slackDays : 0,
+    preparation: null,
+    fits: i.fits,
+    shortfallDays: i.shortfallDays,
+    slackDays: i.slackDays,
   };
 }
 
@@ -249,8 +334,8 @@ export function fitToWindow(input: FitInput): FitResult {
     bare,
     bufferBefore,
     tailBuffer,
+    // `fits`, `slackDays` and `shortfallDays` come from contingencyNumbers (the preparation alone for a fixed event).
     feasibility: {
-      fits,
       startDay: axis.first,
       startAdjusted: axis.first !== input.startDay,
       requestedFinish: input.finishDay,
@@ -259,14 +344,14 @@ export function fitToWindow(input: FitInput): FitResult {
       // With an event the schedule also contains the wait for it, so the contingency is what was set aside.
       bufferDays,
       requiredDays,
-      slackDays: fits ? windowDays - requiredDays : 0,
-      shortfallDays: fits ? 0 : requiredDays - windowDays,
       projectedFinish: axis.dayAt(Math.max(0, requiredDays - 1)),
       ...contingencyNumbers({
         activities: input.activities,
         bare,
         calendar: input.calendar,
         startDay: input.startDay,
+        basis: input.basis,
+        noPreparationCount: input.noPreparationCount,
         windowDays,
         fits,
         shortfallDays: fits ? 0 : requiredDays - windowDays,

@@ -5,7 +5,12 @@ import { requireActor } from "@/lib/auth/session";
 import { ForbiddenError } from "@/lib/auth/permissions";
 import { loadTracking } from "@/server/tracking";
 import { ChangeList } from "@/components/tracking/change-list";
-import { contingencyShortText, eventAtRiskText } from "@/lib/progress/feasibility-text";
+import {
+  PREPARATION_COUNT_EXPLAINED,
+  contingencyShortText,
+  eventAtRiskText,
+  preparationCountText,
+} from "@/lib/progress/feasibility-text";
 import { PercentBar, RagBadge, StatusBadge, fmtDay } from "@/components/tracking/format";
 import type { TrackedRow, TrackingView } from "@/lib/progress/view-types";
 
@@ -89,6 +94,12 @@ function Dashboard({ view }: { view: TrackingView }) {
           <AlertTriangle className="mt-0.5 size-4 shrink-0" aria-hidden />
           <strong>{contingencyShortText(m.contingencyShort)}</strong>
         </div>
+      )}
+      {m.fixedDate && m.preparation && (
+        <p className="text-muted-foreground text-sm" data-testid="preparation-count">
+          <strong className="text-foreground">{preparationCountText(m.preparation)}</strong>{" "}
+          {PREPARATION_COUNT_EXPLAINED}
+        </p>
       )}
       {!m.fixedDate && view.metrics.forecastFits === false && (
         <div

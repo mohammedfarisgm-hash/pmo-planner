@@ -276,6 +276,7 @@ export function sampleModel(opts: { evil?: boolean } = {}): ExportModel {
       finishVarianceDays: 0,
       lateByDays: null,
       eventAtRiskDays: 0,
+      preparation: { neededDays: 58, neededWithContingencyDays: 64, availableDays: 66 },
       rag: "AMBER",
       ragReasons: ["Schedule performance is 0.90 (below 0.95)."],
       spi: 0.9,

@@ -1,4 +1,5 @@
 import ExcelJS from "exceljs";
+import { PREPARATION_COUNT_EXPLAINED } from "@/lib/progress/feasibility-text";
 import { safeText } from "@/lib/exports/sanitize";
 import type { ExportModel } from "@/lib/exports/model";
 import { buildTables, type CellValue, type ExportColumn } from "@/lib/exports/tables";
@@ -53,6 +54,17 @@ export async function buildWorkbook(model: ExportModel): Promise<Buffer> {
     ["Project status", m.status],
     ["Start", m.startDate],
     ...(m.requestedFinish ? [["Requested finish", m.requestedFinish] as [string, string]] : []),
+    ...(m.preparation
+      ? ([
+          ["Preparation needs (working days)", m.preparation.neededDays],
+          [
+            "Preparation needs with contingency (working days)",
+            m.preparation.neededWithContingencyDays,
+          ],
+          ["Available before Event Day 1 (working days)", m.preparation.availableDays],
+          ["What these count", PREPARATION_COUNT_EXPLAINED],
+        ] as [string, CellValue][])
+      : []),
     ["Baseline finish", m.baselineFinish],
     ["Forecast finish", m.forecastFinish],
     ["Schedule health (RAG)", m.rag ?? "Not tracked yet"],

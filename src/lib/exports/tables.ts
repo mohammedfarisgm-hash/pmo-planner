@@ -1,3 +1,4 @@
+import { PREPARATION_COUNT_EXPLAINED, preparationCountText } from "@/lib/progress/feasibility-text";
 import { createCalendar, workingDaysBetween, type Day } from "@/lib/scheduler";
 import type { ExportActivity, ExportModel } from "@/lib/exports/model";
 import { bufferText } from "@/lib/progress/buffer";
@@ -425,6 +426,12 @@ function timelineTable(m: ExportModel): ExportTable {
       item: "Fixed date",
       date: null,
       note: t.dateMode === "none" ? "No fixed date: the finish is calculated" : "",
+    });
+  if (t.preparation)
+    rows.push({
+      item: "Preparation (working days)",
+      date: null,
+      note: `${preparationCountText(t.preparation)} ${PREPARATION_COUNT_EXPLAINED}`,
     });
   add("Requested finish", t.requestedFinish);
   // The last activity ends before the finish when contingency is carried at the end: say so, so no date looks wrong.

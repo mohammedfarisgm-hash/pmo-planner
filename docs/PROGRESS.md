@@ -335,6 +335,14 @@ The user reviewed the PDF, Excel, PPTX and MS Project exports of "Annual Partner
 3. **Built-in templates:** delivery work and post-delivery closing work now wait for Go-Live Approval, and the closure gate waits for them. The event template's "Run the event" is Execute Day 1 / Execute Day 2 (`eventDay`); post-event survey and supplier settlement come after the last event day. `GO_LIVE_RULES` lists each type; `tests/unit/plan/templates-go-live.test.ts` checks all 13 (delivery after Go-Live, nothing named like delivery before it, closing work before the closure gate, valid plan, scheduled order).
 - **Tests:** `tests/unit/baseline/readiness-fixed-date.test.ts` (wording, RED vs AMBER, readiness, RAG). Mutation-checked: removing the late-preparation requirement or the fixed-date branch each fails a test.
 
+## 1n. Fixed-date "needed vs available" counts the preparation only
+
+- **What the old 80 / 80 measured:** `requiredDays` (critical path 67 + contingency 7 + the work after the event) against `windowDays` (earliest start to the CALCULATED finish). It included closing, survey and settlement after the event, so it said nothing about whether the preparation fits before Event Day 1.
+- **Now, with a fixed event** (`Feasibility.preparation`, `preparationDays` in `src/lib/scheduler/fit.ts`): needed = working days up to Go-Live Approval (the start of Event Day 1 when the event's pins are ignored); needed with contingency = needed + contingency M; available = working days from the earliest start to the day before Event Day 1. `bareFits`, `preparationLateDays`, `spareDays`, `contingencyShortDays` and `fits/slackDays/shortfallDays` are all derived from these three numbers (spare = available - needed; short = max(0, M - spare)), so the red and amber messages and the numbers shown cannot disagree. Other projects keep the whole-window rule (`preparation` is null).
+- **One sentence everywhere** (`preparationCountText`, `PREPARATION_COUNT_EXPLAINED` in `feasibility-text.ts`): Step 5 (beside the latest safe starts, `SafeStartInfo` from `loadLatestSafeStart`), Step 6 (two stats and the sentence), dashboard (`metrics.preparation`), Excel About sheet, Timeline sheet/CSV, PDF charter summary, status deck.
+- **Known choice:** the contingency M is still a percentage of the WHOLE critical path (including post-event work), so it is the one figure that grows when closing work grows; the days needed and available do not. Basing M on the preparation alone would change every buffer figure and was not done.
+- **Tests:** `tests/unit/scheduler/preparation-count.test.ts` (the two pairs can differ; closing work does not move needed/available; amber and red derived from them), `tests/unit/exports/consistency.test.ts` (same numbers in Excel, CSV, PDF, deck). Mutation-checked: counting the whole project as "needed", or shifting "available" by a day, each fails tests.
+
 ## 2. What was built
 
 ### Phase 0: foundation
@@ -422,6 +430,7 @@ Items 1, 2, 7, 8, 9, 13 from the earlier list are fixed (see section 1a). What r
 - Gantt Today marker as a vertical line instead of a row.
 - Gantt drag released over the task list leaves the drag waiting; cancel it cleanly.
 - Arabic/RTL exports: bundle an Arabic font for PDF and PPTX, translate export labels, right-to-left layout.
+- Reset demo data command that rebuilds the demo projects clean without wiping other orgs/projects.
 
 **Phase 7 follow-ups**
 - (Done: change control and the projects-list RAG, section 1g.)

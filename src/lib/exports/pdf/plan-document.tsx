@@ -13,6 +13,7 @@ import {
   Line,
   renderToBuffer,
 } from "@react-pdf/renderer";
+import { PREPARATION_COUNT_EXPLAINED, preparationCountText } from "@/lib/progress/feasibility-text";
 import { stripControl } from "@/lib/exports/sanitize";
 import type { ExportActivity, ExportModel } from "@/lib/exports/model";
 import { predecessorText } from "@/lib/exports/tables";
@@ -229,6 +230,12 @@ function Charter({ model, dir }: { model: ExportModel; dir: Dir }) {
       <Fact k="Earliest start" v={m.startDate ?? ""} />
       <EventFact m={m} />
       {m.dateMode !== "event" && <Fact k="Requested finish" v={m.requestedFinish ?? ""} />}
+      {m.preparation && (
+        <>
+          <Fact k="Preparation (working days)" v={preparationCountText(m.preparation)} />
+          <Text style={s.p}>{PREPARATION_COUNT_EXPLAINED}</Text>
+        </>
+      )}
       <Fact k="Baseline finish" v={m.baselineFinish ?? ""} />
       <Fact k="Forecast finish" v={m.forecastFinish ?? ""} />
       <Fact k="Contingency buffer" v={bufferText(m.buffer)} />
