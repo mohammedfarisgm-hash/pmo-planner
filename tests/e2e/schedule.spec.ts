@@ -31,6 +31,8 @@ async function project(
   label: string,
   opts: {
     dates?: [string, string] | null;
+    /** [earliest start, event start, event finish]: a project with an event instead of a finish date. */
+    event?: [string, string, string];
     step?: number;
     status?: "PLANNING" | "BASELINED";
     stakeholders?: boolean;
@@ -50,8 +52,14 @@ async function project(
       scale: "MEDIUM",
       status: opts.status ?? "PLANNING",
       wizardStep: opts.step ?? 6,
-      startDate: dates ? new Date(`${dates[0]}T00:00:00Z`) : null,
-      finishDate: dates ? new Date(`${dates[1]}T00:00:00Z`) : null,
+      startDate: opts.event
+        ? new Date(`${opts.event[0]}T00:00:00Z`)
+        : dates
+          ? new Date(`${dates[0]}T00:00:00Z`)
+          : null,
+      finishDate: opts.event || !dates ? null : new Date(`${dates[1]}T00:00:00Z`),
+      eventStartDate: opts.event ? new Date(`${opts.event[1]}T00:00:00Z`) : null,
+      eventFinishDate: opts.event ? new Date(`${opts.event[2]}T00:00:00Z`) : null,
     },
   });
   await prisma.projectMember.create({ data: { projectId: p.id, userId: owner.id, role: "OWNER" } });
@@ -82,48 +90,68 @@ async function project(
 
 const weekdayOf = (d: Date | null) => (d ? d.getUTCDay() : -1);
 
-test("Step 5: dates, calendar, live working-day count, warnings, blackout dates, and Next", async ({
+test("Step 5: earliest start and event dates, calendar, live working-day count, warnings, blackout dates, and Next", async ({
   page,
 }) => {
   const { id } = await project("timeline", { dates: null, step: 5 });
   await login(page, "pm@demo.test");
   await page.goto(`/projects/${id}/wizard/5`);
+  const earliest = page.getByLabel("Earliest day you can start working on the project");
+  const eventStart = page.getByLabel("Event start date");
+  const eventFinish = page.getByLabel("Event finish date");
 
   await expect(page.getByTestId("calendar-weekend")).toContainText("Fri and Sat");
   await expect(page.getByRole("button", { name: "Next: schedule" })).toBeDisabled(); // no dates yet
+  // No project finish date is asked for: it follows from the plan and the event.
+  await expect(page.getByLabel("Finish date", { exact: true })).toHaveCount(0);
 
-  // Sunday 7 March to Thursday 18 March: two full working weeks.
-  await page.getByLabel("Start date").fill("2027-03-07");
-  await page.getByLabel("Finish date").fill("2027-03-18");
-  await expect(page.getByTestId("timeline-summary")).toContainText("10 working days");
-  await expect(page.getByTestId("timeline-summary")).toContainText("12 calendar days");
+  // Sunday 7 March, event Thursday 18 to Saturday 20 March: nine working days to prepare.
+  await earliest.fill("2027-03-07");
+  await eventStart.fill("2027-03-18");
+  await eventFinish.fill("2027-03-20");
+  await expect(page.getByTestId("timeline-summary")).toContainText("9 working days");
+  await expect(page.getByTestId("timeline-summary")).toContainText("11 calendar days");
+  await expect(page.getByTestId("timeline-summary")).toContainText("event runs 3 calendar days");
   await expect(page.getByRole("button", { name: "Next: schedule" })).toBeEnabled();
 
   // A Friday start is not a working day: the page says where work really begins.
-  await page.getByLabel("Start date").fill("2027-03-12");
+  await earliest.fill("2027-03-12");
   await expect(page.getByTestId("timeline-summary")).toContainText(
     "is not a working day, so work will begin on Sun, 14 Mar 2027"
   );
-  // A finish before the start is an error and blocks Next.
-  await page.getByLabel("Start date").fill("2027-03-20");
+  // An event that starts on a Friday: the work that follows it starts on the next working day.
+  await earliest.fill("2027-03-07");
+  await eventStart.fill("2027-03-19");
+  await expect(page.getByTestId("timeline-summary")).toContainText(
+    "work that follows the event starts on Sun, 21 Mar 2027"
+  );
+  await eventStart.fill("2027-03-18");
+  // An event before the earliest start is an error and blocks Next; so is one that ends before it starts.
+  await earliest.fill("2027-03-20");
   await expect(page.getByTestId("timeline-summary").getByRole("alert")).toContainText(
-    "finish date must be on or after"
+    "cannot start before the earliest day"
   );
   await expect(page.getByRole("button", { name: "Next: schedule" })).toBeDisabled();
-  await page.getByLabel("Start date").fill("2027-03-07");
+  await earliest.fill("2027-03-07");
+  await eventFinish.fill("2027-03-16");
+  await expect(page.getByTestId("timeline-summary").getByRole("alert")).toContainText(
+    "cannot finish before it starts"
+  );
+  await expect(page.getByRole("button", { name: "Next: schedule" })).toBeDisabled();
+  await eventFinish.fill("2027-03-20");
 
-  // A project blackout removes a working day from the window and can be removed again.
+  // A project blackout removes a working day from the time to prepare and can be removed again.
   await page.getByLabel("Blackout date", { exact: true }).fill("2027-03-10");
   await page.getByLabel("Blackout reason", { exact: true }).fill("Venue closed");
   await page.getByRole("button", { name: "Add blackout" }).click();
   await expect(page.getByTestId("project-blackouts")).toContainText("Venue closed");
-  await expect(page.getByTestId("timeline-summary")).toContainText("9 working days");
+  await expect(page.getByTestId("timeline-summary")).toContainText("8 working days");
   await expect(page.getByTestId("timeline-summary")).toContainText(
     "skipping 1 holiday or blackout day"
   );
   await page.getByRole("button", { name: "Remove blackout Venue closed" }).click();
   await expect(page.getByTestId("project-blackouts")).not.toContainText("Venue closed");
-  await expect(page.getByTestId("timeline-summary")).toContainText("10 working days");
+  await expect(page.getByTestId("timeline-summary")).toContainText("9 working days");
 
   // Estimates and buffer: an out-of-range buffer blocks Next.
   await page.getByLabel("PERT expected durations").check();
@@ -132,15 +160,64 @@ test("Step 5: dates, calendar, live working-day count, warnings, blackout dates,
   await page.getByLabel(/Project buffer/).fill("15");
   await expect(page.getByText("Draft saved")).toBeVisible({ timeout: 10_000 });
 
-  // Everything persisted.
+  // Everything persisted: the three dates, and no finish date (it is worked out later).
   await page.reload();
-  await expect(page.getByLabel("Start date")).toHaveValue("2027-03-07");
-  await expect(page.getByLabel("Finish date")).toHaveValue("2027-03-18");
+  await expect(earliest).toHaveValue("2027-03-07");
+  await expect(eventStart).toHaveValue("2027-03-18");
+  await expect(eventFinish).toHaveValue("2027-03-20");
   await expect(page.getByLabel("PERT expected durations")).toBeChecked();
   await expect(page.getByLabel(/Project buffer/)).toHaveValue("15");
+  const saved = await prisma.project.findUniqueOrThrow({ where: { id } });
+  expect(saved.eventStartDate?.toISOString().slice(0, 10)).toBe("2027-03-18");
+  expect(saved.finishDate).toBeNull();
 
   await page.getByRole("button", { name: "Next: schedule" }).click();
   await page.waitForURL("**/wizard/6");
+});
+
+test("Step 6 with an event: ready in time shows how many working days are spare, and no warning", async ({
+  page,
+}) => {
+  const { id } = await project("event-ok", { event: ["2027-03-07", "2028-03-05", "2028-03-07"] });
+  await login(page, "pm@demo.test");
+  await page.goto(`/projects/${id}/wizard/6`);
+  const summary = page.getByTestId("schedule-summary");
+  await expect(summary).toContainText("Go-Live Approval");
+  await expect(summary).toContainText("Event starts");
+  await expect(summary).toContainText("Ready before the event");
+  await expect(summary).toContainText("Sun, 05 Mar 2028");
+  await expect(page.getByTestId("feasibility-warning")).toHaveCount(0);
+  // The finish was never typed in, and the page does not ask for one.
+  await expect(summary).not.toContainText("Requested finish");
+});
+
+test("Step 6 with an event too soon: the warning names the event, and 'move the event later' fixes it", async ({
+  page,
+}) => {
+  const { id } = await project("event-late", { event: ["2027-03-07", "2027-03-21", "2027-03-22"] });
+  await login(page, "pm@demo.test");
+  await page.goto(`/projects/${id}/wizard/6`);
+  const warning = page.getByTestId("feasibility-warning");
+  await expect(warning).toContainText("not ready in time for the event");
+  await expect(warning).toContainText("the event starts on");
+  await expect(page.getByTestId("schedule-summary")).toContainText("Late by");
+  const extend = page.getByTestId("option-extend");
+  await expect(extend).toContainText("Move the event later");
+  await expect(extend).toContainText("The event moves later");
+  const before = await prisma.project.findUniqueOrThrow({ where: { id } });
+
+  await extend.getByRole("button", { name: "Apply this option" }).click();
+  await expect(
+    page.getByRole("status").filter({ hasText: "Applied: Move the event later" })
+  ).toBeVisible({ timeout: 20_000 });
+  await expect(page.getByTestId("feasibility-warning")).toHaveCount(0);
+  const after = await prisma.project.findUniqueOrThrow({ where: { id } });
+  expect(after.eventStartDate! > before.eventStartDate!).toBe(true);
+  // The event's length is kept, and no finish date was written.
+  expect(after.eventFinishDate!.getTime() - after.eventStartDate!.getTime()).toBe(
+    before.eventFinishDate!.getTime() - before.eventStartDate!.getTime()
+  );
+  expect(after.finishDate).toBeNull();
 });
 
 test("Step 6: the Gantt chart renders, and nothing is on a Friday or Saturday", async ({
@@ -382,7 +459,7 @@ test("Step 6 without dates explains what is missing and links to the timeline", 
   const { id } = await project("nodates", { dates: null });
   await login(page, "pm@demo.test");
   await page.goto(`/projects/${id}/wizard/6`);
-  await expect(page.getByTestId("schedule-not-ready")).toContainText("start and finish dates");
+  await expect(page.getByTestId("schedule-not-ready")).toContainText("earliest start");
   await page.getByText("Go to the timeline").click();
   await page.waitForURL("**/wizard/5");
 });
@@ -399,5 +476,5 @@ test("a baselined project's schedule is read-only", async ({ page }) => {
   await expect(page.getByTestId("save-schedule")).toBeDisabled();
   await expect(page.getByLabel("Approver for Go-Live Approval")).toBeDisabled();
   await page.goto(`/projects/${id}/wizard/5`);
-  await expect(page.getByLabel("Start date")).toBeDisabled();
+  await expect(page.getByLabel("Earliest day you can start working on the project")).toBeDisabled();
 });

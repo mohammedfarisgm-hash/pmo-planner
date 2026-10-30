@@ -18,7 +18,6 @@ import {
   createCalendar,
   isValidDay,
   isWorkingDay,
-  workingDaysInclusive,
   type DurationBasis,
   type TimelineView,
 } from "@/lib/scheduler";
@@ -51,7 +50,8 @@ export function TimelineStep({
   const router = useRouter();
   const canEdit = initial.canEdit;
   const [start, setStart] = useState(initial.startDate ?? "");
-  const [finish, setFinish] = useState(initial.finishDate ?? "");
+  const [eventStart, setEventStart] = useState(initial.eventStartDate ?? "");
+  const [eventFinish, setEventFinish] = useState(initial.eventFinishDate ?? "");
   const [calendarId, setCalendarId] = useState(
     initial.calendarId ?? initial.calendars[0]?.id ?? ""
   );
@@ -62,9 +62,9 @@ export function TimelineStep({
   const [error, setError] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
 
-  const latest = useRef({ start, finish, calendarId, buffer, basis });
+  const latest = useRef({ start, eventStart, eventFinish, calendarId, buffer, basis });
   useEffect(() => {
-    latest.current = { start, finish, calendarId, buffer, basis };
+    latest.current = { start, eventStart, eventFinish, calendarId, buffer, basis };
   });
 
   const autosave = useAutosave(async () => {
@@ -74,7 +74,10 @@ export function TimelineStep({
       throw new Error("Enter the buffer as a number");
     const r = await saveTimelineAction(projectId, {
       startDate: v.start || null,
-      finishDate: v.finish || null,
+      eventStartDate: v.eventStart || null,
+      eventFinishDate: v.eventFinish || null,
+      // A project made before event dates existed keeps its old finish until the event is entered.
+      finishDate: v.eventStart ? null : initial.finishDate,
       calendarId: v.calendarId || null,
       bufferPct,
       basis: v.basis,
@@ -103,33 +106,47 @@ export function TimelineStep({
     } catch {
       return null;
     }
-    const s = isValidDay(start) ? start : null;
-    const f = isValidDay(finish) ? finish : null;
+    const st = isValidDay(start) ? start : null;
+    const es = isValidDay(eventStart) ? eventStart : null;
+    const ef = isValidDay(eventFinish) ? eventFinish : null;
+    const axis = st ? new WorkAxis(cal, st) : null;
+    const lastDay = ef ?? es;
     const inWindow =
-      s && f
+      st && lastDay
         ? holidayDays.filter(
             (d) =>
-              d >= s &&
-              d <= f &&
+              d >= st &&
+              d <= lastDay &&
               !calendar.weekendDays.includes(new Date(`${d}T00:00:00Z`).getUTCDay())
           )
         : [];
     return {
       cal,
-      firstDay: s ? new WorkAxis(cal, s).first : null,
-      startIsWorking: s ? isWorkingDay(cal, s) : true,
-      finishIsWorking: f ? isWorkingDay(cal, f) : true,
-      windowDays: s && f ? workingDaysInclusive(cal, s, f) : null,
-      calendarDays: s && f ? calendarDaysBetween(s, f) + 1 : null,
+      firstDay: axis ? axis.first : null,
+      startIsWorking: st ? isWorkingDay(cal, st) : true,
+      eventStartIsWorking: es ? isWorkingDay(cal, es) : true,
+      // The first working day on or after the event's start: where delivery work is held until.
+      deliveryDay: es && axis ? axis.dayAt(axis.indexOnOrAfter(es)) : null,
+      // Working days between the earliest start and the event: the time there is to prepare.
+      prepDays: es && axis && es >= (st as string) ? axis.indexOnOrAfter(es) : null,
+      prepCalendarDays: st && es && es >= st ? calendarDaysBetween(st, es) : null,
+      eventDays: es && ef && ef >= es ? calendarDaysBetween(es, ef) + 1 : null,
       holidaysInWindow: new Set(inWindow).size,
-      order: s && f ? f >= s : true,
+      eventOrder: es && ef ? ef >= es : true,
+      eventAfterStart: st && es ? es >= st : true,
     };
-  }, [calendar, initial.projectBlackouts, start, finish]);
+  }, [calendar, initial.projectBlackouts, start, eventStart, eventFinish]);
 
   const bufferNum = Number(buffer);
   const bufferOk =
     buffer.trim() !== "" && Number.isFinite(bufferNum) && bufferNum >= 0 && bufferNum <= 50;
-  const canContinue = !!start && !!finish && summary?.order !== false && bufferOk;
+  const canContinue =
+    !!start &&
+    !!eventStart &&
+    !!eventFinish &&
+    summary?.eventOrder !== false &&
+    summary?.eventAfterStart !== false &&
+    bufferOk;
 
   const addBlackout = () =>
     startTransition(async () => {
@@ -179,48 +196,79 @@ export function TimelineStep({
     <WizardShell projectId={projectId} step={5} reached={reached} saveSlot={status}>
       <div className="max-w-3xl space-y-8">
         <p className="text-muted-foreground text-sm">
-          Choose the window the project must fit in and the working calendar. The scheduler only
-          ever uses working days: weekends, public holidays and blackout dates are skipped.
+          Tell us when you can start and when the event happens. You do not need to know how long
+          the work will take: the schedule is worked out from your plan, and the project&apos;s
+          finish follows from it. The scheduler only ever uses working days: weekends, public
+          holidays and blackout dates are skipped.
         </p>
 
         <section aria-labelledby="dates-h" className="space-y-3">
           <h2 id="dates-h" className="text-lg font-semibold">
             Dates
           </h2>
-          <div className="grid gap-4 sm:grid-cols-2">
+          <div className="grid gap-4 sm:grid-cols-3">
             <label className="grid gap-1 text-sm">
-              Start date
+              Earliest day you can start working on the project
               <Input
                 type="date"
                 value={start}
                 disabled={!canEdit}
                 onChange={(e) => change(setStart)(e.target.value)}
               />
+              <span className="text-muted-foreground">
+                The first day the team could begin planning and preparing.
+              </span>
             </label>
             <label className="grid gap-1 text-sm">
-              Finish date
+              Event start date
               <Input
                 type="date"
-                value={finish}
+                value={eventStart}
                 disabled={!canEdit}
-                onChange={(e) => change(setFinish)(e.target.value)}
+                onChange={(e) => change(setEventStart)(e.target.value)}
               />
+              <span className="text-muted-foreground">
+                The first day of the event, launch or go-live. Everything must be ready by then.
+              </span>
+            </label>
+            <label className="grid gap-1 text-sm">
+              Event finish date
+              <Input
+                type="date"
+                value={eventFinish}
+                disabled={!canEdit}
+                onChange={(e) => change(setEventFinish)(e.target.value)}
+              />
+              <span className="text-muted-foreground">
+                The last day of the event (the same day for a one-day event).
+              </span>
             </label>
           </div>
           {summary && (
             <div className="space-y-1 text-sm" data-testid="timeline-summary" aria-live="polite">
-              {summary.order === false && (
+              {summary.eventOrder === false && (
                 <p role="alert" className="text-destructive">
-                  The finish date must be on or after the start date.
+                  The event cannot finish before it starts.
                 </p>
               )}
-              {summary.windowDays !== null && summary.order && (
+              {summary.eventAfterStart === false && (
+                <p role="alert" className="text-destructive">
+                  The event cannot start before the earliest day you can start working.
+                </p>
+              )}
+              {summary.prepDays !== null && (
                 <p>
-                  <strong>{summary.windowDays} working days</strong> between the start and the
-                  finish ({summary.calendarDays} calendar days)
+                  <strong>{summary.prepDays} working days</strong> to prepare between your earliest
+                  start and the event ({summary.prepCalendarDays} calendar days)
                   {summary.holidaysInWindow > 0 &&
                     `, after skipping ${summary.holidaysInWindow} holiday or blackout day${summary.holidaysInWindow === 1 ? "" : "s"}`}
-                  .
+                  . The next step shows whether your plan fits in them.
+                </p>
+              )}
+              {summary.eventDays !== null && (
+                <p>
+                  The event runs <strong>{summary.eventDays}</strong> calendar day
+                  {summary.eventDays === 1 ? "" : "s"}.
                 </p>
               )}
               {start && !summary.startIsWorking && summary.firstDay && (
@@ -228,10 +276,10 @@ export function TimelineStep({
                   {fmt(start)} is not a working day, so work will begin on {fmt(summary.firstDay)}.
                 </p>
               )}
-              {finish && !summary.finishIsWorking && (
+              {eventStart && !summary.eventStartIsWorking && summary.deliveryDay && (
                 <p className="text-amber-700 dark:text-amber-400">
-                  {fmt(finish)} is not a working day: the last day available to the work is the
-                  working day before it.
+                  {fmt(eventStart)} is not a working day: work that follows the event starts on{" "}
+                  {fmt(summary.deliveryDay)}, the first working day after it.
                 </p>
               )}
             </div>
@@ -270,11 +318,12 @@ export function TimelineStep({
               </summary>
               <ul className="mt-2 grid gap-1 sm:grid-cols-2" data-testid="org-holidays">
                 {calendar.holidays.map((h) => {
-                  const inside = !!start && !!finish && h.date >= start && h.date <= finish;
+                  const inside =
+                    !!start && !!eventFinish && h.date >= start && h.date <= eventFinish;
                   return (
                     <li key={h.id} className={inside ? "font-medium" : "text-muted-foreground"}>
                       {fmt(h.date)}: {h.name}
-                      {inside && " (in your window)"}
+                      {inside && " (before the end of the event)"}
                     </li>
                   );
                 })}

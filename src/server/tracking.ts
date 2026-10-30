@@ -401,7 +401,9 @@ export async function loadTracking(actor: Actor, projectId: string): Promise<Tra
   const snapshot = core.baseline?.snapshot ?? null;
   const forecastFinish = core.current?.projectedFinish ?? null;
   const baselineFinish = snapshot?.window.projectedFinish ?? null;
-  const requestedFinish = c.project.finishDate ? toDay(c.project.finishDate) : null;
+  const requestedFinish =
+    core.current?.feasibility.requestedFinish ??
+    (c.project.finishDate ? toDay(c.project.finishDate) : null);
   const health = healthOf({
     tracked,
     calendar: cal,

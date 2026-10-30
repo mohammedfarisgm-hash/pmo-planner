@@ -231,7 +231,7 @@ src/
   server/                 [built]   accounts, projects, wizard, ai-admin, stakeholders, schedule,
                                     governance (RACI, risks, comms), baseline, tracking,
                                     change-control, project-health, exports (take an Actor)
-prisma/                   schema.prisma, seed.ts, migrations/ (9 so far)
+prisma/                   schema.prisma, seed.ts, migrations/ (10 so far)
 tests/
   unit/                   Vitest: plan, ai, auth, audit, crypto (no DB)
   integration/            Vitest against real Postgres (tenant isolation, ai-admin, wizard)
@@ -413,6 +413,12 @@ Detailed history, decisions, known bugs and the next-phase starting point are in
 - **Projects list RAG** comes from `loadProjectHealth` (`src/server/project-health.ts`), which uses the same `healthOf` / `trackedFromRows` (`src/lib/progress/health.ts`) as `loadTracking`. Change the dashboard's health numbers there, not in the page.
 - Tests: `tests/unit/change/`, `tests/integration/change-control.test.ts`, `tests/integration/project-health.test.ts`, `tests/e2e/change-control.spec.ts`. Each guard was mutation-checked once by hand (list in docs/PROGRESS.md section 1g). Changing the self-approval setting in a browser test would change the shared demo organization: cover it in integration tests.
 - **Stakeholders, RACI and gate approvers** are change-request operations too (`src/lib/change/governance.ts`, applied after the plan operations). Removing a stakeholder who approves a gate or is the only Accountable person on an activity is blocked unless the same request reassigns it; do not make the default RACI fill that gap. Changing who counts as "Project Sponsor" changes who can approve requests: it is flagged in the impact. `loadChangeControl` also reports a sponsor who cannot open the project (`sponsorWarning`), fixed by `addSponsorAsViewer`.
+
+## 22b. Event timeline
+
+- A project has an EARLIEST START (`Project.startDate`) and EVENT dates (`eventStartDate`/`eventFinishDate`). The finish is derived (`applyEvent` in `src/lib/scheduler/event.ts`), not typed, and is written to `Project.finishDate` and frozen by the first baseline. Legacy projects (finish date, no event) keep the old path.
+- Delivery work after Go-Live carries `SchedActivity.eventPin`; `ScheduleOptions.ignoreEventPins` is used by `fitToWindow` pass 1 so the buffer is sized on the work. Gates held by the event get no buffer. The "extend" option moves the event (`moveEventToFit`).
+- Tests: `tests/unit/scheduler/event.test.ts`, `tests/integration/event-timeline.test.ts`; details in docs/PROGRESS.md section 1i.
 
 ## 23. Phase 8 notes (exports)
 

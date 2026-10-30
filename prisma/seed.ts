@@ -151,7 +151,7 @@ async function main() {
       name: "Annual Partner Conference (demo)",
       description:
         "Two-day partner conference for 300 attendees, including venue, agenda, registration and marketing.",
-      type: "Event/Conference",
+      type: "EVENT_CONFERENCE",
       scale: "MEDIUM",
       calendarId: calendar.id,
       status: "DRAFT",

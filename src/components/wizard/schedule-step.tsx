@@ -39,8 +39,10 @@ function Stat({ label, value, tone }: { label: string; value: string; tone?: "ba
   );
 }
 
-function previewText(o: FeasibilityOption): string {
+function previewText(o: FeasibilityOption, hasEvent: boolean): string {
   const p = o.preview;
+  if (o.id === "extend" && hasEvent)
+    return "The event moves later; the plan is then ready in time.";
   if (o.id === "extend") return `The finish date moves to ${fmt(p.finishDay)}; the plan then fits.`;
   if (p.fits)
     return `Fits: the plan would finish on ${fmt(p.projectedFinish)}${p.slackDays > 0 ? `, with ${days(p.slackDays)} to spare` : ""}.`;
@@ -159,21 +161,47 @@ export function ScheduleStep({
           data-testid="schedule-summary"
         >
           <Stat label="Work starts" value={fmt(f!.startDay)} />
-          <Stat
-            label={fits ? "Projected finish" : "Would finish"}
-            value={fmt(f!.projectedFinish)}
-            tone={fits ? "good" : "bad"}
-          />
-          <Stat label="Requested finish" value={fmt(f!.requestedFinish)} />
-          <Stat label="Your window" value={days(f!.windowDays)} />
-          <Stat label="Critical path" value={days(f!.criticalPathDays)} />
-          <Stat label={`Buffer (${view.bufferPct}%)`} value={days(f!.bufferDays)} />
-          <Stat label="Plan needs" value={days(f!.requiredDays)} />
-          <Stat
-            label={fits ? "Slack" : "Over by"}
-            value={days(fits ? f!.slackDays : f!.shortfallDays)}
-            tone={fits ? "good" : "bad"}
-          />
+          {view.event ? (
+            <>
+              <Stat
+                label="Go-Live Approval"
+                value={view.event.goLiveDate ? fmt(view.event.goLiveDate) : "n/a"}
+                tone={view.event.ready === false ? "bad" : "good"}
+              />
+              <Stat label="Event starts" value={fmt(view.event.start)} />
+              <Stat
+                label={view.event.ready === false ? "Late by" : "Ready before the event"}
+                value={view.event.spareDays === null ? "n/a" : days(Math.abs(view.event.spareDays))}
+                tone={view.event.ready === false ? "bad" : "good"}
+              />
+              <Stat label="Event ends" value={fmt(view.event.finish)} />
+              <Stat
+                label={fits ? "Projected finish" : "Would finish"}
+                value={fmt(f!.projectedFinish)}
+                tone={fits ? "good" : "bad"}
+              />
+              <Stat label="Critical path" value={days(f!.criticalPathDays)} />
+              <Stat label={`Buffer (${view.bufferPct}%)`} value={days(f!.bufferDays)} />
+            </>
+          ) : (
+            <>
+              <Stat
+                label={fits ? "Projected finish" : "Would finish"}
+                value={fmt(f!.projectedFinish)}
+                tone={fits ? "good" : "bad"}
+              />
+              <Stat label="Requested finish" value={fmt(f!.requestedFinish)} />
+              <Stat label="Your window" value={days(f!.windowDays)} />
+              <Stat label="Critical path" value={days(f!.criticalPathDays)} />
+              <Stat label={`Buffer (${view.bufferPct}%)`} value={days(f!.bufferDays)} />
+              <Stat label="Plan needs" value={days(f!.requiredDays)} />
+              <Stat
+                label={fits ? "Slack" : "Over by"}
+                value={days(fits ? f!.slackDays : f!.shortfallDays)}
+                tone={fits ? "good" : "bad"}
+              />
+            </>
+          )}
         </section>
 
         {!fits && (
@@ -185,13 +213,26 @@ export function ScheduleStep({
           >
             <div>
               <h2 id="feas-h" className="text-lg font-semibold">
-                This plan does not fit your dates
+                {view.event
+                  ? "This plan is not ready in time for the event"
+                  : "This plan does not fit your dates"}
               </h2>
-              <p>
-                This scope needs ~{f!.requiredDays} working days; your window has {f!.windowDays}.
-                At this pace it finishes on {fmt(f!.projectedFinish)}, {days(f!.shortfallDays)}{" "}
-                after {fmt(f!.requestedFinish)}.
-              </p>
+              {view.event ? (
+                <p>
+                  Go-Live Approval is planned for{" "}
+                  {view.event.goLiveDate ? fmt(view.event.goLiveDate) : "a later date"}, but the
+                  event starts on {fmt(view.event.start)}
+                  {view.event.spareDays !== null &&
+                    `: ${days(Math.abs(view.event.spareDays))} too late`}
+                  . At this pace the project finishes on {fmt(f!.projectedFinish)}.
+                </p>
+              ) : (
+                <p>
+                  This scope needs ~{f!.requiredDays} working days; your window has {f!.windowDays}.
+                  At this pace it finishes on {fmt(f!.projectedFinish)}, {days(f!.shortfallDays)}{" "}
+                  after {fmt(f!.requestedFinish)}.
+                </p>
+              )}
             </div>
             <p className="text-sm">
               Pick a way to resolve it. Each option shows its effect before you apply it.
@@ -214,7 +255,7 @@ export function ScheduleStep({
                     </div>
                     <p className="text-sm">{o.description}</p>
                     <p className="text-sm font-medium" data-testid={`option-${o.id}-preview`}>
-                      {previewText(o)}
+                      {previewText(o, !!view.event)}
                     </p>
                     {o.id !== "extend" && (
                       <ul className="space-y-1 text-sm">

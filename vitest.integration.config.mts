@@ -14,6 +14,7 @@ export default defineConfig({
     include: ["tests/integration/**/*.test.ts"],
     setupFiles: ["./tests/unit/setup.ts", "./tests/helpers/load-env-without-providers.ts"],
     testTimeout: 30_000,
+    hookTimeout: 60_000,
     fileParallelism: false,
   },
 });

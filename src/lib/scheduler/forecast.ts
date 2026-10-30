@@ -105,12 +105,18 @@ export function applyProgress(
     if (f.status === "DONE") {
       if (isEvent) {
         const on = f.actualFinish ?? f.actualStart ?? today;
-        return { ...a, ignoreLinks: true, startNoEarlierThan: dayAfter(cal, on) };
+        return { ...a, ignoreLinks: true, eventPin: null, startNoEarlierThan: dayAfter(cal, on) };
       }
       const start = f.actualStart ?? f.actualFinish ?? today;
       const finish = f.actualFinish ?? today;
       const length = Math.max(1, workingDaysInclusive(cal, start, finish < start ? start : finish));
-      return { ...a, ignoreLinks: true, startNoEarlierThan: start, ...flat(length) };
+      return {
+        ...a,
+        ignoreLinks: true,
+        eventPin: null,
+        startNoEarlierThan: start,
+        ...flat(length),
+      };
     }
 
     // In progress or blocked.
@@ -122,7 +128,13 @@ export function applyProgress(
       1,
       Math.ceil((planned * (100 - clampPct(f.percentComplete))) / 100 - 1e-9)
     );
-    return { ...a, ignoreLinks: true, startNoEarlierThan: start, ...flat(elapsed + left) };
+    return {
+      ...a,
+      ignoreLinks: true,
+      eventPin: null,
+      startNoEarlierThan: start,
+      ...flat(elapsed + left),
+    };
   });
 }
 

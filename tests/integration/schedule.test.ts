@@ -263,7 +263,7 @@ describe("Step 6: the schedule", () => {
     const p = await createProjectFromIntake(pm, intake({ name: "No dates" }));
     const v = await computeScheduleView(pm, p.id);
     expect(v.ready).toBe(false);
-    expect(v.notReadyReason).toMatch(/start and finish dates/);
+    expect(v.notReadyReason).toMatch(/earliest start/);
   });
 
   it("computes a full schedule with the project's holidays and blackouts, and saves NOTHING", async () => {

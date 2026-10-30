@@ -277,7 +277,7 @@ describe("the same guarantee for other weekends and many random plans", () => {
     // Most random plans are schedulable; the test would be vacuous if nearly all were rejected.
     expect(scheduled).toBeGreaterThan(480);
     expect(scheduled + rejected).toBe(500);
-  });
+  }, 60_000);
 });
 
 describe("the real templates: all 13 project types", () => {

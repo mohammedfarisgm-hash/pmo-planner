@@ -62,6 +62,12 @@ export interface SchedActivity {
    */
   startNoEarlierThan?: Day | null;
   /**
+   * Where the EVENT holds this activity: delivery work cannot start before the event does. It acts like
+   * `startNoEarlierThan`, but it is not a plan decision: sizing the project's contingency ignores it
+   * (`ScheduleOptions.ignoreEventPins`), so waiting for the event is never counted as work to buffer.
+   */
+  eventPin?: Day | null;
+  /**
    * Facts, not plans: an activity that has already started ignores its incoming links (and any
    * contingency placed before it), so it stays where it really happened.
    */
@@ -76,6 +82,8 @@ export interface ScheduleOptions {
   deadlineDay?: Day | null;
   basis?: DurationBasis;
   bufferBefore?: Readonly<Record<string, number>>;
+  /** Leave out the event pins: the length of the work itself, as if the event did not hold anything back. */
+  ignoreEventPins?: boolean;
 }
 
 export interface ScheduledActivity {
@@ -276,9 +284,14 @@ export function schedulePlan(
   // ---- "start no earlier than" constraints, as working-day boundaries -----------------------
   const notBefore = new Map<string, number>();
   for (const a of activities) {
-    if (!a.startNoEarlierThan) continue;
-    const at = axis.indexOnOrAfter(a.startNoEarlierThan);
-    for (const leaf of leavesOf(a.id)) notBefore.set(leaf, Math.max(notBefore.get(leaf) ?? 0, at));
+    const days = [a.startNoEarlierThan, opts.ignoreEventPins ? null : a.eventPin].filter(
+      (d): d is Day => !!d
+    );
+    for (const d of days) {
+      const at = axis.indexOnOrAfter(d);
+      for (const leaf of leavesOf(a.id))
+        notBefore.set(leaf, Math.max(notBefore.get(leaf) ?? 0, at));
+    }
   }
 
   // ---- forward pass ----------------------------------------------------------------------

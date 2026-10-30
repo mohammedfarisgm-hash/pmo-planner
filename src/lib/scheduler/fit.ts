@@ -87,21 +87,43 @@ export function bufferDaysFor(lengthDays: number, pct: number): number {
   return Math.ceil((lengthDays * pct) / 100 - 1e-9);
 }
 
+/** The activities the event holds back, and everything that follows them. */
+function heldByEvent(activities: readonly SchedActivity[]): Set<string> {
+  const held = new Set(activities.filter((a) => a.eventPin).map((a) => a.id));
+  if (held.size === 0) return held;
+  for (let grew = true; grew;) {
+    grew = false;
+    for (const a of activities)
+      if (!held.has(a.id) && a.dependencies.some((d) => held.has(d.predecessorId))) {
+        held.add(a.id);
+        grew = true;
+      }
+  }
+  return held;
+}
+
 export function fitToWindow(input: FitInput): FitResult {
   parseDay(input.finishDay); // reject a malformed date early, with a clear message
+  // The length of the WORK: any event pin is left out, so the contingency is a share of the work and not
+  // of the time spent waiting for the event.
   const base = schedulePlan(input.activities, {
     calendar: input.calendar,
     startDay: input.startDay,
     deadlineDay: input.finishDay,
     basis: input.basis,
+    ignoreEventPins: true,
   });
+  const pinned = input.activities.some((a) => a.eventPin);
   const criticalPathDays = base.finishIndex;
   const total = bufferDaysFor(criticalPathDays, input.bufferPct);
 
   const childIds = new Set(input.activities.map((a) => a.parentId).filter((v): v is string => !!v));
+  // Contingency belongs ahead of the gates BEFORE the event. A gate that only comes after work the event holds
+  // back (the closing sign-off) gets none: the event, not the work, decides when that happens.
+  const held = heldByEvent(input.activities);
   const gates = input.activities
     .map((a, order) => ({ a, order }))
-    .filter(({ a }) => a.isGate && !childIds.has(a.id))
+    .filter(({ a }) => a.isGate && !childIds.has(a.id) && !held.has(a.id))
     .map(({ a, order }) => ({ id: a.id, order, at: base.byId[a.id].startIndex }))
     .sort((x, y) => x.at - y.at || x.order - y.order);
 
@@ -121,7 +143,7 @@ export function fitToWindow(input: FitInput): FitResult {
   }
 
   const schedule =
-    total > 0 && Object.keys(bufferBefore).length > 0
+    pinned || (total > 0 && Object.keys(bufferBefore).length > 0)
       ? schedulePlan(input.activities, {
           calendar: input.calendar,
           startDay: input.startDay,
@@ -151,7 +173,8 @@ export function fitToWindow(input: FitInput): FitResult {
       requestedFinish: input.finishDay,
       windowDays,
       criticalPathDays,
-      bufferDays: requiredDays - criticalPathDays,
+      // With an event the schedule also contains the wait for it, so the contingency is what was set aside.
+      bufferDays: pinned ? total : requiredDays - criticalPathDays,
       requiredDays,
       slackDays: fits ? windowDays - requiredDays : 0,
       shortfallDays: fits ? 0 : requiredDays - windowDays,

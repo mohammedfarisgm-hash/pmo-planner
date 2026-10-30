@@ -267,6 +267,17 @@ Built in three committed slices: A (logic and services, `3c7867e`), B (UI, `e707
 - MS Project: resources and assignments are not exported (the project does not model them); only the latest baseline is written (as Baseline 0).
 - No live AI test was run (the status-summary live test exists and is skipped without a key).
 
+## 1i. Event timeline (Timeline step asks for earliest start + event dates)
+
+The old Timeline step asked for "start" and "finish", which was ambiguous: nobody knows up front how long the work takes. It now asks for three dates: the earliest day work can start (`Project.startDate`), and the event's start and finish (`eventStartDate`, `eventFinishDate`, migration `event_timeline`). The project finish is derived, never typed.
+
+- **Engine** (`src/lib/scheduler/event.ts`, `schedule.ts`, `fit.ts`, `forecast.ts`): delivery leaves after Go-Live Approval carry an `eventPin` at the event start; protected closing items are pinned the day after the event ends. `applyEvent` computes the requested finish F* (where the schedule ends if preparation is ready exactly on time). `fitToWindow` ignores pins in pass 1 so contingency is sized on the work, not on the wait for a distant event; gates held by the event get no buffer. `eventStatus` reports `spareDays` (working days between Go-Live and the event; negative = late). Started/done work drops its pin.
+- **Server** (`src/server/schedule.ts`): `timelineSchema` rules (dates come as a pair, event finish >= start, event start >= earliest start); `finishDate` stays null in event mode until the first baseline, which writes and freezes it (`recordBaseline`); tracking/health read the frozen value. The "extend" feasibility option becomes "Move the event later" (`moveEventToFit`, smallest move by binary search) and updates the event dates.
+- **UI**: `timeline-step.tsx` (three date fields, plain-language summary), `schedule-step.tsx` (event-mode cards: Go-Live Approval, Event starts, Late by / Ready before the event, ...).
+- **Legacy**: projects with a finish date and no event keep the old path unchanged.
+- **Tests**: `tests/unit/scheduler/event.test.ts`, `tests/integration/event-timeline.test.ts` (18), `tests/e2e/schedule.spec.ts`. 11 guards mutation-checked by hand; the "smallest move" search is guarded (changing step or upper bound fails); only an unreachable lower-bound mutation survives.
+- **Known limits**: built-in templates have no delivery activities, so the event then acts as the Go-Live deadline and closing anchor; an event starting on a non-working day holds delivery to the next working day; exports and the Gantt do not draw the event dates yet; event dates cannot be edited after a baseline (use a change request); a demo project's stored legacy dates must be re-entered as event dates.
+
 ## 2. What was built
 
 ### Phase 0: foundation

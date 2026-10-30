@@ -315,34 +315,41 @@ model Holiday {
 // ---------- Project ----------
 
 model Project {
-  id             String        @id @default(cuid())
-  organizationId String
-  organization   Organization  @relation(fields: [organizationId], references: [id], onDelete: Cascade)
-  ownerId        String
-  owner          User          @relation("ProjectOwner", fields: [ownerId], references: [id])
-  name           String
-  description    String        @db.Text
-  type           String // one of PROJECT_TYPES (src/lib/plan/project-types.ts)
-  customType     String? // free text when type is "Other" / "Custom"
-  departmentUnit String?
-  budgetAmount   Decimal?      @db.Decimal(14, 2)
-  currency       String        @default("USD")
-  scale          ProjectScale  @default(MEDIUM)
-  teamSize       Int?
-  constraints    String?       @db.Text
-  deliverables   String?       @db.Text
-  pmPosition     String        @default("Project Manager")
-  status         ProjectStatus @default(DRAFT)
-  startDate      DateTime?
-  finishDate     DateTime?
-  calendarId     String?
-  calendar       Calendar?     @relation(fields: [calendarId], references: [id])
-  bufferPct      Decimal       @default(10) @db.Decimal(5, 2)
-  scheduleBasis  ScheduleBasis @default(MOST_LIKELY)
-  wizardStep     Int           @default(1)
-  wizardDraft    Json?
-  createdAt      DateTime      @default(now())
-  updatedAt      DateTime      @updatedAt
+  id              String        @id @default(cuid())
+  organizationId  String
+  organization    Organization  @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  ownerId         String
+  owner           User          @relation("ProjectOwner", fields: [ownerId], references: [id])
+  name            String
+  description     String        @db.Text
+  type            String // one of PROJECT_TYPES (src/lib/plan/project-types.ts)
+  customType      String? // free text when type is "Other" / "Custom"
+  departmentUnit  String?
+  budgetAmount    Decimal?      @db.Decimal(14, 2)
+  currency        String        @default("USD")
+  scale           ProjectScale  @default(MEDIUM)
+  teamSize        Int?
+  constraints     String?       @db.Text
+  deliverables    String?       @db.Text
+  pmPosition      String        @default("Project Manager")
+  status          ProjectStatus @default(DRAFT)
+  // The earliest day work on the project can start.
+  startDate       DateTime?
+  // The requested finish of ALL the work. In event mode (below) it is derived from the plan and the event,
+  // and written when the first baseline is set; before that it is null.
+  finishDate      DateTime?
+  // The event itself (or the go-live / delivery period): when it begins and ends. The work before it must be
+  // ready by its start; the delivery activities are anchored to it.
+  eventStartDate  DateTime?
+  eventFinishDate DateTime?
+  calendarId      String?
+  calendar        Calendar?     @relation(fields: [calendarId], references: [id])
+  bufferPct       Decimal       @default(10) @db.Decimal(5, 2)
+  scheduleBasis   ScheduleBasis @default(MOST_LIKELY)
+  wizardStep      Int           @default(1)
+  wizardDraft     Json?
+  createdAt       DateTime      @default(now())
+  updatedAt       DateTime      @updatedAt
 
   intakeAnswers    IntakeAnswer[]
   members          ProjectMember[]

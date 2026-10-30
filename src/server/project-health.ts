@@ -38,7 +38,15 @@ export interface ProjectHealth {
 
 type ProjectRow = Pick<
   Project,
-  "id" | "status" | "startDate" | "finishDate" | "bufferPct" | "scheduleBasis" | "calendarId"
+  | "id"
+  | "status"
+  | "startDate"
+  | "finishDate"
+  | "eventStartDate"
+  | "eventFinishDate"
+  | "bufferPct"
+  | "scheduleBasis"
+  | "calendarId"
 >;
 
 const bufferSchema = z.object({

@@ -365,7 +365,12 @@ export async function recordBaseline(tx: Prisma.TransactionClient, i: RecordBase
     });
   }
   if (i.firstBaseline)
-    await tx.project.update({ where: { id: projectId }, data: { status: "BASELINED" } });
+    // The finish is frozen with the first baseline: for a project with an event it was worked out from the plan
+    // until now, and from here on it is the date the project is held to.
+    await tx.project.update({
+      where: { id: projectId },
+      data: { status: "BASELINED", finishDate: toDate(snapshot.window.requestedFinish) },
+    });
   await writeAudit(
     {
       organizationId: actor.organizationId,

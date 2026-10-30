@@ -19,7 +19,12 @@ export interface TimelineCalendar {
 }
 
 export interface TimelineView {
+  /** The earliest day work on the project can start. */
   startDate: Day | null;
+  /** The event (or go-live / delivery period) itself. */
+  eventStartDate: Day | null;
+  eventFinishDate: Day | null;
+  /** A project without event dates (made before they existed) still has a requested finish. */
   finishDate: Day | null;
   calendarId: string | null;
   bufferPct: number;
@@ -56,7 +61,24 @@ export interface GateView {
   approverIsDefault: boolean;
 }
 
+/** The event, and whether the preparation is ready for it. */
+export interface EventView {
+  start: Day;
+  finish: Day;
+  /** The first working day on or after the event's start: where the delivery work is held until. */
+  deliveryDay: Day;
+  /** When Go-Live Approval is planned, or null when the plan has no such gate. */
+  goLiveDate: Day | null;
+  /** Working days to spare between Go-Live Approval and the event (negative: that many too late). */
+  spareDays: number | null;
+  ready: boolean | null;
+  /** The finish the plan is measured against, worked out from the event and the plan. */
+  requestedFinish: Day;
+}
+
 export interface ScheduleView {
+  /** Present when the project has event dates. */
+  event: EventView | null;
   /** False until the timeline has dates and the plan has activities. */
   ready: boolean;
   notReadyReason: string | null;
