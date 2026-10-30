@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { applyEvent, createCalendar, fitToWindow, WorkAxis } from "@/lib/scheduler";
+import {
+  applyEvent,
+  computePlanSchedule,
+  createCalendar,
+  fitToWindow,
+  WorkAxis,
+} from "@/lib/scheduler";
 import { syncExecutionActivities } from "@/lib/plan/execution";
 import { GATE_KEYS, ensureStandardItems } from "@/lib/plan/standard";
 import { templatePlan } from "@/lib/plan/templates";
@@ -141,5 +147,34 @@ describe("preparation count of a fixed event", () => {
       basis: "MOST_LIKELY",
     }).feasibility;
     expect(fit.preparation).toBeNull();
+  });
+});
+
+describe("after a baseline (frozen contingency) the preparation count is the same", () => {
+  it("reports the contingency the baseline set aside, not zero", () => {
+    const applied = applyEvent({
+      activities: schedFromPlan(plan),
+      goLiveId,
+      calendar: cal,
+      startDay: START,
+      basis: "MOST_LIKELY",
+      event: IN_TIME,
+    });
+    const input = {
+      activities: applied.activities,
+      calendar: cal,
+      startDay: START,
+      finishDay: applied.requestedFinish,
+      bufferPct: 10,
+      basis: "MOST_LIKELY" as const,
+    };
+    const before = fitToWindow(input);
+    const after = computePlanSchedule({
+      ...input,
+      frozenBuffer: { bufferBefore: before.bufferBefore, tailBuffer: before.tailBuffer },
+    });
+    expect(before.feasibility.contingencyDays).toBeGreaterThan(0);
+    expect(after.feasibility.contingencyDays).toBe(before.feasibility.contingencyDays);
+    expect(after.feasibility.preparation).toEqual(before.feasibility.preparation);
   });
 });

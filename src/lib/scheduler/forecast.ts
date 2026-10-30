@@ -197,6 +197,11 @@ export function computePlanSchedule(input: PlanScheduleInput): PlanSchedule {
     deadlineDay: input.finishDay,
     basis: input.basis,
   });
+  // With the event's pins in the schedule the difference above also contains the wait for the event, so the contingency is
+  // what the baseline set aside.
+  const bufferDays = adjusted.some((a) => a.eventPin)
+    ? Object.values(frozen.bufferBefore).reduce((a, b) => a + b, 0) + frozen.tailBuffer
+    : requiredDays - base.finishIndex;
   return {
     schedule,
     bare: base,
@@ -210,7 +215,7 @@ export function computePlanSchedule(input: PlanScheduleInput): PlanSchedule {
       requestedFinish: input.finishDay,
       windowDays,
       criticalPathDays: base.finishIndex,
-      bufferDays: requiredDays - base.finishIndex,
+      bufferDays,
       requiredDays,
       projectedFinish,
       ...contingencyNumbers({
@@ -224,7 +229,7 @@ export function computePlanSchedule(input: PlanScheduleInput): PlanSchedule {
         fits,
         shortfallDays: fits ? 0 : requiredDays - windowDays,
         slackDays: fits ? windowDays - requiredDays : 0,
-        contingencyDays: requiredDays - base.finishIndex,
+        contingencyDays: bufferDays,
       }),
     },
   };
