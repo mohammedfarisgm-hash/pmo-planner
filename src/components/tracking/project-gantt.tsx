@@ -199,6 +199,9 @@ export function ProjectGantt({ projectId, view }: { projectId: string; view: Tra
         {(
           [
             ["Critical path", GANTT_COLORS.critical],
+            ...(rows.some((r) => r.atRisk)
+              ? ([["At risk (negative float)", GANTT_COLORS.atRisk]] as const)
+              : []),
             ["Other work", GANTT_COLORS.normal],
             ["Group", GANTT_COLORS.summary],
             ["Approval gate", GANTT_COLORS.gate],

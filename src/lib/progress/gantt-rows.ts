@@ -41,6 +41,7 @@ export function buildGanttRows(
       start,
       end,
       isCritical: r.isCritical,
+      atRisk: r.atRisk,
       parentId: parentRow,
       dependsOn: r.dependsOn,
       detail,

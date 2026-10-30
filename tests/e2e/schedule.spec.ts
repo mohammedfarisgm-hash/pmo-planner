@@ -353,6 +353,96 @@ test("Step 6 shows the event on the Gantt chart and the latest safe start", asyn
   await expect(chart.locator('[data-task-id="__event"]')).toContainText("Event: 3 days");
 });
 
+test("a fixed event the preparation cannot be ready for: the conflict is shown, never hidden", async ({
+  page,
+}) => {
+  const { id } = await project("event-risk", { event: ["2027-03-07", "2027-04-08", "2027-04-09"] });
+  // Execute Day 1 and 2, held to the event's days (the template has no delivery work of its own).
+  const goLive = await prisma.activity.findFirstOrThrow({
+    where: { projectId: id, standardKey: "GATE_GOLIVE" },
+  });
+  for (const n of [1, 2]) {
+    const day = await prisma.activity.create({
+      data: {
+        projectId: id,
+        workstreamId: goLive.workstreamId,
+        wbsCode: `9.${n}`,
+        name: `Execute Day ${n}`,
+        processGroup: "EXECUTING",
+        durationO: 1,
+        durationM: 1,
+        durationP: 1,
+        eventDay: n,
+        order: 900 + n,
+      },
+    });
+    await prisma.dependency.create({
+      data: {
+        projectId: id,
+        successorId: day.id,
+        predecessorId: goLive.id,
+        type: "FS",
+        lagDays: 0,
+      },
+    });
+  }
+  await login(page, "pm@demo.test");
+  await page.goto(`/projects/${id}/wizard/6`);
+  const banner = page.getByTestId("event-at-risk");
+  await expect(banner).toContainText("Event at risk: preparation finishes");
+  await expect(banner).toContainText(/\d+ working days? after Event Day 1/);
+  // The feasibility options are still there, and moving a fixed event is not one of them.
+  await expect(page.getByTestId("option-start_earlier")).toBeVisible();
+  await expect(page.getByTestId("option-extend")).toHaveCount(0);
+  // The chart marks the event days and what they wait for, and says what the mark means.
+  const rows = page.getByTestId("gantt-list-row");
+  await expect(rows.filter({ hasText: "Execute Day 1" }).first()).toContainText("⚠");
+  await expect(rows.filter({ hasText: "Go-Live Approval" }).first()).toContainText("⚠");
+  await expect(page.getByRole("list", { name: "Legend" })).toContainText(
+    "At risk (negative float)"
+  );
+  // The event days are still on the event's own days.
+  await expect(rows.filter({ hasText: "Execute Day 1" }).first()).toContainText("08 Apr");
+});
+
+test("Step 3 offers to clean up duplicate standard items, and does it", async ({ page }) => {
+  const { id } = await project("cleanup", { step: 3 });
+  const lessons = await prisma.activity.findFirstOrThrow({
+    where: { projectId: id, standardKey: "LESSONS_LEARNED" },
+  });
+  const dup = await prisma.activity.create({
+    data: {
+      projectId: id,
+      workstreamId: lessons.workstreamId,
+      wbsCode: "9.9",
+      name: "Formal Closure/Sign-off",
+      processGroup: "CLOSING",
+      durationO: 0,
+      durationM: 0,
+      durationP: 0,
+      isGate: true,
+      isMilestone: true,
+      order: 999,
+    },
+  });
+  await prisma.dependency.create({
+    data: { projectId: id, successorId: dup.id, predecessorId: lessons.id, type: "FS", lagDays: 0 },
+  });
+  await login(page, "pm@demo.test");
+  await page.goto(`/projects/${id}/wizard/3`);
+  const box = page.getByTestId("cleanup-standard-items");
+  await expect(box).toContainText('"Formal Closure/Sign-off" was a second copy');
+  await box.getByRole("button", { name: "Clean up standard items" }).click();
+  await expect(page.getByTestId("cleanup-done")).toContainText("Cleaned up", { timeout: 20_000 });
+  await expect(page.getByTestId("cleanup-standard-items")).toHaveCount(0);
+  expect(
+    await prisma.activity.count({ where: { projectId: id, name: "Formal Closure/Sign-off" } })
+  ).toBe(0);
+  expect(
+    await prisma.activity.count({ where: { projectId: id, standardKey: "GATE_CLOSURE" } })
+  ).toBe(1);
+});
+
 test("Step 6: the Gantt chart renders, and nothing is on a Friday or Saturday", async ({
   page,
 }) => {

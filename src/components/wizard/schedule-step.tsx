@@ -184,7 +184,13 @@ export function ScheduleStep({
               <Stat label="Event starts" value={fmt(view.event.start)} />
               <Stat
                 label={view.event.ready === false ? "Late by" : "Ready before the event"}
-                value={view.event.spareDays === null ? "n/a" : days(Math.abs(view.event.spareDays))}
+                value={
+                  view.event.preparationLateDays > 0
+                    ? days(view.event.preparationLateDays)
+                    : view.event.spareDays === null
+                      ? "n/a"
+                      : days(Math.abs(view.event.spareDays))
+                }
                 tone={view.event.ready === false ? "bad" : "good"}
               />
               <Stat label="Event ends" value={fmt(view.event.finish)} />
@@ -233,6 +239,16 @@ export function ScheduleStep({
             data-testid="feasibility-warning"
             className="space-y-4 rounded-md border border-red-300 bg-red-50 p-4 text-red-950 dark:border-red-800 dark:bg-red-950/30 dark:text-red-100"
           >
+            {view.event && view.event.preparationLateDays > 0 && (
+              <p
+                data-testid="event-at-risk"
+                className="rounded-md bg-red-800 p-3 text-base font-semibold text-white"
+              >
+                Event at risk: preparation finishes {days(view.event.preparationLateDays)} after
+                Event Day 1{view.event.days.length > 0 ? ` (${fmt(view.event.days[0])})` : ""}.
+                Event Day 1 and the work it waits for are shown in red on the chart.
+              </p>
+            )}
             <div>
               <h2 id="feas-h" className="text-lg font-semibold">
                 {view.event
@@ -421,6 +437,9 @@ export function ScheduleStep({
             {(
               [
                 ["Critical path", GANTT_COLORS.critical],
+                ...(view.rows.some((r) => r.atRisk)
+                  ? ([["At risk (negative float)", GANTT_COLORS.atRisk]] as const)
+                  : []),
                 ["Other work", GANTT_COLORS.normal],
                 ["Group", GANTT_COLORS.summary],
                 ["Approval gate", GANTT_COLORS.gate],

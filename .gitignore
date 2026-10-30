@@ -50,3 +50,6 @@ next-env.d.ts
 
 # logs
 *.log
+
+# Exports written by hand or by a script while reviewing a project (see docs/PROGRESS.md)
+/exports/

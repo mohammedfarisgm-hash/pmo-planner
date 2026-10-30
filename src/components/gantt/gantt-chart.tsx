@@ -29,6 +29,8 @@ export interface GanttRow {
   start: string;
   end: string;
   isCritical: boolean;
+  /** Negative float: it cannot be ready for the date it is held to (an event day, or what comes before one). */
+  atRisk?: boolean;
   /** Id of the parent row (a workstream row or a summary activity). */
   parentId: string | null;
   /** Ids of the rows this one depends on, for the arrows. */
@@ -74,6 +76,8 @@ const ZOOM: Record<GanttZoom, { mode: ViewMode; columnWidth: number }> = {
 
 export const GANTT_COLORS = {
   critical: "#dc2626",
+  /** Negative float: darker than the critical path, and always marked in the name too. */
+  atRisk: "#7f1d1d",
   normal: "#2563eb",
   summary: "#475569",
   gate: "#7c3aed",
@@ -155,19 +159,21 @@ export function toGanttTasks(
   for (const r of rows) {
     const isPoint = r.kind === "milestone" || r.kind === "gate";
     const color =
-      r.kind === "gate"
-        ? GANTT_COLORS.gate
-        : r.kind === "milestone"
-          ? GANTT_COLORS.milestone
-          : r.kind === "workstream" || r.kind === "summary"
-            ? GANTT_COLORS.summary
-            : r.isCritical
-              ? GANTT_COLORS.critical
-              : GANTT_COLORS.normal;
+      r.atRisk && r.kind !== "workstream"
+        ? GANTT_COLORS.atRisk
+        : r.kind === "gate"
+          ? GANTT_COLORS.gate
+          : r.kind === "milestone"
+            ? GANTT_COLORS.milestone
+            : r.kind === "workstream" || r.kind === "summary"
+              ? GANTT_COLORS.summary
+              : r.isCritical
+                ? GANTT_COLORS.critical
+                : GANTT_COLORS.normal;
     const start = dayToDate(r.start);
     out.push({
       id: r.id,
-      name: r.code ? `${r.code} ${r.name}` : r.name,
+      name: `${r.atRisk ? "\u26A0 " : ""}${r.code ? `${r.code} ${r.name}` : r.name}`,
       type: isPoint ? "milestone" : hasChildren.has(r.id) ? "project" : "task",
       start,
       // The bar must cover the whole last working day, so it ends when the next day begins.
@@ -345,6 +351,11 @@ function Tooltip({
           ? fmt(task.start)
           : `${fmt(task.start)} to ${fmt(lastDay(task))}`}
       </div>
+      {row?.atRisk && (
+        <div className="font-medium text-red-800">
+          At risk: it cannot be done in time for the date it is held to
+        </div>
+      )}
       {row?.isCritical && <div className="font-medium text-red-600">On the critical path</div>}
       {row?.detail && <div className="text-slate-600">{row.detail}</div>}
     </div>

@@ -31,6 +31,8 @@ export interface TrackedRow {
   actualStart: Day | null;
   actualFinish: Day | null;
   isCritical: boolean;
+  /** Negative float: it cannot be done in time for the date it is held to. */
+  atRisk?: boolean;
   dependsOn: string[];
   /** "Start no earlier than", visible and removable in the activity editor. */
   startNoEarlierThan: Day | null;
@@ -109,6 +111,8 @@ export interface TrackingView {
     /** Working days the forecast is after (+) or before (-) the baseline finish. */
     finishVarianceDays: number | null;
     forecastFits: boolean | null;
+    /** Working days the preparation finishes after Event Day 1 (0: in time, or no fixed event). */
+    eventAtRiskDays: number;
     /** The contingency in the current forecast, and in the latest baseline. */
     buffer: BufferView | null;
     baselineBuffer: BufferView | null;

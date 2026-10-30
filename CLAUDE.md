@@ -436,6 +436,13 @@ Detailed history, decisions, known bugs and the next-phase starting point are in
 - **Plans from a model or a template are tidied** (`reduceTransitive`); plans a person edits are not. Change Control and Status Reporting run until the closure gate (`spanTo`).
 - Details and the root cause of each: docs/PROGRESS.md section 1k.
 
+## 22e. Late events, clean-up, exports folder
+
+- **An execution day is a deadline as well as an earliest start** (`fixedDay` in the backward pass): negative float on the event days and what leads to them means the event is at risk. Never "fix" a late event by moving the pinned days; show it (`atRisk` rows, `preparationLateness`, RED via `eventAtRiskDays`) and offer the options. A project baselined late is RED until the forecast meets the requested finish.
+- **`cleanUpStandardItems`** (`src/lib/plan/cleanup.ts`) is the repair for plans built before the matcher knew a wording; it uses the same `matchesStandardItem`. Add an alias for a new wording; the clean-up then fixes old plans too. `demoPlan()` is the seeded demo's plan and throws on a duplicate.
+- **`/exports/`** is gitignored: write files you produce while reviewing a project there, not in a temp folder.
+- Details: docs/PROGRESS.md section 1l.
+
 ## 23. Phase 8 notes (exports)
 
 - **One model, pure writers.** `loadExportModel` (`src/server/exports.ts`) builds the plain `ExportModel` (`src/lib/exports/model.ts`) through the screens' own service functions, so access and tenant scoping are decided there; every writer in `src/lib/exports/` takes only the model. Add a format by adding a writer and a case in `createExport`; every export is audited (`Export`).

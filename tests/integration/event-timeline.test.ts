@@ -227,7 +227,7 @@ describe("the schedule with an event", () => {
     const extend = view.options.find((o) => o.id === "extend")!;
     expect(extend.title).toBe("Move the event later");
     expect(extend.description).toMatch(
-      /Keep the plan as it is and move the event \d+ calendar days later/
+      /Keep the plan as it is and move the event to the earliest date that fits: \d{4}-\d{2}-\d{2} - \d{4}-\d{2}-\d{2}, \d+ calendar days later/
     );
     expect(extend.changes[0].label).toMatch(
       /^Move the event to \d{4}-\d{2}-\d{2} - \d{4}-\d{2}-\d{2}/

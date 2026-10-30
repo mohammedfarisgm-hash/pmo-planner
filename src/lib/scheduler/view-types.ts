@@ -50,6 +50,8 @@ export interface ScheduleRow {
   start: Day;
   end: Day;
   isCritical: boolean;
+  /** Negative float: it cannot be done in time for the date it is held to (an event day, or what it waits for). */
+  atRisk?: boolean;
   parentId: string | null;
   dependsOn: string[];
   detail?: string;
@@ -83,6 +85,8 @@ export interface EventView {
   ready: boolean | null;
   /** The finish the plan is measured against, worked out from the event and the plan. */
   requestedFinish: Day;
+  /** Working days the preparation finishes after Event Day 1 (0 when it is in time). */
+  preparationLateDays: number;
 }
 
 export interface ScheduleView {

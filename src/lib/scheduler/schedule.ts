@@ -384,8 +384,13 @@ export function schedulePlan(
           lf = Math.min(lf, (e.type === "SS" ? succStart : succFinish) + d);
         }
       }
-    LF.set(id, lf);
-    LS.set(id, lf - d);
+    // An execution day is held to its own day: that day is a deadline for it and for everything it waits for, not only a
+    // earliest start. When what comes before cannot be done in time, the float of all of it is negative.
+    let ls = lf - d;
+    const held = byId.get(id)!.fixedDay;
+    if (held && !opts.ignoreEventPins) ls = Math.min(ls, axis.indexOnOrAfter(held));
+    LF.set(id, ls + d);
+    LS.set(id, ls);
   }
 
   // ---- dates --------------------------------------------------------------------------------

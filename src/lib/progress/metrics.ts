@@ -76,6 +76,8 @@ export interface RagInput {
   /** Percentages (95 = SPI 0.95), from the organization's settings. */
   amberPct: number;
   redPct: number;
+  /** Working days the preparation finishes after Event Day 1, when the event is fixed (0 or left out: in time). */
+  eventAtRiskDays?: number;
 }
 
 export interface RagResult {
@@ -84,7 +86,8 @@ export interface RagResult {
 }
 
 /**
- * RED: SPI below the red threshold, or the forecast finish is after the requested finish.
+ * RED: SPI below the red threshold, the forecast finish is after the requested finish, or the event is at risk (the
+ * preparation finishes after the first day of a fixed event). A project baselined late is therefore never green.
  * AMBER: SPI below the amber threshold, or the forecast finish is after the baseline finish.
  * GREEN otherwise.
  */
@@ -102,6 +105,10 @@ export function ragStatus(i: RagInput): RagResult {
         `Schedule performance is ${i.spi.toFixed(2)} (below ${(i.amberPct / 100).toFixed(2)}).`
       );
   }
+  if ((i.eventAtRiskDays ?? 0) > 0)
+    red.push(
+      `Event at risk: preparation finishes ${i.eventAtRiskDays} working day${i.eventAtRiskDays === 1 ? "" : "s"} after Event Day 1.`
+    );
   if (i.forecastFinish && i.requestedFinish && i.forecastFinish > i.requestedFinish)
     red.push(
       `The forecast finish ${i.forecastFinish} is after the requested finish ${i.requestedFinish}.`

@@ -311,3 +311,23 @@ export function deriveEvent(input: {
   }
   return { start, finish: addCalendarDays(start, last - 1) };
 }
+
+/**
+ * How many working days the preparation finishes after Event Day 1: how far the earliest the first execution day can
+ * really start is past the day it is held to. 0 when the preparation is in time; null when the plan has no execution days
+ * (use `eventStatus`'s spare days then). Works on the activities `applyEvent` placed and the schedule made from them.
+ */
+export function preparationLateness(input: {
+  activities: readonly SchedActivity[];
+  schedule: ScheduleResult;
+  calendar: WorkCalendar;
+  startDay: Day;
+}): number | null {
+  const held = input.activities.filter((a) => a.fixedDay && a.eventDay && !a.isGate);
+  if (held.length === 0) return null;
+  const axis = new WorkAxis(input.calendar, input.startDay);
+  const first = held.reduce((a, b) => ((a.eventDay as number) <= (b.eventDay as number) ? a : b));
+  const late =
+    input.schedule.byId[first.id].startIndex - axis.indexOnOrAfter(first.fixedDay as Day);
+  return Math.max(0, late);
+}

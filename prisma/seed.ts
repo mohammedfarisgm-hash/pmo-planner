@@ -1,6 +1,7 @@
 /**
  * Seed: a demo organization with one user per role, a Sun-Thu calendar with
- * sample holidays, the default stakeholder library, and one draft project.
+ * sample holidays, the default stakeholder library, and one project in planning with a clean plan (the built-in
+ * event template: every PMBOK item and gate exactly once, no redundant links, no separate management workstream).
  * Idempotent: re-running wipes and recreates only the demo org.
  *
  * Demo logins (password for all: "Demo1234!"):
@@ -9,6 +10,7 @@
  */
 import { PrismaClient } from "@prisma/client";
 import bcrypt from "bcryptjs";
+import { demoPlan } from "../src/lib/plan/demo";
 
 const prisma = new PrismaClient();
 const DEMO_ORG_NAME = "Demo Organization";
@@ -154,8 +156,71 @@ async function main() {
       type: "EVENT_CONFERENCE",
       scale: "MEDIUM",
       calendarId: calendar.id,
-      status: "DRAFT",
+      status: "PLANNING",
+      wizardStep: 4,
     },
+  });
+
+  // The plan: the built-in template, clean (checked inside demoPlan).
+  const plan = demoPlan();
+  const wsId = new Map<string, string>();
+  for (const [i, w] of plan.workstreams.entries())
+    wsId.set(
+      w.id,
+      (
+        await prisma.workstream.create({
+          data: {
+            projectId: project.id,
+            name: w.name,
+            description: w.description || null,
+            order: i,
+          },
+        })
+      ).id
+    );
+  const actId = new Map<string, string>();
+  for (const [i, a] of plan.activities.entries())
+    actId.set(
+      a.id,
+      (
+        await prisma.activity.create({
+          data: {
+            projectId: project.id,
+            workstreamId: wsId.get(a.workstreamId)!,
+            wbsCode: a.wbsCode,
+            name: a.name,
+            description: a.description || null,
+            deliverable: a.deliverable || null,
+            processGroup: a.processGroup,
+            durationO: a.durationO,
+            durationM: a.durationM,
+            durationP: a.durationP,
+            effortHours: a.effortHours,
+            ownerRole: a.ownerRole || null,
+            isMilestone: a.isMilestone,
+            isGate: a.isGate,
+            standardKey: a.standardKey,
+            order: i,
+          },
+        })
+      ).id
+    );
+  for (const a of plan.activities)
+    if (a.parentId)
+      await prisma.activity.update({
+        where: { id: actId.get(a.id)! },
+        data: { parentId: actId.get(a.parentId)! },
+      });
+  await prisma.dependency.createMany({
+    data: plan.activities.flatMap((a) =>
+      a.dependencies.map((d) => ({
+        projectId: project.id,
+        successorId: actId.get(a.id)!,
+        predecessorId: actId.get(d.predecessorId)!,
+        type: d.type,
+        lagDays: d.lagDays,
+      }))
+    ),
   });
   await prisma.projectMember.createMany({
     data: [

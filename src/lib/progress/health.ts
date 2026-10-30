@@ -71,6 +71,8 @@ export interface HealthInput {
   requestedFinish: Day | null;
   amberPct: number;
   redPct: number;
+  /** Working days the preparation finishes after Event Day 1 (see `ragStatus`). */
+  eventAtRiskDays?: number;
 }
 
 export interface Health {
@@ -89,6 +91,7 @@ export function healthOf(i: HealthInput): Health {
       requestedFinish: i.requestedFinish,
       amberPct: i.amberPct,
       redPct: i.redPct,
+      eventAtRiskDays: i.eventAtRiskDays,
     }),
   };
 }

@@ -30,6 +30,7 @@ import {
   applyEvent,
   buildOptions,
   eventStatus,
+  preparationLateness,
   deriveEvent,
   eventDays,
   latestSafeStart,
@@ -636,6 +637,7 @@ function buildRows(c: Context, fit: FitResult): ScheduleRow[] {
       start: s.start,
       end: s.finish,
       isCritical: s.isCritical,
+      atRisk: s.totalFloat < 0,
       parentId: parentRowId,
       dependsOn: a.dependencies.map((d) => d.predecessorId),
       detail: parts.join(". "),
@@ -762,6 +764,14 @@ function viewFrom(
           // Ready needs the whole plan to fit too: work between Go-Live Approval and the event (the set-up) counts.
           ready: status.ready === null ? null : status.ready && fit.feasibility.fits,
           requestedFinish: fit.feasibility.requestedFinish,
+          // Event Day 1 against what must come before it; without execution days, Go-Live Approval against the event.
+          preparationLateDays:
+            preparationLateness({
+              activities: input.activities,
+              schedule: fit.schedule,
+              calendar: input.calendar,
+              startDay: input.startDay,
+            }) ?? Math.max(0, -(status.spareDays ?? 0)),
         }
       : null;
   return {
@@ -936,7 +946,7 @@ function eventOptions(
       {
         ...o,
         title: "Move the event later",
-        description: `Keep the plan as it is and move the event ${moved.shiftDays} calendar days later, to ${moved.start} - ${moved.finish}.`,
+        description: `Keep the plan as it is and move the event to the earliest date that fits: ${moved.start} - ${moved.finish}, ${moved.shiftDays} calendar days later.`,
         riskNote:
           "Everything fixed to the event date (venue, speakers, bookings, invitations) has to move with it.",
         changes: o.changes.map((c) => (c.kind === "finishDate" ? { ...c, label } : c)),

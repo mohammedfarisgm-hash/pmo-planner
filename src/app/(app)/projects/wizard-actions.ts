@@ -12,6 +12,7 @@ import {
   StakeholderValidationError,
 } from "@/server/stakeholders";
 import {
+  cleanUpPlanStandardItems,
   createProjectFromIntake,
   generateQuestions,
   intakeSchema,
@@ -128,6 +129,24 @@ export async function savePlanAction(
   try {
     const actor = await requireActor();
     return { ok: true, data: { plan: await savePlan(actor, projectId, plan) } };
+  } catch (e) {
+    return toError(e);
+  }
+}
+
+/** Step 3: merges duplicate standard items and gates, and removes the separate management workstream. */
+export async function cleanUpStandardItemsAction(projectId: string): Promise<
+  ActionResult<{
+    changed: boolean;
+    plan: Plan;
+    merged: string[];
+    moved: string[];
+    removedWorkstreams: string[];
+  }>
+> {
+  try {
+    const actor = await requireActor();
+    return { ok: true, data: await cleanUpPlanStandardItems(actor, projectId) };
   } catch (e) {
     return toError(e);
   }

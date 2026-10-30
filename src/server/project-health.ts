@@ -11,6 +11,7 @@ import {
   CalendarError,
   ScheduleError,
   computePlanSchedule,
+  preparationLateness,
   type Day,
   type PlanScheduleInput,
 } from "@/lib/scheduler";
@@ -190,6 +191,13 @@ export async function loadProjectHealth(
       requestedFinish: p.finishDate ? toDay(p.finishDate) : null,
       amberPct: org.ragAmberPct,
       redPct: org.ragRedPct,
+      eventAtRiskDays:
+        preparationLateness({
+          activities: current.adjusted,
+          schedule: current.schedule,
+          calendar: input.calendar,
+          startDay: input.startDay,
+        }) ?? 0,
     });
     out.set(p.id, { rag: h.rag.rag, spi: h.ev.spi, reasons: h.rag.reasons });
   }

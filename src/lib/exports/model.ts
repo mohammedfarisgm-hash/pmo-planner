@@ -1,6 +1,6 @@
 import { createCalendar, workingDaysInclusive, type Day } from "@/lib/scheduler";
 import type { Plan, DependencyType } from "@/lib/plan/types";
-import type { Rag } from "@/lib/progress/metrics";
+import { finishVarianceDays, type Rag } from "@/lib/progress/metrics";
 import type { BufferView } from "@/lib/progress/buffer";
 import type { BaselineInfo, ReadinessView, TrackingView } from "@/lib/progress/view-types";
 import type { ChangeRequestView, ChangeStatus } from "@/lib/change/view-types";
@@ -60,6 +60,10 @@ export interface ExportMeta {
   forecastFinish: Day | null;
   baselineFinish: Day | null;
   finishVarianceDays: number | null;
+  /** Working days the forecast finish is after the requested finish (null when it is not). A project in this state is RED. */
+  lateByDays: number | null;
+  /** Working days the preparation finishes after Event Day 1 of a fixed event (0: in time). */
+  eventAtRiskDays: number;
   rag: Rag | null;
   ragReasons: string[];
   spi: number | null;
@@ -197,7 +201,7 @@ export interface ExportChange {
 
 /** A fact the status deck's "Decisions needed" slide is built from. The AI may only phrase these. */
 export interface DecisionFact {
-  kind: "CHANGE_REQUEST" | "BASELINE_BLOCKER" | "RED_RISK_NO_OWNER" | "OVERDUE_GATE";
+  kind: "PLAN_LATE" | "CHANGE_REQUEST" | "BASELINE_BLOCKER" | "RED_RISK_NO_OWNER" | "OVERDUE_GATE";
   /** A complete plain sentence stating the fact, written here, never by a model. */
   text: string;
   /** What to look at: a request number, an activity code or a risk title. */
@@ -314,8 +318,17 @@ const LETTER: Record<string, "R" | "A" | "C" | "I"> = {
 const titleCase = (s: string) =>
   s.length === 0 ? "" : s.charAt(0) + s.slice(1).toLowerCase().replace(/_/g, " ");
 
+const plural = (n: number, one: string) => `${n} ${n === 1 ? one : `${one}s`}`;
+
 /** The decisions a sponsor has to take, as facts. Nothing here comes from a model. */
 export function decisionFacts(input: {
+  /** The plan misses its date: a decision for the sponsor, whether or not it was baselined that way. */
+  late?: {
+    lateByDays: number | null;
+    eventAtRiskDays: number;
+    requestedFinish: Day | null;
+    forecastFinish: Day | null;
+  };
   today: Day;
   changes: readonly ExportChange[];
   readiness: RawExportInputs["readiness"];
@@ -323,6 +336,23 @@ export function decisionFacts(input: {
   activities: readonly ExportActivity[];
 }): DecisionFact[] {
   const out: DecisionFact[] = [];
+  const late = input.late;
+  if (late && ((late.lateByDays ?? 0) > 0 || late.eventAtRiskDays > 0)) {
+    const parts: string[] = [];
+    if (late.eventAtRiskDays > 0)
+      parts.push(
+        `Event at risk: preparation finishes ${plural(late.eventAtRiskDays, "working day")} after Event Day 1.`
+      );
+    if ((late.lateByDays ?? 0) > 0)
+      parts.push(
+        `The plan finishes on ${late.forecastFinish}, ${plural(late.lateByDays!, "working day")} after the requested finish of ${late.requestedFinish}.`
+      );
+    out.push({
+      kind: "PLAN_LATE",
+      ref: "Finish",
+      text: `${parts.join(" ")} The project is red until this is decided: move the date, add resources or time, or cut scope.`,
+    });
+  }
   for (const c of input.changes.filter((x) => x.status === "PENDING"))
     out.push({
       kind: "CHANGE_REQUEST",
@@ -365,6 +395,14 @@ export function assembleExportModel(i: RawExportInputs): ExportModel {
   const depsOf = new Map(i.plan.activities.map((a) => [a.id, a.dependencies]));
   const planOf = new Map(i.plan.activities.map((a) => [a.id, a]));
   const wsText = new Map(i.plan.workstreams.map((w) => [w.id, w.description]));
+
+  // How late, in working days (the same count as the variance against the baseline).
+  const lateByDays =
+    t.metrics.forecastFinish &&
+    t.metrics.requestedFinish &&
+    t.metrics.forecastFinish > t.metrics.requestedFinish
+      ? Math.max(1, finishVarianceDays(cal, t.metrics.requestedFinish, t.metrics.forecastFinish))
+      : null;
 
   const activities: ExportActivity[] = t.rows.map((r) => {
     const days =
@@ -469,6 +507,12 @@ export function assembleExportModel(i: RawExportInputs): ExportModel {
     }));
 
   const decisions = decisionFacts({
+    late: {
+      lateByDays,
+      eventAtRiskDays: t.metrics.eventAtRiskDays,
+      requestedFinish: t.metrics.requestedFinish,
+      forecastFinish: t.metrics.forecastFinish,
+    },
     today: i.exportDate,
     changes,
     readiness: i.readiness,
@@ -507,6 +551,8 @@ export function assembleExportModel(i: RawExportInputs): ExportModel {
       forecastFinish: t.metrics.forecastFinish,
       baselineFinish: t.metrics.baselineFinish,
       finishVarianceDays: t.metrics.finishVarianceDays,
+      lateByDays,
+      eventAtRiskDays: t.metrics.eventAtRiskDays,
       rag: t.metrics.rag,
       ragReasons: t.metrics.ragReasons,
       spi: t.metrics.spi,

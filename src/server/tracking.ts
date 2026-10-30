@@ -23,6 +23,7 @@ import {
   detectConflicts,
   diffSchedules,
   eventDays,
+  preparationLateness,
   isValidDay,
   previousDatesOf,
   proposeReschedule,
@@ -371,6 +372,7 @@ export async function loadTracking(actor: Actor, projectId: string): Promise<Tra
       actualStart: dayOrNull(a.actualStart),
       actualFinish: dayOrNull(a.actualFinish),
       isCritical: f?.isCritical ?? a.isCritical,
+      atRisk: f ? f.totalFloat < 0 : false,
       dependsOn: a.predecessors.map((p) => p.predecessorId),
       startNoEarlierThan: dayOrNull(a.startNoEarlierThan),
       assigneeId: a.assigneeId,
@@ -406,6 +408,16 @@ export async function loadTracking(actor: Actor, projectId: string): Promise<Tra
   const requestedFinish =
     core.current?.feasibility.requestedFinish ??
     (c.project.finishDate ? toDay(c.project.finishDate) : null);
+  // A fixed event whose preparation cannot finish before its first day is at risk, whatever else is true.
+  const eventAtRiskDays =
+    core.current && core.scheduleInput
+      ? (preparationLateness({
+          activities: core.current.adjusted,
+          schedule: core.current.schedule,
+          calendar: core.scheduleInput.calendar,
+          startDay: core.scheduleInput.startDay,
+        }) ?? 0)
+      : 0;
   const health = healthOf({
     tracked,
     calendar: cal,
@@ -415,6 +427,7 @@ export async function loadTracking(actor: Actor, projectId: string): Promise<Tra
     requestedFinish,
     amberPct: core.org.ragAmberPct,
     redPct: core.org.ragRedPct,
+    eventAtRiskDays,
   });
   const ev = health.ev;
   const rag = core.isTracking && snapshot ? health.rag : null;
@@ -516,6 +529,7 @@ export async function loadTracking(actor: Actor, projectId: string): Promise<Tra
           ? finishVarianceDays(cal, baselineFinish, forecastFinish)
           : null,
       forecastFits: core.current?.feasibility.fits ?? null,
+      eventAtRiskDays,
       buffer: core.current
         ? bufferView({
             pct: Number(c.project.bufferPct),

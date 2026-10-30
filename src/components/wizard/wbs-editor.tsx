@@ -65,7 +65,12 @@ import {
   type PlanActivity,
   type ProcessGroup,
 } from "@/lib/plan/types";
-import { goToStepAction, savePlanAction } from "@/app/(app)/projects/wizard-actions";
+import {
+  cleanUpStandardItemsAction,
+  goToStepAction,
+  savePlanAction,
+} from "@/app/(app)/projects/wizard-actions";
+import { cleanUpStandardItems } from "@/lib/plan/cleanup";
 import { GenerationProgress, NoticeBanner, RepairsNote } from "./generation-ui";
 import { useAutosave, useGenerate } from "./use-generate";
 import { WizardShell } from "./wizard-shell";
@@ -470,6 +475,9 @@ export function WbsEditor({
   }, [errors]);
   const globalErrors = errors.filter((i) => !i.activityId);
   const stats = useMemo(() => planStats(plan), [plan]);
+  // Duplicate standard items or a separate "Project Management" workstream (what older plans have): offered to be cleaned up.
+  const cleanup = useMemo(() => cleanUpStandardItems(plan), [plan]);
+  const [cleanedUp, setCleanedUp] = useState<string[] | null>(null);
   const blocked = hasErrors(issues);
 
   const autosave = useAutosave(async () => {
@@ -492,6 +500,24 @@ export function WbsEditor({
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  async function cleanUp() {
+    setOpError(null);
+    try {
+      await autosave.flush();
+      const r = await cleanUpStandardItemsAction(projectId);
+      if (!r.ok || !r.data) throw new Error(r.error ?? "Could not clean up the plan");
+      setPlan(r.data.plan);
+      setCleanedUp([
+        ...r.data.merged,
+        ...r.data.moved.map((n) => `"${n}" moved next to the other standard items.`),
+        ...r.data.removedWorkstreams.map((n) => `The empty "${n}" workstream was removed.`),
+      ]);
+      router.refresh();
+    } catch (e) {
+      setOpError(e instanceof Error ? e.message : "Could not clean up the plan");
+    }
+  }
 
   async function generateAll() {
     setOpError(null);
@@ -646,6 +672,38 @@ export function WbsEditor({
                 ))}
                 {globalErrors.length === 0 && <div>See the highlighted activities below.</div>}
               </div>
+            )}
+            {canEdit && cleanup.changed && (
+              <section
+                aria-label="Clean up standard items"
+                data-testid="cleanup-standard-items"
+                className="space-y-2 rounded-md border border-amber-300 bg-amber-50 p-3 text-sm text-amber-950 dark:bg-amber-950 dark:text-amber-100"
+              >
+                <p className="font-medium">
+                  This plan has standard items that appear more than once.
+                </p>
+                <ul className="list-disc pl-5">
+                  {cleanup.merged.map((m) => (
+                    <li key={m}>{m}</li>
+                  ))}
+                  {cleanup.removedWorkstreams.map((w) => (
+                    <li key={w}>The separate &quot;{w}&quot; workstream would be removed.</li>
+                  ))}
+                </ul>
+                <Button
+                  type="button"
+                  size="sm"
+                  disabled={gen.busy || pending}
+                  onClick={() => void cleanUp()}
+                >
+                  Clean up standard items
+                </Button>
+              </section>
+            )}
+            {cleanedUp && cleanedUp.length > 0 && (
+              <p role="status" className="text-sm" data-testid="cleanup-done">
+                Cleaned up: {cleanedUp.join(" ")}
+              </p>
             )}
             <DndContext
               id="wbs-dnd"

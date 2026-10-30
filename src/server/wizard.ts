@@ -15,6 +15,7 @@ import { CURRENCIES, PM_POSITIONS, PROJECT_SCALES, PROJECT_TYPES } from "@/lib/p
 import { hasErrors, renumber, validatePlan, isNewId } from "@/lib/plan/ops";
 import { STANDARD_KEYS } from "@/lib/plan/standard";
 import { reduceTransitive } from "@/lib/plan/reduce";
+import { cleanUpStandardItems } from "@/lib/plan/cleanup";
 import { syncExecutionActivities } from "@/lib/plan/execution";
 import { planSchema, type Plan } from "@/lib/plan/types";
 import { buildContext } from "@/lib/ai/capabilities/context";
@@ -482,6 +483,42 @@ export async function savePlan(
     }
   });
   return loadPlan(actor, projectId);
+}
+
+/**
+ * "Clean up standard items": merges duplicate PMBOK items and gates and removes the separate "Project Management"
+ * workstream that older plans have (see `cleanUpStandardItems`). Only while the plan can still be edited: a baselined plan is
+ * changed through a change request. The plan is saved through `savePlan`, so every plan check still applies.
+ */
+export async function cleanUpPlanStandardItems(actor: Actor, projectId: string) {
+  const project = await loadEditable(actor, projectId);
+  const before = await loadPlan(actor, projectId);
+  const result = cleanUpStandardItems(before);
+  if (!result.changed)
+    return { changed: false, plan: before, merged: [], moved: [], removedWorkstreams: [] };
+  const saved = await savePlan(actor, projectId, result.plan, { audit: false });
+  await writeAudit({
+    organizationId: actor.organizationId,
+    userId: actor.userId,
+    entityType: "PlanCleanup",
+    entityId: project.id,
+    action: "UPDATE",
+    before: { activities: before.activities.length, workstreams: before.workstreams.length },
+    after: {
+      activities: result.plan.activities.length,
+      workstreams: result.plan.workstreams.length,
+      merged: result.merged,
+      moved: result.moved,
+      removedWorkstreams: result.removedWorkstreams,
+    },
+  });
+  return {
+    changed: true,
+    plan: saved,
+    merged: result.merged,
+    moved: result.moved,
+    removedWorkstreams: result.removedWorkstreams,
+  };
 }
 
 // ---------------- AI generation of the plan ----------------
