@@ -41,6 +41,8 @@ export default defineConfig({
       // The app's "today" (see src/lib/clock.ts) is fixed so overdue lists, the SPI, RAG and the Gantt
       // today marker are deterministic. A Monday inside the 2027 windows the tests seed.
       APP_FIXED_TODAY: "2027-04-12",
+      // Test mode: the only thing that lets the app honour APP_FIXED_TODAY (src/lib/clock.ts).
+      APP_E2E: "1",
     },
   },
 });

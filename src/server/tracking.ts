@@ -540,6 +540,7 @@ export async function loadTracking(actor: Actor, projectId: string): Promise<Tra
       buffer: core.current
         ? bufferView({
             pct: Number(c.project.bufferPct),
+            preparationBasis: fixedDate,
             bufferBefore: core.current.bufferBefore,
             tailBuffer: core.current.tailBuffer,
             gateName: (id) => c.plan.activities.find((a) => a.id === id)?.name ?? "a gate",
@@ -551,6 +552,7 @@ export async function loadTracking(actor: Actor, projectId: string): Promise<Tra
       baselineBuffer: core.baseline
         ? bufferView({
             pct: core.baseline.snapshot.buffer.pct,
+            preparationBasis: fixedDate,
             bufferBefore: core.baseline.snapshot.buffer.bufferBefore,
             tailBuffer: core.baseline.snapshot.buffer.tailBuffer,
             gateName: (id) =>

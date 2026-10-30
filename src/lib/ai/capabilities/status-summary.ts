@@ -41,6 +41,13 @@ interface Finalized {
 
 const clean = (s: string) => stripControl(s).trim();
 
+/** True when a summary carries the Mock provider's placeholder wording (it must never reach an export). */
+export function hasMockText(text: DeckText): boolean {
+  return [text.headline, text.summary, ...text.highlights, ...text.nextSteps].some((t) =>
+    /mock/i.test(t)
+  );
+}
+
 /**
  * Checks and cleans a schema-valid model answer. Throws (so the model is asked again) when it states a number
  * or date that is not in the facts.
@@ -84,6 +91,14 @@ export async function statusSummary(
     finalize: (out) => finalizeStatusSummary(facts, out),
     template: () => ({ text: templateStatusText(facts), phrasings: [] }),
   });
+  // The Mock provider's text is for development only: an export never carries it. Use the deterministic text instead.
+  if (r.source === "ai" && (r.providerId === "MOCK" || hasMockText(r.data.text))) {
+    return {
+      text: templateStatusText(facts),
+      decisions: applyDecisionPhrasing(facts, []),
+      source: "template",
+    };
+  }
   const decisions = applyDecisionPhrasing(facts, r.data.phrasings);
   return r.source === "ai"
     ? { text: r.data.text, decisions, source: "ai", provider: r.providerId }

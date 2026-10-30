@@ -50,13 +50,17 @@ const build = (m = model, decisions = applyDecisionPhrasing(facts, []), t = text
 describe("decisions are facts", () => {
   it("come from pending change requests, open baseline blockers, critical risks without an owner and overdue gates", () => {
     expect(new Set(model.decisions.map((d) => d.kind))).toEqual(
-      new Set(["CHANGE_REQUEST", "BASELINE_BLOCKER", "RED_RISK_NO_OWNER", "OVERDUE_GATE"])
+      new Set(["CHANGE_REQUEST", "REPLAN_CONFIRM", "RED_RISK_NO_OWNER", "OVERDUE_GATE"])
     );
     const byKind = (k: string) => model.decisions.filter((d) => d.kind === k);
     expect(byKind("CHANGE_REQUEST")).toHaveLength(1); // only the pending one
     expect(byKind("CHANGE_REQUEST")[0].text).toContain('#4 "Add a sponsor briefing"');
     expect(byKind("RED_RISK_NO_OWNER").map((d) => d.ref)).toEqual(["Venue double-booked"]); // the owned and the lower-score risks are not here
-    expect(byKind("BASELINE_BLOCKER")[0].text).toContain("3 activities have moved");
+    // Drift is a re-plan waiting for confirmation, not a "baseline blocker".
+    expect(byKind("REPLAN_CONFIRM")[0].text).toMatch(
+      /^Re-plan needs confirming: 3 activities have moved/
+    );
+    expect(model.decisions.some((d) => d.text.startsWith("Baseline blocker"))).toBe(false);
     expect(byKind("OVERDUE_GATE").length).toBeGreaterThan(0);
     expect(byKind("OVERDUE_GATE")[0].text).toMatch(/was due on 2027-04-01 and is not approved/);
   });
@@ -329,5 +333,36 @@ describe("PowerPoint status deck", () => {
     m.meta.projectName = 'A & B <Launch> "x"\u0001';
     const pptx = await parsePptx(await build(m));
     expect(pptx.slides[0]).toContain('A & B <Launch> "x"');
+  });
+});
+
+describe("other readiness blockers keep the baseline-blocker wording", () => {
+  it("a RACI problem is a baseline blocker; only drift is 'Re-plan needs confirming'", () => {
+    const m = sampleModel();
+    const facts = decisionFacts({
+      today: "2027-03-07",
+      changes: [],
+      risks: [],
+      activities: m.activities,
+      readiness: {
+        blockers: [
+          {
+            kind: "RACI",
+            message: "Activity 1.1 has no Accountable person.",
+            fixIn: "raci",
+            activityIds: [],
+          },
+          {
+            kind: "PENDING_REPLAN",
+            message: "2 activities have moved.",
+            fixIn: "replan",
+            activityIds: [],
+          },
+        ],
+      },
+    });
+    expect(facts.map((d) => d.kind)).toEqual(["BASELINE_BLOCKER", "REPLAN_CONFIRM"]);
+    expect(facts[0].text).toBe("Baseline blocker: Activity 1.1 has no Accountable person.");
+    expect(facts[1].text).toBe("Re-plan needs confirming: 2 activities have moved.");
   });
 });

@@ -35,6 +35,8 @@ export interface ExportMeta {
   budgetAmount: number | null;
   scale: string;
   pmPosition: string;
+  /** The project's owner: the project manager named on the charter. */
+  projectManager: string;
   /** What the sponsor asked to be constrained and delivered (intake answers), for the charter summary. */
   constraints: string;
   deliverables: string;
@@ -204,7 +206,13 @@ export interface ExportChange {
 
 /** A fact the status deck's "Decisions needed" slide is built from. The AI may only phrase these. */
 export interface DecisionFact {
-  kind: "PLAN_LATE" | "CHANGE_REQUEST" | "BASELINE_BLOCKER" | "RED_RISK_NO_OWNER" | "OVERDUE_GATE";
+  kind:
+    | "PLAN_LATE"
+    | "CHANGE_REQUEST"
+    | "BASELINE_BLOCKER"
+    | "REPLAN_CONFIRM"
+    | "RED_RISK_NO_OWNER"
+    | "OVERDUE_GATE";
   /** A complete plain sentence stating the fact, written here, never by a model. */
   text: string;
   /** What to look at: a request number, an activity code or a risk title. */
@@ -248,6 +256,7 @@ export interface RawExportInputs {
     budgetAmount: number | null;
     scale: string;
     pmPosition: string;
+    ownerName: string;
     constraints: string;
     deliverables: string;
     startDate: Day | null;
@@ -364,7 +373,12 @@ export function decisionFacts(input: {
       }).`,
     });
   for (const b of input.readiness?.blockers ?? [])
-    out.push({ kind: "BASELINE_BLOCKER", ref: b.kind, text: `Baseline blocker: ${b.message}` });
+    // Drift on a baselined project is not blocking a baseline: it is a re-plan waiting to be confirmed.
+    out.push(
+      b.kind === "PENDING_REPLAN"
+        ? { kind: "REPLAN_CONFIRM", ref: b.kind, text: `Re-plan needs confirming: ${b.message}` }
+        : { kind: "BASELINE_BLOCKER", ref: b.kind, text: `Baseline blocker: ${b.message}` }
+    );
   for (const r of input.risks.filter(
     (x) => x.level === "CRITICAL" && x.status !== "CLOSED" && x.ownerRole.trim() === ""
   ))
@@ -536,6 +550,7 @@ export function assembleExportModel(i: RawExportInputs): ExportModel {
       budgetAmount: i.project.budgetAmount,
       scale: titleCase(i.project.scale),
       pmPosition: i.project.pmPosition,
+      projectManager: i.project.ownerName,
       constraints: i.project.constraints,
       deliverables: i.project.deliverables,
       startDate: i.project.startDate,

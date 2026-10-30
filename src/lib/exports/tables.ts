@@ -433,7 +433,8 @@ function timelineTable(m: ExportModel): ExportTable {
       date: null,
       note: `${preparationCountText(t.preparation)} ${PREPARATION_COUNT_EXPLAINED}`,
     });
-  add("Requested finish", t.requestedFinish);
+  // A fixed-date event has no finish target: its finish is only calculated, so no "Requested finish" row.
+  if (t.dateMode !== "event") add("Requested finish", t.requestedFinish);
   // The last activity ends before the finish when contingency is carried at the end: say so, so no date looks wrong.
   if (t.buffer?.lastActivityFinish) add("Last activity finishes", t.buffer.lastActivityFinish);
   add(

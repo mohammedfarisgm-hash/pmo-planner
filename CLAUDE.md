@@ -454,6 +454,11 @@ Detailed history, decisions, known bugs and the next-phase starting point are in
 - **Arabic/RTL is not done** (Phase 10): the PDF and deck writers take a `dir`, labels are English and no Arabic font is bundled.
 - Tests: `tests/unit/exports/`, `tests/integration/exports.test.ts`, `tests/e2e/exports.spec.ts`; helpers `tests/helpers/export-model.ts` (a realistic model without a database, plus the formula-injection payloads), `pdf-text.ts`, `pptx-text.ts`. The files are read back with real parsers (exceljs, csv-parse, fast-xml-parser, pdf.js, jszip). They have NOT been opened in Excel, PowerPoint, Adobe Reader or MS Project.
 
+## 25. Clock and export rules (after the export review)
+
+- **The fixed test clock is test-mode only.** `APP_FIXED_TODAY` works only with `APP_E2E=1` (set only by `playwright.config.ts`) or under Vitest, never in production; outside that it is ignored and a red banner shows (`strayFixedClock`). Never start a dev or production server with it. `fixToday`/`setClock` throw outside test mode.
+- Excel WBS cells are text (`@`). A fixed-date event's Timeline has no "Requested finish" row. `BufferView.of` says what the contingency % is of. An export never carries Mock provider text (`statusSummary` falls back to the template). Re-plan drift in the decisions list is "Re-plan needs confirming". The charter's project manager is the owner's name. PDF RACI headers are never cut: long names use codes with a legend; pages are balanced. See docs/PROGRESS.md section 1p.
+
 ## 24. Fixed-date feasibility (event projects)
 
 - With fixed event dates there is **no finish target**: the finish is calculated. The derived "requested finish" (F*) is internal only; never show or compare against it (`requestedFinish` is null in tracking/exports for such projects).

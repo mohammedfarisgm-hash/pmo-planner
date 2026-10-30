@@ -248,7 +248,7 @@ export function ScheduleStep({
               )}
               <Stat label="Event ends" value={fmt(view.event.finish)} />
               <Stat
-                label={`Contingency needs (${view.bufferPct}%)`}
+                label={`Contingency needs (${view.bufferPct}% of the preparation path)`}
                 value={
                   amber
                     ? `${days(f!.contingencyDays)}, short by ${f!.contingencyShortDays}`

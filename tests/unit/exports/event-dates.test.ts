@@ -25,7 +25,6 @@ describe("Excel and CSV carry the event dates", () => {
         "Event start",
         "Event finish",
         "Date flexible",
-        "Requested finish",
       ])
     );
     expect(t.rows.filter((r) => String(r.item).includes("Execute Day"))).toHaveLength(2);

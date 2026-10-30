@@ -233,6 +233,7 @@ export function sampleModel(opts: { evil?: boolean } = {}): ExportModel {
   const tail = { start: tailStart, finish: nextWorkingDay(cal, addCalendarDays(tailStart, 1)) };
   const tailBuffer = {
     pct: 10,
+    of: "preparation path" as const,
     totalDays: 5,
     beforeGates: [{ name: "Plan Approval", days: 3 }],
     tailDays: 2,
@@ -257,6 +258,7 @@ export function sampleModel(opts: { evil?: boolean } = {}): ExportModel {
       budgetAmount: 250000,
       scale: "Medium",
       pmPosition: "Project Manager",
+      projectManager: "Priya Manager",
       constraints: "Venue must be available on the event dates.",
       deliverables: "A two-day conference with registration and an agenda.",
       startDate: SAMPLE_START,

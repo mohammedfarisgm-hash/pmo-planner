@@ -535,6 +535,8 @@ describe("PowerPoint status deck from a real project", () => {
     expect(pptx.slides[0]).toContain("Baseline version: v2");
     expect(pptx.slides[0]).toContain("Export date: 2027-03-07");
     for (const sl of pptx.slides.slice(1)) expect(sl).toContain("Baseline v2");
+    // The Mock provider (development only) must never put its placeholder text into an export.
+    expect(pptx.slides.join(" ")).not.toMatch(/mock/i);
 
     // The decisions slide is the model's facts: the pending request, and the critical risk with no owner.
     const model = await loadExportModel(viewer, projectId);

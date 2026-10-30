@@ -14,6 +14,7 @@ import {
   renderToBuffer,
 } from "@react-pdf/renderer";
 import { PREPARATION_COUNT_EXPLAINED, preparationCountText } from "@/lib/progress/feasibility-text";
+import { balancedPages, raciHeaders } from "@/lib/exports/raci-layout";
 import { stripControl } from "@/lib/exports/sanitize";
 import type { ExportActivity, ExportModel } from "@/lib/exports/model";
 import { predecessorText } from "@/lib/exports/tables";
@@ -225,7 +226,7 @@ function Charter({ model, dir }: { model: ExportModel; dir: Dir }) {
       <Fact k="Project" v={m.projectName} />
       <Fact k="Type" v={m.projectType} />
       <Fact k="Scale" v={m.scale} />
-      <Fact k="Project manager" v={m.pmPosition} />
+      <Fact k="Project manager" v={m.projectManager} />
       <Fact k="Budget" v={fmtMoney(m.budgetAmount, m.currency)} />
       <Fact k="Earliest start" v={m.startDate ?? ""} />
       <EventFact m={m} />
@@ -542,10 +543,10 @@ const RACI_PER_PAGE = 30;
 
 function Raci({ model, dir }: { model: ExportModel; dir: Dir }) {
   const sts = model.raci.stakeholders;
-  const pages: (typeof model.raci.activities)[] = [];
-  for (let i = 0; i < model.raci.activities.length; i += RACI_PER_PAGE)
-    pages.push(model.raci.activities.slice(i, i + RACI_PER_PAGE));
-  if (pages.length === 0) pages.push([]);
+  const headers = raciHeaders(sts.map((x) => x.name));
+  const legend = headers.filter((h) => h.full !== null);
+  // Pages are balanced so the last one is never a single orphan row.
+  const pages = balancedPages(model.raci.activities, RACI_PER_PAGE);
   return (
     <>
       {pages.map((chunk, pi) => (
@@ -565,8 +566,8 @@ function Raci({ model, dir }: { model: ExportModel; dir: Dir }) {
             cols={[
               { header: "WBS", weight: 0.6 },
               { header: "Activity", weight: 3 },
-              ...sts.map((x) => ({
-                header: x.name.slice(0, 14),
+              ...sts.map((x, i) => ({
+                header: headers[i].label,
                 weight: 0.8,
                 align: "center" as const,
               })),
@@ -577,6 +578,11 @@ function Raci({ model, dir }: { model: ExportModel; dir: Dir }) {
               ...sts.map((x) => model.raci.letters[`${a.id}|${x.id}`] ?? ""),
             ])}
           />
+          {pi === pages.length - 1 && legend.length > 0 && (
+            <Text style={[s.p, s.muted]}>
+              {legend.map((h) => `${h.label} = ${h.full}`).join("; ")}
+            </Text>
+          )}
         </Section>
       ))}
     </>

@@ -77,6 +77,10 @@ export async function loadExportModel(actor: Actor, projectId: string): Promise<
         select: { name: true, logoUrl: true },
       }),
     ]);
+  const owner = await prisma.user.findUniqueOrThrow({
+    where: { id: project.ownerId },
+    select: { name: true },
+  });
   return assembleExportModel({
     project: {
       id: project.id,
@@ -87,6 +91,7 @@ export async function loadExportModel(actor: Actor, projectId: string): Promise<
       budgetAmount: project.budgetAmount === null ? null : Number(project.budgetAmount),
       scale: project.scale,
       pmPosition: project.pmPosition,
+      ownerName: owner.name,
       constraints: project.constraints ?? "",
       deliverables: project.deliverables ?? "",
       startDate: project.startDate ? toDay(project.startDate) : null,

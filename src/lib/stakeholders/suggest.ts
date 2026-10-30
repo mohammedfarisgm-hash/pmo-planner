@@ -449,6 +449,14 @@ export interface MappedSuggestions {
   notes: string[];
 }
 
+/** A model sometimes answers with the column's own label ("Role"): that says nothing, so the role's name is used. */
+export function realRoleTitle(title: string, fallback: string): string {
+  const t = title.trim();
+  return ["", "role", "title", "role title", "n/a", "tbd", "unknown"].includes(t.toLowerCase())
+    ? fallback
+    : t;
+}
+
 const clamp = (n: number) => Math.min(5, Math.max(1, Math.round(n)));
 
 /**
@@ -483,7 +491,7 @@ export function stakeholdersFromAI(
     rows.push({
       id: newStakeholderId(),
       name,
-      roleTitle: s.roleTitle.trim(),
+      roleTitle: realRoleTitle(s.roleTitle, name),
       isExternal: lib ? lib.external : s.isExternal,
       power,
       interest,

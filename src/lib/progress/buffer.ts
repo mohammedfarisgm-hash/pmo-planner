@@ -9,8 +9,10 @@ import { addCalendarDays, nextWorkingDay, type Day, type WorkCalendar } from "@/
  * quotes the projected finish disagree by exactly those days. \`BufferView\` is that line, shown in every export.
  */
 export interface BufferView {
-  /** The buffer as a percentage of the critical path. */
+  /** The buffer as a percentage of the critical path, or (fixed-date event) of the preparation path. */
   pct: number;
+  /** What the percentage is of: the whole critical path, or the preparation path up to Go-Live Approval. */
+  of: "critical path" | "preparation path";
   /** Working days of contingency in total. */
   totalDays: number;
   /** Contingency placed in front of approval gates (those gates are later by this much). */
@@ -28,6 +30,8 @@ export interface BufferView {
 
 export function bufferView(input: {
   pct: number;
+  /** A fixed-date event: the percentage is of the preparation path. */
+  preparationBasis?: boolean;
   bufferBefore: Readonly<Record<string, number>>;
   tailBuffer: number;
   gateName: (id: string) => string;
@@ -44,6 +48,7 @@ export function bufferView(input: {
   const hasTail = tail > 0 && !!input.lastActivityFinish && !!input.projectedFinish;
   return {
     pct: input.pct,
+    of: input.preparationBasis ? "preparation path" : "critical path",
     totalDays,
     beforeGates,
     tailDays: tail,
@@ -70,5 +75,5 @@ export function bufferText(b: BufferView | null): string {
     parts.push(
       `${days(b.tailDays)} at the end of the project${b.tailStart && b.tailFinish ? `, ${b.tailStart} to ${b.tailFinish}` : ""}`
     );
-  return `${days(b.totalDays)} of contingency (${b.pct}% of the critical path): ${parts.join("; ")}.`;
+  return `${days(b.totalDays)} of contingency (${b.pct}% of the ${b.of}): ${parts.join("; ")}.`;
 }

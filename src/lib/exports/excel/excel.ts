@@ -32,6 +32,8 @@ function put(cell: ExcelJS.Cell, column: ExportColumn, value: CellValue) {
       break;
     default:
       cell.value = safeText(String(value));
+      // WBS codes such as 1.10 must stay text: a text number format keeps Excel from reading them as the number 1.1.
+      if (column.key === "code") cell.numFmt = "@";
   }
 }
 
@@ -49,6 +51,7 @@ export async function buildWorkbook(model: ExportModel): Promise<Buffer> {
   const facts: [string, CellValue][] = [
     ["Project", m.projectName],
     ["Organization", m.organizationName],
+    ["Project manager", m.projectManager],
     ["Export date", m.exportDate],
     ["Baseline version", m.baselineVersion ? `v${m.baselineVersion}` : "No baseline yet"],
     ["Project status", m.status],

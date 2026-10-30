@@ -6,12 +6,24 @@ import { logoutAction } from "@/app/(auth)/actions";
 import { requireActor } from "@/lib/auth/session";
 import { hasOrgPermission } from "@/lib/auth/permissions";
 import { getOrgSettings } from "@/server/org-settings";
+import { strayFixedClock } from "@/lib/clock";
 
 export default async function AppLayout({ children }: { children: React.ReactNode }) {
   const actor = await requireActor();
   const org = await getOrgSettings(actor);
+  const stray = strayFixedClock();
   return (
     <div className="min-h-screen">
+      {stray && (
+        <div
+          role="status"
+          data-testid="test-clock-warning"
+          className="bg-red-700 px-6 py-2 text-sm font-semibold text-white"
+        >
+          Warning: APP_FIXED_TODAY={stray} is set but is ignored (it only works in test mode). This
+          server uses the real date. Remove it from the environment.
+        </div>
+      )}
       <header className="flex items-center justify-between border-b px-6 py-3">
         <nav className="flex flex-wrap items-center gap-4 text-sm" aria-label="Main">
           <Link href="/dashboard" className="flex items-center gap-2 font-semibold">

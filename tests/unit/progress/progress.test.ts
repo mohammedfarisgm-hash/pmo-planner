@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { fixToday, resetClock, setClock, todayDay } from "@/lib/clock";
 import { createCalendar } from "@/lib/scheduler";
 import {
@@ -19,6 +19,7 @@ describe("clock", () => {
   afterEach(() => {
     resetClock();
     delete process.env.APP_FIXED_TODAY;
+    vi.unstubAllEnvs();
   });
   it("can be fixed, so 'today' is deterministic", () => {
     fixToday("2027-06-15");
