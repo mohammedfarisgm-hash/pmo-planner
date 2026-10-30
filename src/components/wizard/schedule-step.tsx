@@ -12,7 +12,12 @@ import {
   saveScheduleAction,
   setGateApproverAction,
 } from "@/app/(app)/projects/schedule-actions";
-import type { FeasibilityOption, ScheduleView } from "@/lib/scheduler";
+import type { FeasibilityOption, LatestSafeStart, ScheduleView } from "@/lib/scheduler";
+import {
+  contingencyShortText,
+  eventAtRiskText,
+  feasibilityState,
+} from "@/lib/progress/feasibility-text";
 import { describeWeekend } from "./timeline-step";
 import { WizardShell } from "./wizard-shell";
 
@@ -26,12 +31,20 @@ const fmt = (day: string) =>
   });
 const days = (n: number) => `${n} working day${n === 1 ? "" : "s"}`;
 
-function Stat({ label, value, tone }: { label: string; value: string; tone?: "bad" | "good" }) {
+function Stat({
+  label,
+  value,
+  tone,
+}: {
+  label: string;
+  value: string;
+  tone?: "bad" | "good" | "warn";
+}) {
   return (
     <div className="rounded-md border p-3">
       <div className="text-muted-foreground text-xs">{label}</div>
       <div
-        className={`text-base font-semibold ${tone === "bad" ? "text-red-600" : tone === "good" ? "text-green-700 dark:text-green-500" : ""}`}
+        className={`text-base font-semibold ${tone === "bad" ? "text-red-600" : tone === "warn" ? "text-amber-700 dark:text-amber-400" : tone === "good" ? "text-green-700 dark:text-green-500" : ""}`}
       >
         {value}
       </div>
@@ -51,14 +64,43 @@ function previewText(o: FeasibilityOption, hasEvent: boolean): string {
   return `Saves ${days(p.savedDays)} but is still ${days(p.shortfallDays)} too long (finishes ${fmt(p.projectedFinish)}).`;
 }
 
-/** The last working day work can start and still be ready in time. */
+/** One latest-safe-start date, in words. */
+export function safeStartText(s: LatestSafeStart, fmtDay: (d: string) => string): string {
+  if (s.status === "late") return "Already too late";
+  if (s.status === "ok" && s.day)
+    return s.beforeEarliest ? `${fmtDay(s.day)} (before your earliest start)` : fmtDay(s.day);
+  return "n/a";
+}
+
+/** The last working day work can start and still be ready in time: with no contingency, and with all of it. */
 function SafeStart({ view }: { view: ScheduleView }) {
-  const s = view.latestSafeStart;
-  if (s.status === "na") return null;
-  return s.status === "ok" && s.day ? (
-    <Stat label="Latest safe start" value={fmt(s.day)} />
-  ) : (
-    <Stat label="Latest safe start" value="Already too late" tone="bad" />
+  const { withoutContingency: bare, withContingency: full } = view.latestSafeStart;
+  if (bare.status === "na") return null;
+  return (
+    <>
+      <Stat
+        label="Latest safe start, without contingency"
+        value={safeStartText(bare, fmt)}
+        tone={bare.status === "late" ? "bad" : undefined}
+      />
+      <Stat
+        label="Latest safe start, with full contingency"
+        value={
+          bare.status === "late"
+            ? safeStartText(bare, fmt)
+            : full.status === "late"
+              ? "Not within a year of your earliest start"
+              : safeStartText(full, fmt)
+        }
+        tone={
+          full.beforeEarliest
+            ? "warn"
+            : bare.status === "late" || full.status === "late"
+              ? "bad"
+              : undefined
+        }
+      />
+    </>
   );
 }
 
@@ -154,6 +196,9 @@ export function ScheduleStep({
     );
 
   const fits = f!.fits;
+  // Two different problems: the preparation is late (red), or it is in time but the contingency does not fully fit (amber).
+  const state = feasibilityState(f!);
+  const amber = state === "contingency";
   return (
     <WizardShell
       projectId={projectId}
@@ -179,29 +224,39 @@ export function ScheduleStep({
               <Stat
                 label="Go-Live Approval"
                 value={view.event.goLiveDate ? fmt(view.event.goLiveDate) : "n/a"}
-                tone={view.event.ready === false ? "bad" : "good"}
+                tone={state === "late" ? "bad" : "good"}
               />
               <Stat label="Event starts" value={fmt(view.event.start)} />
-              <Stat
-                label={view.event.ready === false ? "Late by" : "Ready before the event"}
-                value={
-                  view.event.preparationLateDays > 0
-                    ? days(view.event.preparationLateDays)
-                    : view.event.spareDays === null
-                      ? "n/a"
-                      : days(Math.abs(view.event.spareDays))
-                }
-                tone={view.event.ready === false ? "bad" : "good"}
-              />
+              {state === "late" ? (
+                <Stat
+                  label="Preparation finishes after Event Day 1 by"
+                  value={days(f!.preparationLateDays)}
+                  tone="bad"
+                />
+              ) : (
+                <Stat
+                  label="Ready with"
+                  value={`${days(f!.spareDays)} to spare`}
+                  tone={amber ? "warn" : "good"}
+                />
+              )}
               <Stat label="Event ends" value={fmt(view.event.finish)} />
+              <Stat
+                label={`Contingency needs (${view.bufferPct}%)`}
+                value={
+                  amber
+                    ? `${days(f!.contingencyDays)}, short by ${f!.contingencyShortDays}`
+                    : days(f!.contingencyDays)
+                }
+                tone={amber ? "warn" : undefined}
+              />
               <SafeStart view={view} />
               <Stat
-                label={fits ? "Projected finish" : "Would finish"}
+                label="Calculated finish"
                 value={fmt(f!.projectedFinish)}
-                tone={fits ? "good" : "bad"}
+                tone={state === "late" ? "bad" : amber ? "warn" : "good"}
               />
               <Stat label="Critical path" value={days(f!.criticalPathDays)} />
-              <Stat label={`Buffer (${view.bufferPct}%)`} value={days(f!.bufferDays)} />
             </>
           ) : view.mode === "none" ? (
             <>
@@ -236,33 +291,50 @@ export function ScheduleStep({
           <section
             role="alert"
             aria-labelledby="feas-h"
-            data-testid="feasibility-warning"
-            className="space-y-4 rounded-md border border-red-300 bg-red-50 p-4 text-red-950 dark:border-red-800 dark:bg-red-950/30 dark:text-red-100"
+            data-testid={amber ? "contingency-warning" : "feasibility-warning"}
+            className={
+              amber
+                ? "space-y-4 rounded-md border border-amber-300 bg-amber-50 p-4 text-amber-950 dark:border-amber-800 dark:bg-amber-950/30 dark:text-amber-100"
+                : "space-y-4 rounded-md border border-red-300 bg-red-50 p-4 text-red-950 dark:border-red-800 dark:bg-red-950/30 dark:text-red-100"
+            }
           >
-            {view.event && view.event.preparationLateDays > 0 && (
+            {view.event && state === "late" && (
               <p
                 data-testid="event-at-risk"
                 className="rounded-md bg-red-800 p-3 text-base font-semibold text-white"
               >
-                Event at risk: preparation finishes {days(view.event.preparationLateDays)} after
-                Event Day 1{view.event.days.length > 0 ? ` (${fmt(view.event.days[0])})` : ""}.
+                {eventAtRiskText(f!.preparationLateDays)}
+                {view.event.days.length > 0
+                  ? ` Event Day 1 is ${fmt(view.event.days[0])}.`
+                  : ""}{" "}
                 Event Day 1 and the work it waits for are shown in red on the chart.
+              </p>
+            )}
+            {view.event && amber && (
+              <p
+                data-testid="contingency-short"
+                className="rounded-md bg-amber-700 p-3 text-base font-semibold text-white"
+              >
+                {contingencyShortText({
+                  spareDays: f!.spareDays,
+                  neededDays: f!.contingencyDays,
+                  shortDays: f!.contingencyShortDays,
+                })}
               </p>
             )}
             <div>
               <h2 id="feas-h" className="text-lg font-semibold">
                 {view.event
-                  ? "This plan is not ready in time for the event"
+                  ? amber
+                    ? "Ready in time, but the contingency does not fully fit"
+                    : "This plan is not ready in time for the event"
                   : "This plan does not fit your dates"}
               </h2>
               {view.event ? (
                 <p>
-                  Go-Live Approval is planned for{" "}
-                  {view.event.goLiveDate ? fmt(view.event.goLiveDate) : "a later date"}, but the
-                  event starts on {fmt(view.event.start)}
-                  {view.event.spareDays !== null &&
-                    `: ${days(Math.abs(view.event.spareDays))} too late`}
-                  . At this pace the project finishes on {fmt(f!.projectedFinish)}.
+                  {amber
+                    ? `The preparation finishes before Event Day 1. With the whole contingency the project would finish on ${fmt(f!.projectedFinish)}.`
+                    : `Go-Live Approval is planned for ${view.event.goLiveDate ? fmt(view.event.goLiveDate) : "a later date"}, after the event starts on ${fmt(view.event.start)}. At this pace the project finishes on ${fmt(f!.projectedFinish)}.`}
                 </p>
               ) : (
                 <p>

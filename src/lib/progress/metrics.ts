@@ -1,5 +1,6 @@
 import { addCalendarDays, workingDaysBetween, type Day, type WorkCalendar } from "@/lib/scheduler";
 import type { ProgressStatus } from "./rules";
+import { contingencyShortText, eventAtRiskText } from "./feasibility-text";
 
 /**
  * Dashboard numbers. Pure; "today" is always a parameter (see `src/lib/clock.ts`), so every figure is
@@ -78,6 +79,8 @@ export interface RagInput {
   redPct: number;
   /** Working days the preparation finishes after Event Day 1, when the event is fixed (0 or left out: in time). */
   eventAtRiskDays?: number;
+  /** Preparation in time but the contingency does not fully fit: AMBER. */
+  contingencyShort?: { spareDays: number; neededDays: number; shortDays: number } | null;
 }
 
 export interface RagResult {
@@ -105,10 +108,8 @@ export function ragStatus(i: RagInput): RagResult {
         `Schedule performance is ${i.spi.toFixed(2)} (below ${(i.amberPct / 100).toFixed(2)}).`
       );
   }
-  if ((i.eventAtRiskDays ?? 0) > 0)
-    red.push(
-      `Event at risk: preparation finishes ${i.eventAtRiskDays} working day${i.eventAtRiskDays === 1 ? "" : "s"} after Event Day 1.`
-    );
+  if ((i.eventAtRiskDays ?? 0) > 0) red.push(eventAtRiskText(i.eventAtRiskDays as number));
+  if (i.contingencyShort) amber.push(contingencyShortText(i.contingencyShort));
   if (i.forecastFinish && i.requestedFinish && i.forecastFinish > i.requestedFinish)
     red.push(
       `The forecast finish ${i.forecastFinish} is after the requested finish ${i.requestedFinish}.`

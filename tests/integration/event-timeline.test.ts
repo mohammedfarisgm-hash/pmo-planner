@@ -307,9 +307,10 @@ describe("the first baseline freezes the finish", () => {
     const p = await row(id);
     expect(day(p.finishDate)).toBe(worked);
     expect(p.status).toBe("BASELINED");
-    // Tracking and the schedule agree on it, and it no longer follows the plan.
+    // A fixed event has no finish target: tracking compares nothing against it. It is still frozen on the project.
     const tracking = await loadTracking(pm, id);
-    expect(tracking.metrics.requestedFinish).toBe(worked);
+    expect(tracking.metrics.requestedFinish).toBeNull();
+    expect(tracking.metrics.fixedDate).toBe(true);
     expect(tracking.metrics.forecastFinish! <= worked).toBe(true);
     await expect(saveTimeline(pm, id, timeline(SOON))).rejects.toBeInstanceOf(ForbiddenError);
     expect(day((await row(id)).eventStartDate)).toBe("2028-03-05");

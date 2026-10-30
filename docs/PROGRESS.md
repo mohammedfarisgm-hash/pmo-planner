@@ -324,6 +324,17 @@ The user reviewed the PDF, Excel, PPTX and MS Project exports of "Annual Partner
 - **Mutation checks:** 12 guards broken by hand, 11 caught. The survivor ("clean-up only while the plan can be edited") is equivalent: `savePlan` repeats the same check.
 - **Known limits:** a late event's execution days keep the event's dates while the work before them is shown later (that is the point: the conflict is the negative float, the red bars and the banner); the clean-up does not try to guess which of two differently named gates is "the" closing gate beyond the alias list.
 
+## 1m. Fixed-date feasibility wording, no finish target, template delivery after Go-Live
+
+1. **Two different problems, never mixed (`src/lib/progress/feasibility-text.ts`, shared by Step 5, Step 6, dashboard, readiness and every export).** The scheduler also builds a `bare` schedule (event pins kept, no contingency). `Feasibility.bareFits/preparationLateDays/contingencyDays/contingencyShortDays/spareDays` come from it (`contingencyNumbers` in `fit.ts`).
+   - **RED:** preparation (Go-Live Approval) finishes after Event Day 1: "Event at risk: preparation finishes N working days after Event Day 1."
+   - **AMBER:** preparation in time but the contingency does not fully fit: "Ready in time with N working days to spare, but the contingency needs M. Short by K." Options include "Reduce contingency to fit" (`reduce_contingency`); "extend" is offered only when the date is flexible.
+   - **Latest safe start is a pair** (`LatestSafeStarts`): without contingency, and with full contingency. "Already too late" appears only when the first has passed.
+   - **Baseline:** for a project with event dates only a RED plan needs a written reason (`ScheduleReadiness.fixedDate`, `MISSED_FINISH` with the event-at-risk text). AMBER is the warning `CONTINGENCY_SHORT` and baselines without one. Other projects keep the old missed-finish rule.
+2. **A fixed-date project has no finish target.** The "Mon 8 Feb" the first test run showed was F*, the derived requested finish (event end + closing work + lessons + closure gate if preparation took no time). It is only an internal measuring stick. The dashboard, projects list, health/RAG and exports no longer compare the forecast with it (`requestedFinish` is null in fixed mode; the PDF, Excel and deck omit the row); the finish is only calculated.
+3. **Built-in templates:** delivery work and post-delivery closing work now wait for Go-Live Approval, and the closure gate waits for them. The event template's "Run the event" is Execute Day 1 / Execute Day 2 (`eventDay`); post-event survey and supplier settlement come after the last event day. `GO_LIVE_RULES` lists each type; `tests/unit/plan/templates-go-live.test.ts` checks all 13 (delivery after Go-Live, nothing named like delivery before it, closing work before the closure gate, valid plan, scheduled order).
+- **Tests:** `tests/unit/baseline/readiness-fixed-date.test.ts` (wording, RED vs AMBER, readiness, RAG). Mutation-checked: removing the late-preparation requirement or the fixed-date branch each fails a test.
+
 ## 2. What was built
 
 ### Phase 0: foundation

@@ -65,6 +65,7 @@ const WARNING_STEP: Record<ReadinessWarning["fixIn"], { step: number; label: str
   intake: { step: 1, label: "Open the charter details" },
   risks: { step: 7, label: "Open the risk register" },
   comms: { step: 7, label: "Open the communication plan" },
+  schedule: { step: 5, label: "Open the schedule" },
 };
 
 /** Things worth a look before baselining. They never stop it. */

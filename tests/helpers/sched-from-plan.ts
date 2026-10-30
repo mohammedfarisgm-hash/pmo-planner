@@ -16,6 +16,7 @@ export function schedFromPlan(plan: Plan): SchedActivity[] {
     isMilestone: a.isMilestone,
     isGate: a.isGate,
     protected: !!a.standardKey,
+    closing: a.processGroup === "CLOSING",
     startNoEarlierThan: a.startNoEarlierThan ?? null,
     eventDay: a.eventDay ?? null,
     spanTo:

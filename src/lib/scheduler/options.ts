@@ -18,7 +18,13 @@ import { scheduledDuration, type LinkType, type SchedActivity } from "./schedule
  */
 
 export type OptionKind =
-  "extend" | "start_earlier" | "parallelize" | "defer" | "resources" | "remove_buffer";
+  | "extend"
+  | "start_earlier"
+  | "reduce_contingency"
+  | "parallelize"
+  | "defer"
+  | "resources"
+  | "remove_buffer";
 
 export interface Durations {
   o: number;
@@ -304,7 +310,34 @@ export function startEarlierChange(input: FitInput): OptionChange | null {
   };
 }
 
+/**
+ * When the preparation is in time but the contingency does not fully fit: the largest buffer (in steps of half a percent)
+ * that does fit, as a change of the buffer. Null when none above zero does (removing the buffer is its own option).
+ */
+export function reduceContingencyChange(input: FitInput, fit: FitResult): OptionChange | null {
+  const f = fit.feasibility;
+  if (!f.bareFits || f.fits || input.bufferPct <= 0) return null;
+  for (let pct = Math.floor(input.bufferPct * 2) / 2 - 0.5; pct > 0; pct -= 0.5) {
+    const trial = fitToWindow({ ...input, bufferPct: pct });
+    if (trial.feasibility.fits)
+      return {
+        key: "buffer",
+        kind: "buffer",
+        pct,
+        label: `Reduce the buffer from ${input.bufferPct}% to ${pct}% (${f.contingencyDays} to ${trial.feasibility.contingencyDays} working days)`,
+      };
+  }
+  return null;
+}
+
 const TEXT: Record<OptionKind, { title: string; description: string; riskNote: string }> = {
+  reduce_contingency: {
+    title: "Reduce contingency to fit",
+    description:
+      "Keep the plan and the date, and set aside only as much contingency as the time you have allows.",
+    riskNote:
+      "Less room for delay: the preparation is in time, but a slip in it will reach the event's first day sooner.",
+  },
   start_earlier: {
     title: "Start earlier",
     description:
@@ -386,6 +419,9 @@ export function buildOptions(input: FitInput, fit: FitResult): FeasibilityOption
       },
     ]),
     ((c) => (c ? make("start_earlier", input, fit, [c]) : null))(startEarlierChange(input)),
+    ((c) => (c ? make("reduce_contingency", input, fit, [c]) : null))(
+      reduceContingencyChange(input, fit)
+    ),
     make(
       "parallelize",
       input,

@@ -16,7 +16,7 @@ import { schedFromPlan } from "../../helpers/sched-from-plan";
 // Sunday to Thursday week. The event is fixed; Execute Day 1 and 2 are pinned to its days.
 const cal = createCalendar({ weekendDays: [5, 6], holidays: [] });
 const START = "2027-03-07";
-const plan = syncExecutionActivities(ensureStandardItems(templatePlan("EVENT_CONFERENCE")), 2).plan;
+const plan = syncExecutionActivities(ensureStandardItems(templatePlan("CUSTOM")), 2).plan;
 const goLiveId = plan.activities.find((a) => a.standardKey === GATE_KEYS.golive)!.id;
 const day1 = plan.activities.find((a) => a.eventDay === 1)!;
 const day2 = plan.activities.find((a) => a.eventDay === 2)!;
@@ -119,7 +119,7 @@ describe("an event the preparation is ready for", () => {
   });
 
   it("a plan with no execution days has nothing to measure", () => {
-    const bare = ensureStandardItems(templatePlan("EVENT_CONFERENCE"));
+    const bare = ensureStandardItems(templatePlan("CUSTOM"));
     const acts = schedFromPlan(bare);
     const applied = applyEvent({
       activities: acts,

@@ -55,6 +55,8 @@ export interface SchedActivity {
   isGate: boolean;
   /** PMBOK standard items: scope options never propose removing these. */
   protected?: boolean;
+  /** Closing work (the CLOSING process group): it can only start once the delivery, and so the event, is over. */
+  closing?: boolean;
   dependencies: SchedDependency[];
   /**
    * "Start no earlier than" constraint. Work begins on the first working day on or after it, and

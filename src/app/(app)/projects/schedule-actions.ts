@@ -5,7 +5,7 @@ import { ForbiddenError } from "@/lib/auth/permissions";
 import {
   CalendarError,
   ScheduleError,
-  type LatestSafeStart,
+  type LatestSafeStarts,
   type ScheduleView,
 } from "@/lib/scheduler";
 import {
@@ -138,7 +138,7 @@ export async function setGateApproverAction(
 /** The latest day work can start and still be ready in time. Needs the timeline and the plan to be complete. */
 export async function latestSafeStartAction(
   projectId: string
-): Promise<ScheduleActionResult<LatestSafeStart>> {
+): Promise<ScheduleActionResult<LatestSafeStarts>> {
   try {
     const r = await loadLatestSafeStart(await requireActor(), projectId);
     return r.ok ? { ok: true, data: r.value } : { ok: false, error: r.reason };

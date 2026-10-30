@@ -1,5 +1,5 @@
 import type { Day } from "./calendar";
-import type { LatestSafeStart } from "./event";
+import type { LatestSafeStarts } from "./event";
 import type { Feasibility } from "./fit";
 import type { FeasibilityOption } from "./options";
 import type { ScheduleChange, ScheduleConflict } from "./replan";
@@ -99,7 +99,7 @@ export interface ScheduleView {
   /** The event date may move (offered as an option when the plan is too late). */
   eventFlexible: boolean;
   /** The last working day work can start and still be ready in time. */
-  latestSafeStart: LatestSafeStart;
+  latestSafeStart: LatestSafeStarts;
   /** False until the timeline has dates and the plan has activities. */
   ready: boolean;
   notReadyReason: string | null;

@@ -33,8 +33,8 @@ import {
   preparationLateness,
   deriveEvent,
   eventDays,
-  latestSafeStart,
-  type LatestSafeStart,
+  latestSafeStarts,
+  type LatestSafeStarts,
   createCalendar,
   detectConflicts,
   diffSchedules,
@@ -495,6 +495,7 @@ export function prepare(c: PrepareInput): Prepared {
       isMilestone: a.isMilestone,
       isGate: a.isGate,
       protected: !!a.standardKey,
+      closing: a.processGroup === "CLOSING",
       // Change control and status reporting run until the project is closed.
       spanTo:
         a.standardKey && RUN_UNTIL_CLOSURE_KEYS.includes(a.standardKey)
@@ -581,7 +582,10 @@ function emptyView(c: Context, reason: string): ScheduleView {
     eventDays: [],
     mode: c.project.noFixedDate ? "none" : c.project.eventStartDate ? "event" : "fixed",
     eventFlexible: c.project.eventFlexible,
-    latestSafeStart: { status: "na", day: null },
+    latestSafeStart: {
+      withoutContingency: { status: "na", day: null },
+      withContingency: { status: "na", day: null },
+    },
     ready: false,
     notReadyReason: reason,
     basis: c.project.scheduleBasis,
@@ -637,7 +641,8 @@ function buildRows(c: Context, fit: FitResult): ScheduleRow[] {
       start: s.start,
       end: s.finish,
       isCritical: s.isCritical,
-      atRisk: s.totalFloat < 0,
+      // Late is measured with no contingency: the plan is red only when the preparation itself cannot be ready.
+      atRisk: (fit.bare.byId[id]?.totalFloat ?? 0) < 0,
       parentId: parentRowId,
       dependsOn: a.dependencies.map((d) => d.predecessorId),
       detail: parts.join(". "),
@@ -695,14 +700,21 @@ function buildGates(c: Context, fit: FitResult): GateView[] {
     );
 }
 
-/** The last working day work can start and still be ready in time (for the Timeline and Schedule steps). */
+/**
+ * The last working day work can start and still be ready in time, with no contingency used and with all of it (for the
+ * Timeline and Schedule steps).
+ */
 export function latestStartOf(
   input: FitInput,
   event: EventContext | null,
   noFixedDate: boolean
-): LatestSafeStart {
-  if (noFixedDate) return { status: "na", day: null };
-  return latestSafeStart({
+): LatestSafeStarts {
+  if (noFixedDate)
+    return {
+      withoutContingency: { status: "na", day: null },
+      withContingency: { status: "na", day: null },
+    };
+  return latestSafeStarts({
     activities: input.activities,
     goLiveId: event?.goLiveId ?? null,
     calendar: input.calendar,
@@ -761,17 +773,11 @@ function viewFrom(
     event && status
       ? {
           ...status,
-          // Ready needs the whole plan to fit too: work between Go-Live Approval and the event (the set-up) counts.
-          ready: status.ready === null ? null : status.ready && fit.feasibility.fits,
+          // Ready means the PREPARATION is in time (no contingency used): Go-Live Approval and the set-up before Event
+          // Day 1. Whether the contingency also fits is a separate, lesser question (see `Feasibility`).
+          ready: status.ready === null ? null : fit.feasibility.bareFits,
           requestedFinish: fit.feasibility.requestedFinish,
-          // Event Day 1 against what must come before it; without execution days, Go-Live Approval against the event.
-          preparationLateDays:
-            preparationLateness({
-              activities: input.activities,
-              schedule: fit.schedule,
-              calendar: input.calendar,
-              startDay: input.startDay,
-            }) ?? Math.max(0, -(status.spareDays ?? 0)),
+          preparationLateDays: fit.feasibility.preparationLateDays,
         }
       : null;
   return {
@@ -1113,7 +1119,7 @@ export async function loadSchedulingWindow(actor: Actor, projectId: string) {
 export async function loadLatestSafeStart(
   actor: Actor,
   projectId: string
-): Promise<{ ok: true; value: LatestSafeStart } | { ok: false; reason: string }> {
+): Promise<{ ok: true; value: LatestSafeStarts } | { ok: false; reason: string }> {
   const c = await loadContext(actor, projectId);
   const p = prepare(c);
   if (!p.ok) return { ok: false, reason: p.reason };

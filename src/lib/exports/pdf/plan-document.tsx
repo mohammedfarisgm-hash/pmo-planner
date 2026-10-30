@@ -198,7 +198,7 @@ function Cover({ model, dir }: { model: ExportModel; dir: Dir }) {
         <Fact k="Schedule health" v={m.rag ?? "Not tracked yet"} />
         <Fact k="Earliest start" v={m.startDate ?? ""} />
         <EventFact m={m} />
-        <Fact k="Requested finish" v={m.requestedFinish ?? ""} />
+        {m.dateMode !== "event" && <Fact k="Requested finish" v={m.requestedFinish ?? ""} />}
         <Fact k="Forecast finish" v={m.forecastFinish ?? ""} />
       </View>
       <Footer m={m} dir={dir} />
@@ -228,7 +228,7 @@ function Charter({ model, dir }: { model: ExportModel; dir: Dir }) {
       <Fact k="Budget" v={fmtMoney(m.budgetAmount, m.currency)} />
       <Fact k="Earliest start" v={m.startDate ?? ""} />
       <EventFact m={m} />
-      <Fact k="Requested finish" v={m.requestedFinish ?? ""} />
+      {m.dateMode !== "event" && <Fact k="Requested finish" v={m.requestedFinish ?? ""} />}
       <Fact k="Baseline finish" v={m.baselineFinish ?? ""} />
       <Fact k="Forecast finish" v={m.forecastFinish ?? ""} />
       <Fact k="Contingency buffer" v={bufferText(m.buffer)} />

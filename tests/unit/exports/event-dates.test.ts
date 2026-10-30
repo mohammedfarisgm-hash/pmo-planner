@@ -36,8 +36,8 @@ describe("Excel and CSV carry the event dates", () => {
   it("the schedule carries the event day number and the fixed date of each execution activity", () => {
     const t = buildTable(withDays, "schedule");
     const rows = t.rows.filter((r) => r.eventDay);
-    expect(rows.map((r) => r.eventDay)).toEqual([2, 3]);
-    expect(rows.map((r) => String(r.fixedDate).slice(0, 10))).toEqual(["2027-05-21", "2027-05-22"]);
+    expect(rows.map((r) => r.eventDay)).toEqual([1, 2]);
+    expect(rows.map((r) => String(r.fixedDate).slice(0, 10))).toEqual(["2027-05-20", "2027-05-21"]);
     // An ordinary activity has neither.
     expect(t.rows.find((r) => !r.eventDay)!.fixedDate).toBeNull();
   });
@@ -103,7 +103,7 @@ describe("MS Project XML fixes execution days to their own day", () => {
   it("each execution day is 'Must Start On' its day, on the event calendar", () => {
     const fixed = tasks.filter((t) => /^Execute Day/.test(t.Name));
     expect(fixed).toHaveLength(2);
-    expect(fixed.map((t) => t.ConstraintDate?.slice(0, 10))).toEqual(["2027-05-21", "2027-05-22"]);
+    expect(fixed.map((t) => t.ConstraintDate?.slice(0, 10))).toEqual(["2027-05-20", "2027-05-21"]);
     for (const t of fixed) {
       expect(Number(t.ConstraintType)).toBe(CONSTRAINT_MSO);
       expect(Number(t.CalendarUID)).toBe(EVENT_CALENDAR_UID);
@@ -128,7 +128,7 @@ describe("MS Project XML fixes execution days to their own day", () => {
   });
 
   it("notes the event on the project summary task", () => {
-    expect(tasks[0].Notes).toContain("Event: 2027-05-20 to 2027-05-22");
+    expect(tasks[0].Notes).toContain("Event: 2027-05-20 to 2027-05-21");
   });
 });
 
@@ -136,9 +136,9 @@ describe("the PDF names the event", () => {
   it("the cover and the charter summary show the event dates and its length", async () => {
     const pdf = await parsePdf(await buildPlanPdf(withDays));
     expect(pdf.pages[0]).toMatch(/Earliest start/);
-    expect(pdf.pages[0]).toMatch(/Event\s+2027-05-20 to 2027-05-22 \(3 days\)/);
+    expect(pdf.pages[0]).toMatch(/Event\s+2027-05-20 to 2027-05-21 \(2 days\)/);
     const charter = pdf.pages.find((p) => p.includes("Charter summary"))!;
-    expect(charter).toMatch(/Event\s+2027-05-20 to 2027-05-22 \(3 days\)/);
+    expect(charter).toMatch(/Event\s+2027-05-20 to 2027-05-21 \(2 days\)/);
   }, 60_000);
 
   it("a project with no fixed date says so instead", async () => {

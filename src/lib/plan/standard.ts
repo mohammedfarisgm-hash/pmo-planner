@@ -338,7 +338,20 @@ export function ensureStandardItems(input: Plan): Plan {
   const delivery = deliveryLeafIds();
   link("LESSONS_LEARNED", [idOf(GATE_KEYS.golive), ...delivery]);
   link("FORMAL_CLOSURE", [idOf(GATE_KEYS.golive), ...delivery]);
-  link(GATE_KEYS.closure, [GATE_KEYS.golive, "LESSONS_LEARNED", "FORMAL_CLOSURE"].map(idOf));
+  // The closure gate waits for the closing work the plan has of its own too (a post-event survey, a handover).
+  const closingWork = plan.activities
+    .filter(
+      (x) =>
+        !x.standardKey &&
+        !x.isGate &&
+        x.processGroup === "CLOSING" &&
+        !plan.activities.some((c) => c.parentId === x.id)
+    )
+    .map((x) => x.id);
+  link(GATE_KEYS.closure, [
+    ...[GATE_KEYS.golive, "LESSONS_LEARNED", "FORMAL_CLOSURE"].map(idOf),
+    ...closingWork,
+  ]);
 
   /** Leaf, non-gate, non-standard activities that (transitively) depend on Go-Live Approval. */
   function deliveryLeafIds(): string[] {
@@ -359,6 +372,8 @@ export function ensureStandardItems(input: Plan): Plan {
           x.id !== goLive &&
           !x.isGate &&
           !x.standardKey &&
+          // Closing work is not delivery: it comes after, and the closure gate waits for it (below).
+          x.processGroup !== "CLOSING" &&
           !plan.activities.some((c) => c.parentId === x.id)
       )
       .map((x) => x.id);

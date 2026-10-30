@@ -1,6 +1,18 @@
 import type { RaciViolation } from "@/lib/raci/model";
 import type { PlanIssue } from "@/lib/plan/ops";
-import type { ScheduleConflict } from "@/lib/scheduler";
+import type { Feasibility, ScheduleConflict } from "@/lib/scheduler";
+import { contingencyShortText, eventAtRiskText } from "@/lib/progress/feasibility-text";
+
+/** The part of a feasibility result the readiness check needs for a fixed date. */
+export function fixedDateOf(f: Feasibility): NonNullable<ScheduleReadiness["fixedDate"]> {
+  return {
+    bareFits: f.bareFits,
+    preparationLateDays: f.preparationLateDays,
+    contingencyDays: f.contingencyDays,
+    contingencyShortDays: f.contingencyShortDays,
+    spareDays: f.spareDays,
+  };
+}
 
 /**
  * "Approve & Baseline" readiness. Pure.
@@ -32,14 +44,15 @@ export type BlockerKind =
   | "PENDING_REPLAN"
   | "NO_EVENT_DATES";
 
-export type WarningKind = "NO_RISKS" | "NO_COMMS" | "NO_BUDGET" | "NO_DELIVERABLES";
+export type WarningKind =
+  "NO_RISKS" | "NO_COMMS" | "NO_BUDGET" | "NO_DELIVERABLES" | "CONTINGENCY_SHORT";
 
 /** Worth a look, never a reason to refuse a baseline. */
 export interface ReadinessWarning {
   kind: WarningKind;
   message: string;
   /** Where to look: a wizard step. */
-  fixIn: "intake" | "risks" | "comms";
+  fixIn: "intake" | "risks" | "comms" | "schedule";
 }
 
 export interface Blocker {
@@ -59,6 +72,17 @@ export interface ScheduleReadiness {
   shortfallDays: number;
   projectedFinish: string | null;
   requestedFinish: string | null;
+  /**
+   * Set for a project with fixed event dates. There the plan is judged on the preparation (late = the event is at risk)
+   * and the contingency (short = amber, a warning), never against a finish target.
+   */
+  fixedDate?: {
+    bareFits: boolean;
+    preparationLateDays: number;
+    contingencyDays: number;
+    contingencyShortDays: number;
+    spareDays: number;
+  } | null;
 }
 
 export interface ReadinessInput {
@@ -184,7 +208,16 @@ export function checkBaselineReadiness(input: ReadinessInput): Readiness {
         activityIds: c.activityIds,
       });
     }
-    if (s.fits === false)
+    if (s.fixedDate) {
+      // Fixed date: only a late preparation needs a written reason. A contingency that does not fully fit is a warning.
+      if (!s.fixedDate.bareFits)
+        missedFinish = {
+          kind: "MISSED_FINISH",
+          message: eventAtRiskText(s.fixedDate.preparationLateDays),
+          fixIn: "schedule",
+          activityIds: [],
+        };
+    } else if (s.fits === false)
       missedFinish = {
         kind: "MISSED_FINISH",
         message: `The plan finishes on ${s.projectedFinish}, ${s.shortfallDays} working day${s.shortfallDays === 1 ? "" : "s"} after the requested finish of ${s.requestedFinish}.`,
@@ -194,6 +227,16 @@ export function checkBaselineReadiness(input: ReadinessInput): Readiness {
   }
 
   const warnings: ReadinessWarning[] = [];
+  if (s.ready && s.fixedDate && s.fixedDate.bareFits && s.fits === false)
+    warnings.push({
+      kind: "CONTINGENCY_SHORT",
+      message: contingencyShortText({
+        spareDays: s.fixedDate.spareDays,
+        neededDays: s.fixedDate.contingencyDays,
+        shortDays: s.fixedDate.contingencyShortDays,
+      }),
+      fixIn: "schedule",
+    });
   const c = input.content;
   if (c) {
     if (c.risks === 0)

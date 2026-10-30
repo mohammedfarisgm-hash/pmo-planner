@@ -188,7 +188,7 @@ test("Step 6 with an event: ready in time shows how many working days are spare,
   const summary = page.getByTestId("schedule-summary");
   await expect(summary).toContainText("Go-Live Approval");
   await expect(summary).toContainText("Event starts");
-  await expect(summary).toContainText("Ready before the event");
+  await expect(summary).toContainText("Ready with");
   await expect(summary).toContainText("Sun, 05 Mar 2028");
   await expect(page.getByTestId("feasibility-warning")).toHaveCount(0);
   // The finish was never typed in, and the page does not ask for one.
@@ -207,7 +207,9 @@ test("Step 6 with an event too soon: the warning names the event, and 'move the 
   const warning = page.getByTestId("feasibility-warning");
   await expect(warning).toContainText("not ready in time for the event");
   await expect(warning).toContainText("the event starts on");
-  await expect(page.getByTestId("schedule-summary")).toContainText("Late by");
+  await expect(page.getByTestId("schedule-summary")).toContainText(
+    "Preparation finishes after Event Day 1 by"
+  );
   const extend = page.getByTestId("option-extend");
   await expect(extend).toContainText("Move the event later");
   await expect(extend).toContainText("The event moves later");

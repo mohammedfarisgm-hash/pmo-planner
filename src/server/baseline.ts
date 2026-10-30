@@ -12,7 +12,12 @@ import { isEventProjectType } from "@/lib/plan/project-types";
 import { validatePlan } from "@/lib/plan/ops";
 import { detectConflicts, type Day, type PlanSchedule, type ScheduleResult } from "@/lib/scheduler";
 import type { Plan } from "@/lib/plan/types";
-import { checkBaselineReadiness, reasonError, type Readiness } from "@/lib/baseline/readiness";
+import {
+  checkBaselineReadiness,
+  fixedDateOf,
+  reasonError,
+  type Readiness,
+} from "@/lib/baseline/readiness";
 import {
   SNAPSHOT_FORMAT,
   compareBaselines,
@@ -103,6 +108,8 @@ async function assess(actor: Actor, core: Core, rebaseline: boolean) {
           shortfallDays: cur.feasibility.shortfallDays,
           projectedFinish: cur.projectedFinish,
           requestedFinish: cur.feasibility.requestedFinish,
+          fixedDate:
+            project.eventStartDate && project.eventFinishDate ? fixedDateOf(cur.feasibility) : null,
         }
       : {
           ready: false,

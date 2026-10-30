@@ -1,5 +1,5 @@
 import { WorkAxis, type Day, type WorkCalendar, addCalendarDays } from "./calendar";
-import { fitToWindow } from "./fit";
+import { fitToWindow, preparationLateness } from "./fit";
 import {
   schedulePlan,
   type DurationBasis,
@@ -93,7 +93,7 @@ export function applyEvent(input: {
     }
     return {
       ...a,
-      eventPin: a.protected ? afterEvent : hasExecutionDays ? null : event.start,
+      eventPin: a.protected || a.closing ? afterEvent : hasExecutionDays ? null : event.start,
       fixedDay: null,
     };
   });
@@ -172,6 +172,16 @@ export interface LatestSafeStart {
    */
   status: "ok" | "late" | "na";
   day: Day | null;
+  /** The day is BEFORE the earliest start you gave: the plan would need an earlier start than you have. */
+  beforeEarliest?: boolean;
+}
+
+/** The latest safe start twice: with no contingency used, and with all of it. */
+export interface LatestSafeStarts {
+  /** The last start with the preparation still in time, using none of the contingency. */
+  withoutContingency: LatestSafeStart;
+  /** The last start with the whole contingency also fitting. */
+  withContingency: LatestSafeStart;
 }
 
 /**
@@ -193,42 +203,103 @@ export function latestSafeStart(input: {
   const { event } = input;
   if (!event && !input.finishDay) return { status: "na", day: null };
   const axis = new WorkAxis(input.calendar, input.startDay);
-  const fitsFrom = (i: number): boolean => {
-    const startDay = axis.dayAt(i);
-    let activities = [...input.activities];
-    let finishDay = input.finishDay as Day;
-    if (event) {
-      const applied = applyEvent({
-        activities,
-        goLiveId: input.goLiveId,
-        calendar: input.calendar,
-        startDay,
-        basis: input.basis,
-        event,
-      });
-      activities = applied.activities;
-      finishDay = applied.requestedFinish;
-    }
-    return fitToWindow({
-      activities,
-      calendar: input.calendar,
-      startDay,
-      finishDay,
-      bufferPct: input.bufferPct,
-      basis: input.basis,
-    }).feasibility.fits;
-  };
+  const fitsFrom = (i: number) => fitsStartingOn(input, axis.dayAt(i));
   if (!fitsFrom(0)) return { status: "late", day: null };
   // Nothing can start after the last working day the date allows.
   let lo = 0;
-  let hi = axis.countThrough(event ? event.start : (input.finishDay as Day));
-  hi = Math.max(lo, hi);
+  let hi = Math.max(0, axis.countThrough(event ? event.start : (input.finishDay as Day)));
   while (lo < hi) {
     const mid = Math.ceil((lo + hi) / 2);
     if (fitsFrom(mid)) lo = mid;
     else hi = mid - 1;
   }
   return { status: "ok", day: axis.dayAt(lo) };
+}
+
+/** Does the plan fit (with this contingency) when work starts on `startDay`? */
+function fitsStartingOn(
+  input: {
+    activities: readonly SchedActivity[];
+    goLiveId: string | null;
+    calendar: WorkCalendar;
+    startDay: Day;
+    basis: DurationBasis;
+    bufferPct: number;
+    /** The event, or null when the date to meet is `finishDay` itself. */
+    event: EventDates | null;
+    finishDay: Day | null;
+  },
+  startDay: Day
+): boolean {
+  let activities = [...input.activities];
+  let finishDay = input.finishDay as Day;
+  if (input.event) {
+    const applied = applyEvent({
+      activities,
+      goLiveId: input.goLiveId,
+      calendar: input.calendar,
+      startDay,
+      basis: input.basis,
+      event: input.event,
+    });
+    activities = applied.activities;
+    finishDay = applied.requestedFinish;
+  }
+  return fitToWindow({
+    activities,
+    calendar: input.calendar,
+    startDay,
+    finishDay,
+    bufferPct: input.bufferPct,
+    basis: input.basis,
+  }).feasibility.fits;
+}
+
+/**
+ * The latest safe start two ways. WITHOUT contingency: the last day work can begin and the preparation is still in time
+ * for the event. WITH contingency: the last day the whole contingency also fits. The second can be earlier than your
+ * earliest start (then it says so, and by how much is clear from the date); the first is "late" only when even the
+ * earliest start is already too late.
+ */
+export function latestSafeStarts(input: {
+  activities: readonly SchedActivity[];
+  goLiveId: string | null;
+  calendar: WorkCalendar;
+  startDay: Day;
+  basis: DurationBasis;
+  bufferPct: number;
+  /** The event, or null when the date to meet is `finishDay` itself. */
+  event: EventDates | null;
+  finishDay: Day | null;
+}): LatestSafeStarts {
+  const withoutContingency = latestSafeStart({ ...input, bufferPct: 0 });
+  const withContingency = latestSafeStart(input);
+  if (withoutContingency.status === "ok" && withContingency.status === "late") {
+    // The preparation is in time but the contingency needs more room than there is: how much earlier would it have to start?
+    const axis = new WorkAxis(input.calendar, input.startDay);
+    let lo = 1;
+    let hi = 365;
+    const fitsEarlier = (k: number) =>
+      fitsStartingOn(
+        input,
+        new WorkAxis(input.calendar, addCalendarDays(input.startDay, -k)).first
+      );
+    if (fitsEarlier(hi)) {
+      while (lo < hi) {
+        const mid = Math.floor((lo + hi) / 2);
+        if (fitsEarlier(mid)) hi = mid;
+        else lo = mid + 1;
+      }
+      // The latest day that fits is the first working day on or after the day found.
+      const day = new WorkAxis(input.calendar, addCalendarDays(input.startDay, -lo)).first;
+      void axis;
+      return {
+        withoutContingency,
+        withContingency: { status: "ok", day, beforeEarliest: day < input.startDay },
+      };
+    }
+  }
+  return { withoutContingency, withContingency };
 }
 
 /** Every calendar day of the event, first to last (at most a year, whatever the dates say). */
@@ -312,22 +383,4 @@ export function deriveEvent(input: {
   return { start, finish: addCalendarDays(start, last - 1) };
 }
 
-/**
- * How many working days the preparation finishes after Event Day 1: how far the earliest the first execution day can
- * really start is past the day it is held to. 0 when the preparation is in time; null when the plan has no execution days
- * (use `eventStatus`'s spare days then). Works on the activities `applyEvent` placed and the schedule made from them.
- */
-export function preparationLateness(input: {
-  activities: readonly SchedActivity[];
-  schedule: ScheduleResult;
-  calendar: WorkCalendar;
-  startDay: Day;
-}): number | null {
-  const held = input.activities.filter((a) => a.fixedDay && a.eventDay && !a.isGate);
-  if (held.length === 0) return null;
-  const axis = new WorkAxis(input.calendar, input.startDay);
-  const first = held.reduce((a, b) => ((a.eventDay as number) <= (b.eventDay as number) ? a : b));
-  const late =
-    input.schedule.byId[first.id].startIndex - axis.indexOnOrAfter(first.fixedDay as Day);
-  return Math.max(0, late);
-}
+export { preparationLateness } from "./fit";

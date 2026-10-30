@@ -26,7 +26,7 @@ import { schedFromPlan } from "../../helpers/sched-from-plan";
  * then tear-down. Chained by working days, a weekend between two days splits the event (Thursday, then Sunday).
  */
 function chained(days: number): Plan {
-  const base = ensureStandardItems(templatePlan("EVENT_CONFERENCE"));
+  const base = ensureStandardItems(templatePlan("CUSTOM"));
   const goLive = base.activities.find((a) => a.standardKey === GATE_KEYS.golive)!;
   const ws = goLive.workstreamId;
   const mk = (id: string, name: string, pred: string[], durationM = 1): PlanActivity => ({
@@ -230,7 +230,7 @@ describe("with no event dates the execution days are one consecutive block", () 
   });
 
   it("a plan with no execution days has no event to derive", () => {
-    const plan = ensureStandardItems(templatePlan("EVENT_CONFERENCE"));
+    const plan = ensureStandardItems(templatePlan("CUSTOM"));
     const cal = createCalendar();
     expect(
       deriveEvent({

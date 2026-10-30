@@ -8,7 +8,7 @@ import {
   type Day,
   type WorkCalendar,
 } from "./calendar";
-import { fitToWindow, type Feasibility } from "./fit";
+import { contingencyNumbers, fitToWindow, type Feasibility } from "./fit";
 import {
   scheduledDuration,
   schedulePlan,
@@ -61,6 +61,8 @@ export interface PlanSchedule {
   feasibility: Feasibility;
   bufferBefore: Record<string, number>;
   tailBuffer: number;
+  /** The same schedule with no contingency (event pins kept): the preparation is late when this one is. */
+  bare: ScheduleResult;
   /** The activities as scheduled (after progress was applied). */
   adjusted: SchedActivity[];
   /** Last working day including contingency carried at the end. */
@@ -167,6 +169,7 @@ export function computePlanSchedule(input: PlanScheduleInput): PlanSchedule {
     const fit = fitToWindow({ ...input, activities: adjusted });
     return {
       schedule: fit.schedule,
+      bare: fit.bare,
       feasibility: fit.feasibility,
       bufferBefore: fit.bufferBefore,
       tailBuffer: fit.tailBuffer,
@@ -194,6 +197,7 @@ export function computePlanSchedule(input: PlanScheduleInput): PlanSchedule {
   });
   return {
     schedule,
+    bare: base,
     bufferBefore: { ...frozen.bufferBefore },
     tailBuffer: frozen.tailBuffer,
     adjusted,
@@ -210,6 +214,17 @@ export function computePlanSchedule(input: PlanScheduleInput): PlanSchedule {
       slackDays: fits ? windowDays - requiredDays : 0,
       shortfallDays: fits ? 0 : requiredDays - windowDays,
       projectedFinish,
+      ...contingencyNumbers({
+        activities: adjusted,
+        bare: base,
+        calendar: input.calendar,
+        startDay: input.startDay,
+        windowDays,
+        fits,
+        shortfallDays: fits ? 0 : requiredDays - windowDays,
+        slackDays: fits ? windowDays - requiredDays : 0,
+        contingencyDays: requiredDays - base.finishIndex,
+      }),
     },
   };
 }

@@ -7,7 +7,7 @@ import { templatePlan } from "@/lib/plan/templates";
 import type { Plan } from "@/lib/plan/types";
 import { afterGoLive } from "@/lib/scheduler";
 
-const base = (type = "EVENT_CONFERENCE") => ensureStandardItems(templatePlan(type));
+const base = (type = "CUSTOM") => ensureStandardItems(templatePlan(type));
 const days = (p: Plan) =>
   p.activities
     .filter((a) => a.eventDay)
@@ -51,8 +51,20 @@ describe("execution activities: one 'Execute Day N' per event day", () => {
 
   it("works for every built-in template, and still passes the standard-items check", () => {
     for (const type of PROJECT_TYPES) {
-      const r = syncExecutionActivities(base(type), 2);
-      expect(days(r.plan), type).toEqual([1, 2]);
+      const own = base(type);
+      const r = syncExecutionActivities(own, 2);
+      // A template with execution days of its own gets them kept in line; one with delivery work of its own is left alone
+      // (that is its execution); one with neither gets the days added.
+      const hasDays = own.activities.some((a) => a.eventDay);
+      const hasDelivery = own.activities.some(
+        (a) =>
+          a.processGroup === "EXECUTING" &&
+          !a.standardKey &&
+          !a.isGate &&
+          a.dependencies.some((d) => d.predecessorId === goLive(own).id)
+      );
+      if (hasDays || !hasDelivery) expect(days(r.plan), type).toEqual([1, 2]);
+      else expect(r.plan, type).toBe(own);
       expect(hasErrors(validatePlan(r.plan, STANDARD_KEYS)), type).toBe(false);
     }
   });
@@ -96,6 +108,7 @@ describe("execution activities: one 'Execute Day N' per event day", () => {
       name: "Run the conference",
       standardKey: null,
       isGate: false,
+      processGroup: "EXECUTING" as const,
       eventDay: null,
       workstreamId: ws,
       dependencies: [{ predecessorId: gl.id, type: "FS" as const, lagDays: 0 }],
@@ -129,7 +142,7 @@ describe("execution activities: one 'Execute Day N' per event day", () => {
   });
 
   it("a one-day go-live can be named differently", () => {
-    const r = syncExecutionActivities(base("PRODUCT_LAUNCH"), 1, () => "Go-live day");
+    const r = syncExecutionActivities(base("CUSTOM"), 1, () => "Go-live day");
     expect(r.added).toEqual(["Go-live day"]);
     expect(r.plan.activities.find((a) => a.eventDay === 1)!.name).toBe("Go-live day");
   });

@@ -111,6 +111,10 @@ export interface TrackingView {
     /** Working days the forecast is after (+) or before (-) the baseline finish. */
     finishVarianceDays: number | null;
     forecastFits: boolean | null;
+    /** True for a project with fixed event dates: there is no finish target, the finish is only calculated. */
+    fixedDate: boolean;
+    /** Fixed date, preparation in time, contingency not fully fitting (AMBER); null otherwise. */
+    contingencyShort: { spareDays: number; neededDays: number; shortDays: number } | null;
     /** Working days the preparation finishes after Event Day 1 (0: in time, or no fixed event). */
     eventAtRiskDays: number;
     /** The contingency in the current forecast, and in the latest baseline. */

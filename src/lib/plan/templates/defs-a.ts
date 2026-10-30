@@ -141,17 +141,25 @@ export const EVENT_CONFERENCE: TemplateDef = {
     {
       name: "Event Delivery",
       tasks: [
-        t("Final readiness review", G.M, [1, 2, 2], "Project Manager", "Readiness checklist", [
+        t("Final readiness review", G.E, [1, 2, 2], "Project Manager", "Readiness checklist", [
           "Venue set-up and technical rehearsal",
           "Registration closes",
         ]),
-        t("Run the event", G.E, [1, 2, 3], "Project Manager", "Delivered event"),
+        // The event itself: one activity for each day it runs, held to that day (the timeline step adds or removes days to
+        // match the event's dates). They come after Go-Live Approval.
+        t("Execute Day 1", G.E, [1, 1, 1], "Programme Lead", "Event day 1 delivered", [], {
+          eventDay: 1,
+        }),
+        t("Execute Day 2", G.E, [1, 1, 1], "Programme Lead", "Event day 2 delivered", [], {
+          eventDay: 2,
+        }),
         t(
           "Post-event survey and report",
           G.C,
           [3, 5, 8],
           "Marketing Lead",
-          "Feedback report and ROI summary"
+          "Feedback report and ROI summary",
+          ["Execute Day 2"]
         ),
         t(
           "Settle suppliers and close finances",

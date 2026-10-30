@@ -5,6 +5,7 @@ import { requireActor } from "@/lib/auth/session";
 import { ForbiddenError } from "@/lib/auth/permissions";
 import { loadTracking } from "@/server/tracking";
 import { ChangeList } from "@/components/tracking/change-list";
+import { contingencyShortText, eventAtRiskText } from "@/lib/progress/feasibility-text";
 import { PercentBar, RagBadge, StatusBadge, fmtDay } from "@/components/tracking/format";
 import type { TrackedRow, TrackingView } from "@/lib/progress/view-types";
 
@@ -69,7 +70,27 @@ function Dashboard({ view }: { view: TrackingView }) {
   const slip = m.finishVarianceDays;
   return (
     <div className="space-y-6">
-      {view.metrics.forecastFits === false && (
+      {m.fixedDate && m.eventAtRiskDays > 0 && (
+        <div
+          role="alert"
+          className="flex items-start gap-2 rounded-md border border-red-300 bg-red-50 p-3 text-sm text-red-900 dark:bg-red-950 dark:text-red-100"
+          data-testid="event-at-risk"
+        >
+          <AlertTriangle className="mt-0.5 size-4 shrink-0" aria-hidden />
+          <strong>{eventAtRiskText(m.eventAtRiskDays)}</strong>
+        </div>
+      )}
+      {m.fixedDate && m.contingencyShort && (
+        <div
+          role="alert"
+          className="flex items-start gap-2 rounded-md border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900 dark:bg-amber-950 dark:text-amber-100"
+          data-testid="contingency-warning"
+        >
+          <AlertTriangle className="mt-0.5 size-4 shrink-0" aria-hidden />
+          <strong>{contingencyShortText(m.contingencyShort)}</strong>
+        </div>
+      )}
+      {!m.fixedDate && view.metrics.forecastFits === false && (
         <div
           role="alert"
           className="flex items-start gap-2 rounded-md border border-red-300 bg-red-50 p-3 text-sm text-red-900 dark:bg-red-950 dark:text-red-100"
@@ -125,10 +146,12 @@ function Dashboard({ view }: { view: TrackingView }) {
             {view.baseline ? ` (version ${view.baseline.version})` : ""}
           </dd>
         </div>
-        <div>
-          <dt className="text-muted-foreground inline">Requested finish: </dt>
-          <dd className="inline">{fmtDay(m.requestedFinish)}</dd>
-        </div>
+        {!m.fixedDate && (
+          <div>
+            <dt className="text-muted-foreground inline">Requested finish: </dt>
+            <dd className="inline">{fmtDay(m.requestedFinish)}</dd>
+          </div>
+        )}
         <div>
           <dt className="text-muted-foreground inline">Against baseline: </dt>
           <dd className="inline" data-testid="finish-variance">

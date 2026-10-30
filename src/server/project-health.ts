@@ -11,7 +11,6 @@ import {
   CalendarError,
   ScheduleError,
   computePlanSchedule,
-  preparationLateness,
   type Day,
   type PlanScheduleInput,
 } from "@/lib/scheduler";
@@ -182,22 +181,26 @@ export async function loadProjectHealth(
       })),
       current.schedule.byId
     );
+    const fixed = !!p.eventStartDate && !!p.eventFinishDate;
     const h = healthOf({
       tracked: tracked_,
       calendar: input.calendar,
       today: today as Day,
       forecastFinish: current.projectedFinish,
       baselineFinish: base.finish,
-      requestedFinish: p.finishDate ? toDay(p.finishDate) : null,
+      // A fixed event has no finish target to compare against.
+      requestedFinish: fixed ? null : p.finishDate ? toDay(p.finishDate) : null,
       amberPct: org.ragAmberPct,
       redPct: org.ragRedPct,
-      eventAtRiskDays:
-        preparationLateness({
-          activities: current.adjusted,
-          schedule: current.schedule,
-          calendar: input.calendar,
-          startDay: input.startDay,
-        }) ?? 0,
+      eventAtRiskDays: fixed ? current.feasibility.preparationLateDays : 0,
+      contingencyShort:
+        fixed && current.feasibility.bareFits && !current.feasibility.fits
+          ? {
+              spareDays: current.feasibility.spareDays,
+              neededDays: current.feasibility.contingencyDays,
+              shortDays: current.feasibility.contingencyShortDays,
+            }
+          : null,
     });
     out.set(p.id, { rag: h.rag.rag, spi: h.ev.spi, reasons: h.rag.reasons });
   }

@@ -25,7 +25,7 @@ const START = "2027-03-07";
 // Thursday to Sunday: a working day, the weekend, and a holiday.
 const EVENT = { start: "2027-09-16", finish: "2027-09-19" };
 
-const plan = syncExecutionActivities(ensureStandardItems(templatePlan("EVENT_CONFERENCE")), 4).plan;
+const plan = syncExecutionActivities(ensureStandardItems(templatePlan("CUSTOM")), 4).plan;
 const goLiveId = plan.activities.find((a) => a.standardKey === GATE_KEYS.golive)!.id;
 const acts = schedFromPlan(plan);
 
@@ -106,10 +106,7 @@ describe("event days on a Friday, a Saturday or a holiday", () => {
   });
 
   it("an execution activity whose day is a working day behaves exactly like a pinned task", () => {
-    const one = syncExecutionActivities(
-      ensureStandardItems(templatePlan("EVENT_CONFERENCE")),
-      1
-    ).plan;
+    const one = syncExecutionActivities(ensureStandardItems(templatePlan("CUSTOM")), 1).plan;
     const sched = schedFromPlan(one);
     const ev = { start: "2027-09-16", finish: "2027-09-16" };
     const a1 = applyEvent({

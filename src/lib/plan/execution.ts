@@ -132,7 +132,14 @@ export function syncExecutionActivities(
   const reach = afterGoLive(input.activities, goLive.id);
   const parents = new Set(input.activities.map((a) => a.parentId).filter((v): v is string => !!v));
   const ownDelivery = input.activities.filter(
-    (a) => reach.has(a.id) && !a.eventDay && !a.isGate && !a.standardKey && !parents.has(a.id)
+    (a) =>
+      reach.has(a.id) &&
+      !a.eventDay &&
+      !a.isGate &&
+      !a.standardKey &&
+      !parents.has(a.id) &&
+      // Closing and monitoring work after delivery is not the delivery.
+      a.processGroup === "EXECUTING"
   );
   // Delivery work the user wrote is the execution: add nothing next to it. (Marked days are still kept in line.)
   const add = wanted > 0 && ownDelivery.length === 0;

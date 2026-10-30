@@ -52,7 +52,7 @@ export async function buildWorkbook(model: ExportModel): Promise<Buffer> {
     ["Baseline version", m.baselineVersion ? `v${m.baselineVersion}` : "No baseline yet"],
     ["Project status", m.status],
     ["Start", m.startDate],
-    ["Requested finish", m.requestedFinish],
+    ...(m.requestedFinish ? [["Requested finish", m.requestedFinish] as [string, string]] : []),
     ["Baseline finish", m.baselineFinish],
     ["Forecast finish", m.forecastFinish],
     ["Schedule health (RAG)", m.rag ?? "Not tracked yet"],

@@ -43,7 +43,12 @@ import {
   type PlanScheduleInput,
   type ProgressFact,
 } from "@/lib/scheduler";
-import { checkBaselineReadiness, reasonError, type Readiness } from "@/lib/baseline/readiness";
+import {
+  checkBaselineReadiness,
+  fixedDateOf,
+  reasonError,
+  type Readiness,
+} from "@/lib/baseline/readiness";
 import { nextVersion } from "@/lib/baseline/snapshot";
 import { prepare } from "@/server/schedule";
 import { ChangeOpError, applyChangeOps, parseChangeOps, type ChangeOp } from "@/lib/change/ops";
@@ -454,6 +459,10 @@ async function evaluate(
       shortfallDays: after.feasibility.shortfallDays,
       projectedFinish: after.projectedFinish,
       requestedFinish: after.feasibility.requestedFinish,
+      fixedDate:
+        core.c.project.eventStartDate && core.c.project.eventFinishDate
+          ? fixedDateOf(after.feasibility)
+          : null,
     },
   });
   // The diff is against the ACCEPTED plan, so approving also accepts any drift that is waiting.

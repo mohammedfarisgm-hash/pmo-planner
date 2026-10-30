@@ -51,10 +51,82 @@ export interface Feasibility {
   shortfallDays: number;
   /** Last working day of the buffered schedule. */
   projectedFinish: Day;
+  /**
+   * The plan WITHOUT any contingency: does it fit? `false` means the preparation itself is late (RED); `true` with
+   * `fits: false` means it is ready in time but the contingency does not fully fit (AMBER).
+   */
+  bareFits: boolean;
+  /** With no contingency, how many working days the preparation finishes after Event Day 1 (0 when it is in time). */
+  preparationLateDays: number;
+  /** Working days of contingency the plan asks for (M). */
+  contingencyDays: number;
+  /** Of those, how many do not fit (K): 0 unless the preparation is in time and the contingency is not. */
+  contingencyShortDays: number;
+  /** Working days the preparation could slip with no contingency used up (N): 0 when it is late. */
+  spareDays: number;
+}
+
+/**
+ * How many working days the preparation finishes after Event Day 1: how far the earliest the first execution day can
+ * really start is past the day it is held to. 0 when the preparation is in time; null when the plan has no execution days.
+ */
+export function preparationLateness(input: {
+  activities: readonly SchedActivity[];
+  schedule: ScheduleResult;
+  calendar: WorkCalendar;
+  startDay: Day;
+}): number | null {
+  const held = input.activities.filter((a) => a.fixedDay && a.eventDay && !a.isGate);
+  if (held.length === 0) return null;
+  const axis = new WorkAxis(input.calendar, input.startDay);
+  const first = held.reduce((a, b) => ((a.eventDay as number) <= (b.eventDay as number) ? a : b));
+  const late =
+    input.schedule.byId[first.id].startIndex - axis.indexOnOrAfter(first.fixedDay as Day);
+  return Math.max(0, late);
+}
+
+/** The preparation-late / contingency-short numbers, from the schedule with no contingency (`bare`). */
+export function contingencyNumbers(i: {
+  activities: readonly SchedActivity[];
+  bare: ScheduleResult;
+  calendar: WorkCalendar;
+  startDay: Day;
+  windowDays: number;
+  fits: boolean;
+  shortfallDays: number;
+  slackDays: number;
+  contingencyDays: number;
+}): Pick<
+  Feasibility,
+  "bareFits" | "preparationLateDays" | "contingencyDays" | "contingencyShortDays" | "spareDays"
+> {
+  const bareFits = i.bare.finishIndex <= i.windowDays;
+  const late = bareFits
+    ? 0
+    : Math.max(
+        preparationLateness({
+          activities: i.activities,
+          schedule: i.bare,
+          calendar: i.calendar,
+          startDay: i.startDay,
+        }) ?? 0,
+        i.bare.finishIndex - i.windowDays
+      );
+  const short = bareFits && !i.fits ? i.shortfallDays : 0;
+  return {
+    bareFits,
+    preparationLateDays: late,
+    contingencyDays: i.contingencyDays,
+    contingencyShortDays: short,
+    // What fits of the contingency, plus whatever float is left over once all of it fits.
+    spareDays: bareFits ? Math.max(0, i.contingencyDays - short) + i.slackDays : 0,
+  };
 }
 
 export interface FitResult {
   schedule: ScheduleResult;
+  /** The same plan with no contingency at all (event pins kept): what "late" is measured on. */
+  bare: ScheduleResult;
   feasibility: Feasibility;
   /** Working days of lead-in added before each gate. */
   bufferBefore: Record<string, number>;
@@ -162,8 +234,19 @@ export function fitToWindow(input: FitInput): FitResult {
   const requiredDays = schedule.finishIndex + tailBuffer;
   const windowDays = axis.countThrough(input.finishDay);
   const fits = requiredDays <= windowDays;
+  // The plan with no contingency, event pins kept: is the preparation itself in time?
+  const bare = pinned
+    ? schedulePlan(input.activities, {
+        calendar: input.calendar,
+        startDay: input.startDay,
+        deadlineDay: input.finishDay,
+        basis: input.basis,
+      })
+    : base;
+  const bufferDays = pinned ? total : requiredDays - criticalPathDays;
   return {
     schedule,
+    bare,
     bufferBefore,
     tailBuffer,
     feasibility: {
@@ -174,11 +257,22 @@ export function fitToWindow(input: FitInput): FitResult {
       windowDays,
       criticalPathDays,
       // With an event the schedule also contains the wait for it, so the contingency is what was set aside.
-      bufferDays: pinned ? total : requiredDays - criticalPathDays,
+      bufferDays,
       requiredDays,
       slackDays: fits ? windowDays - requiredDays : 0,
       shortfallDays: fits ? 0 : requiredDays - windowDays,
       projectedFinish: axis.dayAt(Math.max(0, requiredDays - 1)),
+      ...contingencyNumbers({
+        activities: input.activities,
+        bare,
+        calendar: input.calendar,
+        startDay: input.startDay,
+        windowDays,
+        fits,
+        shortfallDays: fits ? 0 : requiredDays - windowDays,
+        slackDays: fits ? windowDays - requiredDays : 0,
+        contingencyDays: bufferDays,
+      }),
     },
   };
 }

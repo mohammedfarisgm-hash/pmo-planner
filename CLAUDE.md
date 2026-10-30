@@ -453,3 +453,10 @@ Detailed history, decisions, known bugs and the next-phase starting point are in
 - **MS Project XML** follows MSPDI: weekday numbers 1 (Sunday) to 7 (Saturday), link types FF 0, FS 1, SF 2, SS 3, lag in tenths of a minute (1 working day = 4800), constraint type 4 = start no earlier than, Baseline 0 = the latest baseline. Dates always come from the scheduler, never from MS Project.
 - **Arabic/RTL is not done** (Phase 10): the PDF and deck writers take a `dir`, labels are English and no Arabic font is bundled.
 - Tests: `tests/unit/exports/`, `tests/integration/exports.test.ts`, `tests/e2e/exports.spec.ts`; helpers `tests/helpers/export-model.ts` (a realistic model without a database, plus the formula-injection payloads), `pdf-text.ts`, `pptx-text.ts`. The files are read back with real parsers (exceljs, csv-parse, fast-xml-parser, pdf.js, jszip). They have NOT been opened in Excel, PowerPoint, Adobe Reader or MS Project.
+
+## 24. Fixed-date feasibility (event projects)
+
+- With fixed event dates there is **no finish target**: the finish is calculated. The derived "requested finish" (F*) is internal only; never show or compare against it (`requestedFinish` is null in tracking/exports for such projects).
+- Two cases, always worded by `src/lib/progress/feasibility-text.ts`: preparation late = RED "Event at risk: ..." (needs a written reason to baseline); preparation in time but contingency short = AMBER "Ready in time with N working days to spare, but the contingency needs M. Short by K." (warning `CONTINGENCY_SHORT`, baselines freely). The numbers come from `Feasibility` (`bareFits`, `preparationLateDays`, `contingencyShortDays`, `spareDays`), computed from a no-contingency `bare` schedule.
+- `ScheduleView.latestSafeStart` is `{withoutContingency, withContingency}`.
+- Built-in templates keep delivery and post-delivery work after Go-Live Approval (`GO_LIVE_RULES`, test `templates-go-live.test.ts`).

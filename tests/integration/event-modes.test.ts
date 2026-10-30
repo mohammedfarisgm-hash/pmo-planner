@@ -214,7 +214,8 @@ describe("no fixed date", () => {
     expect(view.feasibility!.fits).toBe(true);
     expect(view.feasibility!.requestedFinish).toBe(view.feasibility!.projectedFinish);
     expect(view.options).toEqual([]);
-    expect(view.latestSafeStart).toEqual({ status: "na", day: null });
+    expect(view.latestSafeStart.withoutContingency.status).toBe("na");
+    expect(view.latestSafeStart.withContingency.status).toBe("na");
     // The plan keeps its four execution days (the event's length is part of the plan); with no dates they are placed as
     // one consecutive block, the earliest the plan allows.
     expect((await executionRows(id)).map((r) => r.eventDay)).toEqual([1, 2, 3, 4]);
@@ -393,27 +394,35 @@ describe("the latest safe start", () => {
     const id = await newProject("Safe start");
     await saveTimeline(pm, id, timeline(FAR));
     const view = await computeScheduleView(pm, id);
-    expect(view.latestSafeStart.status).toBe("ok");
-    const safe = view.latestSafeStart.day!;
+    expect(view.latestSafeStart.withoutContingency.status).toBe("ok");
+    const safe = view.latestSafeStart.withoutContingency.day!;
     expect(safe >= START).toBe(true);
     const r = await loadLatestSafeStart(pm, id);
     expect(r).toEqual({ ok: true, value: view.latestSafeStart });
     // Starting on that day is ready in time ...
     await saveTimeline(pm, id, timeline({ ...FAR, startDate: safe }));
-    expect((await computeScheduleView(pm, id)).feasibility!.fits).toBe(true);
+    expect((await computeScheduleView(pm, id)).feasibility!.bareFits).toBe(true);
     // ... and the next working day is not.
     const next = new Date(new Date(`${safe}T00:00:00Z`).getTime() + 86_400_000 * 3)
       .toISOString()
       .slice(0, 10);
     await saveTimeline(pm, id, timeline({ ...FAR, startDate: next }));
-    expect((await computeScheduleView(pm, id)).feasibility!.fits).toBe(false);
+    expect((await computeScheduleView(pm, id)).feasibility!.bareFits).toBe(false);
+    // The date with full contingency is never later than the one without it, and fits with all of it.
+    const full = view.latestSafeStart.withContingency;
+    if (full.status === "ok") {
+      expect(full.day! <= safe).toBe(true);
+      await saveTimeline(pm, id, timeline({ ...FAR, startDate: full.day! }));
+      expect((await computeScheduleView(pm, id)).feasibility!.fits).toBe(true);
+    }
   });
 
   it("says it is already too late when the plan cannot be ready even from the earliest start", async () => {
     const id = await newProject("Safe start late");
     await saveTimeline(pm, id, timeline(SOON));
     const view = await computeScheduleView(pm, id);
-    expect(view.latestSafeStart).toEqual({ status: "late", day: null });
+    expect(view.latestSafeStart.withoutContingency).toMatchObject({ status: "late", day: null });
+    expect(view.latestSafeStart.withContingency).toMatchObject({ status: "late", day: null });
   });
 
   it("is not offered to someone who cannot see the project", async () => {

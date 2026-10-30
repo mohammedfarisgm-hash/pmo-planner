@@ -253,7 +253,9 @@ export async function buildStatusDeck(input: DeckInput): Promise<Buffer> {
       [
         row("Progress", `${meta.overallPercent}% complete`),
         row("Schedule Performance Index", meta.spi === null ? "n/a" : meta.spi.toFixed(2)),
-        row("Requested finish", meta.requestedFinish ?? "n/a"),
+        ...(meta.dateMode === "event"
+          ? []
+          : [row("Requested finish", meta.requestedFinish ?? "n/a")]),
         row("Baseline finish", meta.baselineFinish ?? "n/a"),
         row("Forecast finish", meta.forecastFinish ?? "n/a"),
         ...(meta.buffer

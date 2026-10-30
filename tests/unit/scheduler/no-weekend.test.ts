@@ -326,10 +326,7 @@ describe("the real templates: all 13 project types", () => {
 });
 
 describe("the one exception: execution days (Execute Day N) sit on their own day of the event", () => {
-  const plan = syncExecutionActivities(
-    ensureStandardItems(templatePlan("EVENT_CONFERENCE")),
-    7
-  ).plan;
+  const plan = syncExecutionActivities(ensureStandardItems(templatePlan("CUSTOM")), 7).plan;
   const goLive = plan.activities.find((x) => x.standardKey === GATE_KEYS.golive)!.id;
   const exec = new Map(plan.activities.filter((x) => x.eventDay).map((x) => [x.id, x.eventDay!]));
 

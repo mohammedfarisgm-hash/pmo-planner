@@ -16,7 +16,7 @@ import { schedFromPlan } from "../../helpers/sched-from-plan";
 const cal = createCalendar({ weekendDays: [5, 6], holidays: ["2027-03-24", "2027-04-08"] });
 const START = "2027-03-07";
 
-const plan = ensureStandardItems(templatePlan("EVENT_CONFERENCE"));
+const plan = ensureStandardItems(templatePlan("CUSTOM"));
 const byKey = (k: string) => plan.activities.find((a) => a.standardKey === k)!;
 const withSpan = schedFromPlan(plan);
 const withoutSpan: SchedActivity[] = withSpan.map((a) => ({ ...a, spanTo: null }));

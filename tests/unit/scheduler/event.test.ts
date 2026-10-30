@@ -15,7 +15,7 @@ import { GATE_KEYS } from "@/lib/plan/standard";
 import { templatePlan } from "@/lib/plan/templates";
 import { withRealIds } from "../../helpers/export-model";
 
-const plan = withRealIds(templatePlan("EVENT_CONFERENCE"));
+const plan = withRealIds(templatePlan("CUSTOM"));
 const cal = createCalendar({ weekendDays: [5, 6], holidays: [] });
 const START = "2027-03-07"; // a Sunday: the first working day
 
@@ -32,6 +32,7 @@ const base = (): SchedActivity[] =>
     isMilestone: a.isMilestone,
     isGate: a.isGate,
     protected: !!a.standardKey,
+    closing: a.processGroup === "CLOSING",
     dependencies: a.dependencies.map((d) => ({ ...d })),
   }));
 /**
@@ -132,10 +133,13 @@ describe("what comes after Go-Live", () => {
     const names = acts(false)
       .filter((a) => afterGoLive(acts(false), goLiveId).has(a.id))
       .map((a) => a.name);
+    // Only the closing work: the standard closing items and the template's own closing tasks.
     expect(names.sort()).toEqual([
       "Closure Sign-off",
       "Formal Closure & Handover",
+      "Hand over to the owning team",
       "Lessons Learned",
+      "Post-delivery review",
     ]);
   });
 });
@@ -149,14 +153,16 @@ describe("applyEvent", () => {
       "Execute Day 1",
       "Execute Day 2",
       "Formal Closure & Handover",
+      "Hand over to the owning team",
       "Lessons Learned",
+      "Post-delivery review",
     ]);
     expect(pinned.length).toBe(applied.pinned);
     expect(pinned.length).toBeGreaterThan(0);
     for (const a of pinned) {
       expect(after.has(a.id)).toBe(true);
       expect(a.isGate).toBe(false);
-      expect(a.eventPin).toBe(a.protected ? "2028-03-08" : "2028-03-05");
+      expect(a.eventPin).toBe(a.protected || a.closing ? "2028-03-08" : "2028-03-05");
     }
     // Nothing before Go-Live is held, and no gate is.
     for (const a of applied.activities.filter((x) => !after.has(x.id)))
@@ -174,7 +180,8 @@ describe("applyEvent", () => {
 
   it("a template plan (no delivery activities) still anchors the closing items after the event", () => {
     const { applied, fit, status } = run(FAR, 10, false);
-    expect(applied.pinned).toBe(2);
+    // The two closing items and the template's own closing tasks: all of it after the event's last day.
+    expect(applied.pinned).toBe(4);
     for (const a of applied.activities.filter((x) => x.eventPin))
       expect(a.eventPin).toBe("2028-03-08");
     expect(fit.feasibility.fits).toBe(true);

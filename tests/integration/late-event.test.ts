@@ -219,7 +219,9 @@ describe("a project baselined late is red, never green, everywhere", () => {
     const model = await loadExportModel(pm, id);
     expect(model.meta.rag).toBe("RED");
     expect(model.meta.eventAtRiskDays).toBeGreaterThan(0);
-    expect(model.meta.lateByDays).toBeGreaterThan(0);
+    // No finish target in a fixed-date project: nothing is "late against the requested finish".
+    expect(model.meta.lateByDays).toBeNull();
+    expect(model.meta.requestedFinish).toBeNull();
 
     const pdf = await parsePdf((await createExport(pm, id, "pdf")).body);
     expect(pdf.pages[0]).toMatch(/Schedule health\s+RED/);
@@ -240,7 +242,7 @@ describe("a project baselined late is red, never green, everywhere", () => {
     expect(decisions).toMatch(
       /Event at risk: preparation finishes \d+ working days? after Event Day 1/
     );
-    expect(decisions).toMatch(/after the requested finish/);
+    expect(decisions).not.toMatch(/requested finish/);
   }, 120_000);
 
   it("the decision is a fact the export model carries", async () => {
@@ -351,4 +353,47 @@ describe("clean up standard items (a plan that is not baselined yet)", () => {
     expect(r.changed).toBe(false);
     expect(r.merged).toEqual([]);
   });
+});
+
+describe("a fixed event that is ready in time but cannot hold the whole contingency (amber)", () => {
+  const addDays = (d: string, n: number) =>
+    new Date(new Date(`${d}T00:00:00Z`).getTime() + n * 86_400_000).toISOString().slice(0, 10);
+
+  it("is amber with the contingency wording, has no finish target, and baselines without a reason", async () => {
+    const id = await newProject("Amber event");
+    // Walk the event date forward from "too late" until the preparation is in time but the contingency is not whole.
+    let found: Awaited<ReturnType<typeof computeScheduleView>> | null = null;
+    for (let i = 0; i < 160 && !found; i++) {
+      const start = addDays(TOO_SOON.eventStartDate, i);
+      await saveTimeline(
+        pm,
+        id,
+        timeline({ eventStartDate: start, eventFinishDate: addDays(start, 1) })
+      );
+      const v = await computeScheduleView(pm, id);
+      const f = v.feasibility!;
+      if (f.bareFits && !f.fits) found = v;
+    }
+    expect(found, "a date where the contingency is short").not.toBeNull();
+    const f = found!.feasibility!;
+    expect(f.preparationLateDays).toBe(0);
+    expect(f.contingencyShortDays).toBeGreaterThan(0);
+    expect(f.spareDays + f.contingencyShortDays).toBeGreaterThanOrEqual(0);
+    // The latest safe start is a pair, and the one without contingency is not earlier than the one with it.
+    const { withoutContingency: bare, withContingency: full } = found!.latestSafeStart;
+    expect(bare.status).toBe("ok");
+    if (full.status === "ok") expect(full.day! <= bare.day!).toBe(true);
+
+    await generateRaci(pm, id);
+    await commitSchedule(pm, id);
+    await approveAndBaseline(pm, id); // no acknowledgement reason needed
+    const t = await loadTracking(pm, id);
+    expect(t.metrics.rag).toBe("AMBER");
+    expect(t.metrics.requestedFinish).toBeNull();
+    expect(t.metrics.eventAtRiskDays).toBe(0);
+    expect(t.metrics.ragReasons.join(" ")).toContain("but the contingency needs");
+    const model = await loadExportModel(pm, id);
+    expect(model.meta.requestedFinish).toBeNull();
+    expect(model.meta.rag).toBe("AMBER");
+  }, 180_000);
 });

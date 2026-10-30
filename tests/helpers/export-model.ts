@@ -362,24 +362,26 @@ export function sampleModel(opts: { evil?: boolean } = {}): ExportModel {
 }
 
 /**
- * The sample model with an event Thursday to Saturday, and two of its tasks as execution days: "Execute Day 2" on the
- * Friday and "Execute Day 3" on the Saturday (the calendar's weekend), each fixed to its own day.
+ * The sample model with an event on Thursday and Friday (the calendar's weekend is Friday and Saturday): the plan's
+ * "Execute Day 1" and "Execute Day 2" are fixed to their own days, the second on a weekend day.
  */
 export function sampleModelWithEventDays(): ExportModel {
   const m = sampleModel();
-  const tasks = m.activities.filter((a) => a.kind === "task" && a.isLeaf).slice(0, 2);
+  // The plan's own Execute Day 1 and 2 (the event template has them), held to Thursday and Friday: the second is a weekend day.
   const days = [
+    [1, "2027-05-20"],
     [2, "2027-05-21"],
-    [3, "2027-05-22"],
   ] as const;
-  tasks.forEach((t, i) => {
-    const [n, d] = days[i];
-    t.name = `Execute Day ${n}`;
+  for (const [n, d] of days) {
+    const t = m.activities.find((a) => a.name === `Execute Day ${n}`)!;
     t.eventDay = n;
     t.fixedDate = d;
     t.plannedStart = d;
     t.plannedFinish = d;
     t.durationDays = 1;
-  });
+  }
+  m.meta.eventStart = "2027-05-20";
+  m.meta.eventFinish = "2027-05-21";
+  m.meta.eventDayCount = 2;
   return m;
 }

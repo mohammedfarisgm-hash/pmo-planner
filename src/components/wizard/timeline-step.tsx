@@ -22,6 +22,7 @@ import {
   isWorkingDay,
   type DurationBasis,
   type LatestSafeStart,
+  type LatestSafeStarts,
   type TimelineView,
 } from "@/lib/scheduler";
 import { useAutosave } from "./use-generate";
@@ -47,25 +48,28 @@ function LatestSafeStartNote({
   fmt,
   noFixed,
 }: {
-  safe: LatestSafeStart | null;
+  safe: LatestSafeStarts | null;
   fmt: (d: string) => string;
   noFixed: boolean;
 }) {
-  if (noFixed || !safe || safe.status === "na") return null;
+  if (noFixed || !safe || safe.withoutContingency.status === "na") return null;
+  const { withoutContingency: bare, withContingency: full } = safe;
+  const one = (x: LatestSafeStart) =>
+    x.status === "ok" && x.day ? fmt(x.day) : "already too late";
   return (
-    <p className="rounded-md border p-3 text-sm" data-testid="latest-safe-start">
-      {safe.status === "ok" && safe.day ? (
-        <>
-          Latest safe start: <strong>{fmt(safe.day)}</strong>. Work can begin as late as this day
-          and the plan is still ready in time.
-        </>
-      ) : (
-        <span className="text-destructive">
-          Latest safe start: <strong>already too late</strong>. Even starting on the earliest day,
-          the plan is not ready in time. The next step shows how to fix it.
-        </span>
-      )}
-    </p>
+    <div className="space-y-1 rounded-md border p-3 text-sm" data-testid="latest-safe-start">
+      <p className={bare.status === "late" ? "text-destructive" : undefined}>
+        Latest safe start, without contingency: <strong>{one(bare)}</strong>.
+      </p>
+      <p className={bare.status === "late" ? "text-destructive" : undefined}>
+        Latest safe start, with full contingency:{" "}
+        <strong>{bare.status === "late" ? one(bare) : one(full)}</strong>.
+      </p>
+      <p className="text-muted-foreground">
+        Starting after the first date leaves the event at risk; starting after the second leaves
+        less contingency than planned.
+      </p>
+    </div>
   );
 }
 
@@ -88,7 +92,7 @@ export function TimelineStep({
   // An event runs for one or more days; every other kind of project has one go-live / deadline date.
   const isEvent = isEventProjectType(initial.projectType);
   const noun = isEvent ? "event" : "go-live / deadline date";
-  const [safe, setSafe] = useState<LatestSafeStart | null>(null);
+  const [safe, setSafe] = useState<LatestSafeStarts | null>(null);
   const [calendarId, setCalendarId] = useState(
     initial.calendarId ?? initial.calendars[0]?.id ?? ""
   );

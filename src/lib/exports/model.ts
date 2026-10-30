@@ -1,4 +1,5 @@
 import { createCalendar, workingDaysInclusive, type Day } from "@/lib/scheduler";
+import { eventAtRiskText } from "@/lib/progress/feasibility-text";
 import type { Plan, DependencyType } from "@/lib/plan/types";
 import { finishVarianceDays, type Rag } from "@/lib/progress/metrics";
 import type { BufferView } from "@/lib/progress/buffer";
@@ -339,10 +340,7 @@ export function decisionFacts(input: {
   const late = input.late;
   if (late && ((late.lateByDays ?? 0) > 0 || late.eventAtRiskDays > 0)) {
     const parts: string[] = [];
-    if (late.eventAtRiskDays > 0)
-      parts.push(
-        `Event at risk: preparation finishes ${plural(late.eventAtRiskDays, "working day")} after Event Day 1.`
-      );
+    if (late.eventAtRiskDays > 0) parts.push(eventAtRiskText(late.eventAtRiskDays));
     if ((late.lateByDays ?? 0) > 0)
       parts.push(
         `The plan finishes on ${late.forecastFinish}, ${plural(late.lateByDays!, "working day")} after the requested finish of ${late.requestedFinish}.`

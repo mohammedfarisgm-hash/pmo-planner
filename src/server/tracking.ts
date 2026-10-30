@@ -23,7 +23,6 @@ import {
   detectConflicts,
   diffSchedules,
   eventDays,
-  preparationLateness,
   isValidDay,
   previousDatesOf,
   proposeReschedule,
@@ -405,19 +404,23 @@ export async function loadTracking(actor: Actor, projectId: string): Promise<Tra
   const snapshot = core.baseline?.snapshot ?? null;
   const forecastFinish = core.current?.projectedFinish ?? null;
   const baselineFinish = snapshot?.window.projectedFinish ?? null;
-  const requestedFinish =
-    core.current?.feasibility.requestedFinish ??
-    (c.project.finishDate ? toDay(c.project.finishDate) : null);
+  // A fixed event has no finish target: its finish is only calculated, so nothing is compared against one.
+  const fixedDate = !!c.project.eventStartDate && !!c.project.eventFinishDate;
+  const requestedFinish = fixedDate
+    ? null
+    : (core.current?.feasibility.requestedFinish ??
+      (c.project.finishDate ? toDay(c.project.finishDate) : null));
   // A fixed event whose preparation cannot finish before its first day is at risk, whatever else is true.
-  const eventAtRiskDays =
-    core.current && core.scheduleInput
-      ? (preparationLateness({
-          activities: core.current.adjusted,
-          schedule: core.current.schedule,
-          calendar: core.scheduleInput.calendar,
-          startDay: core.scheduleInput.startDay,
-        }) ?? 0)
-      : 0;
+  const feas = core.current?.feasibility ?? null;
+  const eventAtRiskDays = fixedDate && feas ? feas.preparationLateDays : 0;
+  const contingencyShort =
+    fixedDate && feas && feas.bareFits && !feas.fits
+      ? {
+          spareDays: feas.spareDays,
+          neededDays: feas.contingencyDays,
+          shortDays: feas.contingencyShortDays,
+        }
+      : null;
   const health = healthOf({
     tracked,
     calendar: cal,
@@ -428,6 +431,7 @@ export async function loadTracking(actor: Actor, projectId: string): Promise<Tra
     amberPct: core.org.ragAmberPct,
     redPct: core.org.ragRedPct,
     eventAtRiskDays,
+    contingencyShort,
   });
   const ev = health.ev;
   const rag = core.isTracking && snapshot ? health.rag : null;
@@ -529,6 +533,8 @@ export async function loadTracking(actor: Actor, projectId: string): Promise<Tra
           ? finishVarianceDays(cal, baselineFinish, forecastFinish)
           : null,
       forecastFits: core.current?.feasibility.fits ?? null,
+      fixedDate,
+      contingencyShort,
       eventAtRiskDays,
       buffer: core.current
         ? bufferView({
