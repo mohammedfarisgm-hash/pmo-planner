@@ -89,6 +89,8 @@ export interface TrackingView {
   notReadyReason: string | null;
   weekendDays: number[];
   holidayDates: Day[];
+  /** Every day the event runs (empty when there is none): drawn as a band on the Gantt chart. */
+  eventDays: Day[];
   baseline: BaselineInfo | null;
   baselines: BaselineInfo[];
   rows: TrackedRow[];

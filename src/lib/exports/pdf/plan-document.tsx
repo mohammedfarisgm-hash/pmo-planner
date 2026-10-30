@@ -195,13 +195,25 @@ function Cover({ model, dir }: { model: ExportModel; dir: Dir }) {
         <Fact k="Export date" v={m.exportDate} />
         <Fact k="Project status" v={m.status} />
         <Fact k="Schedule health" v={m.rag ?? "Not tracked yet"} />
-        <Fact k="Start" v={m.startDate ?? ""} />
+        <Fact k="Earliest start" v={m.startDate ?? ""} />
+        <EventFact m={m} />
         <Fact k="Requested finish" v={m.requestedFinish ?? ""} />
         <Fact k="Forecast finish" v={m.forecastFinish ?? ""} />
       </View>
       <Footer m={m} dir={dir} />
     </Page>
   );
+}
+
+/** The event dates, or a note that there is no fixed date. */
+function EventFact({ m }: { m: ExportModel["meta"] }) {
+  if (!m.eventStart)
+    return m.dateMode === "none" ? <Fact k="Fixed date" v="None (finish calculated)" /> : null;
+  const range =
+    m.eventFinish && m.eventFinish !== m.eventStart
+      ? `${m.eventStart} to ${m.eventFinish} (${m.eventDayCount} days)`
+      : m.eventStart;
+  return <Fact k={m.eventLabel} v={range} />;
 }
 
 function Charter({ model, dir }: { model: ExportModel; dir: Dir }) {
@@ -213,7 +225,8 @@ function Charter({ model, dir }: { model: ExportModel; dir: Dir }) {
       <Fact k="Scale" v={m.scale} />
       <Fact k="Project manager" v={m.pmPosition} />
       <Fact k="Budget" v={fmtMoney(m.budgetAmount, m.currency)} />
-      <Fact k="Start" v={m.startDate ?? ""} />
+      <Fact k="Earliest start" v={m.startDate ?? ""} />
+      <EventFact m={m} />
       <Fact k="Requested finish" v={m.requestedFinish ?? ""} />
       <Fact k="Baseline finish" v={m.baselineFinish ?? ""} />
       <Fact k="Forecast finish" v={m.forecastFinish ?? ""} />

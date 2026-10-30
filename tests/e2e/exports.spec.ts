@@ -169,6 +169,7 @@ test("every export downloads, has the agreed file name, and opens with a parser"
     await wb.xlsx.load(xlsx.bytes as unknown as ExcelJS.Buffer);
     expect(wb.worksheets.map((w) => w.name)).toEqual([
       "About",
+      "Timeline",
       "WBS & Schedule",
       "Stakeholders",
       "RACI",

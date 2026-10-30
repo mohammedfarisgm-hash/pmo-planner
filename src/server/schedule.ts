@@ -12,16 +12,27 @@ import { loadEditable, loadPlan, savePlan } from "@/server/wizard";
 import type { Actor } from "@/server/accounts";
 import { renumber } from "@/lib/plan/ops";
 import { GATE_KEYS } from "@/lib/plan/standard";
+import { isEventProjectType } from "@/lib/plan/project-types";
+import {
+  MAX_EVENT_DAYS,
+  executeDayName,
+  goLiveDayName,
+  syncExecutionActivities,
+} from "@/lib/plan/execution";
 import type { Plan } from "@/lib/plan/types";
 import { roleKey } from "@/lib/stakeholders/model";
 import {
   CalendarError,
   ScheduleError,
   addCalendarDays,
+  calendarDaysBetween,
   applyChanges,
   applyEvent,
   buildOptions,
   eventStatus,
+  eventDays,
+  latestSafeStart,
+  type LatestSafeStart,
   createCalendar,
   detectConflicts,
   diffSchedules,
@@ -82,6 +93,10 @@ export const timelineSchema = z
     startDate: dayField.nullable(),
     eventStartDate: dayField.nullable().optional(),
     eventFinishDate: dayField.nullable().optional(),
+    /** The event date may move: "move it later" is offered as a way out. Off by default. */
+    eventFlexible: z.boolean().optional(),
+    /** No fixed date: schedule forward from the earliest start and calculate the finish. */
+    noFixedDate: z.boolean().optional(),
     finishDate: dayField.nullable().optional(),
     calendarId: z.string().min(1).max(100).nullable(),
     bufferPct: z
@@ -93,6 +108,7 @@ export const timelineSchema = z
   .superRefine((v, ctx) => {
     const add = (message: string, path: string) =>
       ctx.addIssue({ code: "custom", message, path: [path] });
+    if (v.noFixedDate) return; // the event dates, if any, are ignored and cleared
     if (!!v.eventStartDate !== !!v.eventFinishDate)
       add(
         "Give both the event start and the event finish, or neither",
@@ -100,6 +116,15 @@ export const timelineSchema = z
       );
     if (v.eventStartDate && v.eventFinishDate && v.eventFinishDate < v.eventStartDate)
       add("The event cannot finish before it starts", "eventFinishDate");
+    if (
+      v.eventStartDate &&
+      v.eventFinishDate &&
+      v.eventFinishDate >= v.eventStartDate &&
+      isValidDay(v.eventStartDate) &&
+      isValidDay(v.eventFinishDate) &&
+      calendarDaysBetween(v.eventStartDate, v.eventFinishDate) + 1 > MAX_EVENT_DAYS
+    )
+      add(`The event can run at most ${MAX_EVENT_DAYS} days`, "eventFinishDate");
     if (v.startDate && v.eventStartDate && v.eventStartDate < v.startDate)
       add("The event cannot start before the earliest day you can start working", "eventStartDate");
     if (!v.eventStartDate && v.startDate && v.finishDate && v.finishDate < v.startDate)
@@ -128,6 +153,9 @@ export async function loadTimeline(actor: Actor, projectId: string): Promise<Tim
     startDate: project.startDate ? toDay(project.startDate) : null,
     eventStartDate: project.eventStartDate ? toDay(project.eventStartDate) : null,
     eventFinishDate: project.eventFinishDate ? toDay(project.eventFinishDate) : null,
+    eventFlexible: project.eventFlexible,
+    noFixedDate: project.noFixedDate,
+    projectType: project.type,
     finishDate: project.finishDate ? toDay(project.finishDate) : null,
     calendarId: project.calendarId ?? calendars[0]?.id ?? null,
     bufferPct: Number(project.bufferPct),
@@ -166,20 +194,29 @@ export async function saveTimeline(actor: Actor, projectId: string, input: unkno
     startDate: project.startDate ? toDay(project.startDate) : null,
     eventStartDate: project.eventStartDate ? toDay(project.eventStartDate) : null,
     eventFinishDate: project.eventFinishDate ? toDay(project.eventFinishDate) : null,
+    eventFlexible: project.eventFlexible,
+    noFixedDate: project.noFixedDate,
     finishDate: project.finishDate ? toDay(project.finishDate) : null,
     calendarId: project.calendarId,
     bufferPct: Number(project.bufferPct),
     basis: project.scheduleBasis,
   };
+  // "No fixed date" has no event: its dates are cleared. With an event the finish is worked out from the plan.
+  const noFixed = !!t.noFixedDate;
+  const evStart = noFixed ? null : (t.eventStartDate ?? null);
+  const evFinish = noFixed ? null : (t.eventFinishDate ?? null);
   await prisma.$transaction(async (tx) => {
     await tx.project.update({
       where: { id: project.id },
       data: {
         startDate: t.startDate ? toDate(t.startDate) : null,
-        eventStartDate: t.eventStartDate ? toDate(t.eventStartDate) : null,
-        eventFinishDate: t.eventFinishDate ? toDate(t.eventFinishDate) : null,
-        // With an event the finish is worked out from the plan (and written when the baseline is set).
-        finishDate: t.eventStartDate ? null : t.finishDate ? toDate(t.finishDate) : null,
+        eventStartDate: evStart ? toDate(evStart) : null,
+        eventFinishDate: evFinish ? toDate(evFinish) : null,
+        eventFlexible: !!t.eventFlexible,
+        noFixedDate: noFixed,
+        // The finish is worked out from the plan (and written when the baseline is set), unless the project
+        // is an older one with only a finish date.
+        finishDate: evStart || noFixed ? null : t.finishDate ? toDate(t.finishDate) : null,
         calendarId: t.calendarId,
         bufferPct: t.bufferPct,
         scheduleBasis: t.basis,
@@ -198,6 +235,32 @@ export async function saveTimeline(actor: Actor, projectId: string, input: unkno
       tx
     );
   });
+  await syncEventActivities(actor, project.id);
+}
+
+/**
+ * Keeps the plan's execution activities ("Execute Day N", one per event day) in line with the event: added when the
+ * plan has no delivery work after Go-Live Approval, one for each day the event runs, removed when the event goes
+ * away. Delivery work the user wrote is never touched. The plan is saved through `savePlan`, so every plan check
+ * (standard items, cycles, ownership) still applies.
+ */
+export async function syncEventActivities(actor: Actor, projectId: string): Promise<void> {
+  const project = await prisma.project.findFirst({
+    where: { id: projectId, organizationId: actor.organizationId },
+    select: { type: true, eventStartDate: true, eventFinishDate: true },
+  });
+  if (!project) throw new ForbiddenError("Project not found");
+  const plan = await loadPlan(actor, projectId);
+  if (plan.activities.length === 0) return;
+  const days =
+    project.eventStartDate && project.eventFinishDate
+      ? eventDays({ start: toDay(project.eventStartDate), finish: toDay(project.eventFinishDate) })
+          .length
+      : 0;
+  const name = isEventProjectType(project.type) ? executeDayName : goLiveDayName;
+  const synced = syncExecutionActivities(plan, days, days === 1 ? name : executeDayName);
+  if (synced.added.length === 0 && synced.removed.length === 0) return;
+  await savePlan(actor, projectId, synced.plan, { trustEventDays: true });
 }
 
 export async function addProjectBlackout(
@@ -362,7 +425,16 @@ export interface EventContext extends EventDates {
 }
 
 export type Prepared =
-  { ok: true; input: FitInput; event: EventContext | null } | { ok: false; reason: string };
+  | {
+      ok: true;
+      input: FitInput;
+      event: EventContext | null;
+      /** The event date may move (a way out when the plan is too late). */
+      flexible: boolean;
+      /** There is no date to meet: the finish is calculated from the earliest start. */
+      noFixedDate: boolean;
+    }
+  | { ok: false; reason: string };
 
 /** Projects whose first baseline is set: their finish is frozen, not worked out again. */
 const FROZEN_STATUSES = new Set(["BASELINED", "EXECUTING", "CLOSED"]);
@@ -375,6 +447,8 @@ export type PrepareInput = {
     | "finishDate"
     | "eventStartDate"
     | "eventFinishDate"
+    | "eventFlexible"
+    | "noFixedDate"
     | "bufferPct"
     | "scheduleBasis"
   >;
@@ -386,7 +460,8 @@ export type PrepareInput = {
 export function prepare(c: PrepareInput): Prepared {
   const { project, plan } = c;
   const hasEvent = !!project.eventStartDate && !!project.eventFinishDate;
-  if (!project.startDate || (!hasEvent && !project.finishDate))
+  const noFixed = project.noFixedDate && !hasEvent;
+  if (!project.startDate || (!hasEvent && !noFixed && !project.finishDate))
     return {
       ok: false,
       reason: "Set the earliest start and the event dates in the timeline step first.",
@@ -415,14 +490,40 @@ export function prepare(c: PrepareInput): Prepared {
       isGate: a.isGate,
       protected: !!a.standardKey,
       startNoEarlierThan: a.startNoEarlierThan ?? null,
+      eventDay: a.eventDay ?? null,
       dependencies: a.dependencies.map((d) => ({ ...d })),
     }));
     const startDay = toDay(project.startDate);
     const basis = project.scheduleBasis as DurationBasis;
+    if (noFixed) {
+      // Nothing to be ready for: schedule forward from the earliest start and let the plan decide the finish.
+      // Once the first baseline is set that finish is frozen (written on the project).
+      const common = {
+        activities,
+        calendar,
+        startDay,
+        bufferPct: Number(project.bufferPct),
+        basis,
+      };
+      const finishDay =
+        FROZEN_STATUSES.has(project.status) && project.finishDate
+          ? toDay(project.finishDate)
+          : fitToWindow({ ...common, finishDay: addCalendarDays(startDay, 3650) }).feasibility
+              .projectedFinish;
+      return {
+        ok: true,
+        event: null,
+        flexible: false,
+        noFixedDate: true,
+        input: { ...common, finishDay },
+      };
+    }
     if (!hasEvent)
       return {
         ok: true,
         event: null,
+        flexible: false,
+        noFixedDate: false,
         input: {
           activities,
           calendar,
@@ -451,6 +552,8 @@ export function prepare(c: PrepareInput): Prepared {
     return {
       ok: true,
       event,
+      flexible: project.eventFlexible,
+      noFixedDate: false,
       input: {
         activities: applied.activities,
         calendar,
@@ -469,6 +572,9 @@ export function prepare(c: PrepareInput): Prepared {
 function emptyView(c: Context, reason: string): ScheduleView {
   return {
     event: null,
+    mode: c.project.noFixedDate ? "none" : c.project.eventStartDate ? "event" : "fixed",
+    eventFlexible: c.project.eventFlexible,
+    latestSafeStart: { status: "na", day: null },
     ready: false,
     notReadyReason: reason,
     basis: c.project.scheduleBasis,
@@ -581,7 +687,45 @@ function buildGates(c: Context, fit: FitResult): GateView[] {
     );
 }
 
-function viewFrom(c: Context, input: FitInput, event: EventContext | null): ScheduleView {
+/** The last working day work can start and still be ready in time (for the Timeline and Schedule steps). */
+export function latestStartOf(
+  input: FitInput,
+  event: EventContext | null,
+  noFixedDate: boolean
+): LatestSafeStart {
+  if (noFixedDate) return { status: "na", day: null };
+  return latestSafeStart({
+    activities: input.activities,
+    goLiveId: event?.goLiveId ?? null,
+    calendar: input.calendar,
+    startDay: input.startDay,
+    basis: input.basis,
+    bufferPct: input.bufferPct,
+    event,
+    finishDay: event ? null : input.finishDay,
+  });
+}
+
+/**
+ * The ways out of a plan that is too late. With an event date that is FIXED (the default), moving the event is
+ * never offered; the rest are: start earlier, parallelize, reduce scope, add resources, remove the buffer.
+ */
+export function optionsFor(
+  input: FitInput,
+  fit: FitResult,
+  event: EventContext | null,
+  flexible: boolean
+): FeasibilityOption[] {
+  return event ? eventOptions(input, fit, event, flexible) : buildOptions(input, fit);
+}
+
+function viewFrom(
+  c: Context,
+  input: FitInput,
+  event: EventContext | null,
+  flexible = false,
+  noFixedDate = false
+): ScheduleView {
   let fit: FitResult;
   try {
     fit = fitToWindow(input);
@@ -607,6 +751,9 @@ function viewFrom(c: Context, input: FitInput, event: EventContext | null): Sche
     : null;
   return {
     event: eventView,
+    mode: noFixedDate ? "none" : event ? "event" : "fixed",
+    eventFlexible: flexible,
+    latestSafeStart: latestStartOf(input, event, noFixedDate),
     ready: true,
     notReadyReason: null,
     basis: input.basis,
@@ -616,7 +763,7 @@ function viewFrom(c: Context, input: FitInput, event: EventContext | null): Sche
     holidayDates: c.holidayDays,
     rows: buildRows(c, fit),
     feasibility: fit.feasibility,
-    options: event ? eventOptions(input, fit, event) : buildOptions(input, fit),
+    options: optionsFor(input, fit, event, flexible),
     conflicts: detectConflicts({
       next: fit.schedule,
       activities: info.activities,
@@ -645,7 +792,7 @@ function viewFrom(c: Context, input: FitInput, event: EventContext | null): Sche
 export async function computeScheduleView(actor: Actor, projectId: string): Promise<ScheduleView> {
   const c = await loadContext(actor, projectId);
   const p = prepare(c);
-  return p.ok ? viewFrom(c, p.input, p.event) : emptyView(c, p.reason);
+  return p.ok ? viewFrom(c, p.input, p.event, p.flexible, p.noFixedDate) : emptyView(c, p.reason);
 }
 
 /**
@@ -658,7 +805,7 @@ export async function commitSchedule(actor: Actor, projectId: string): Promise<S
   const c = await loadContext(actor, projectId);
   const p = prepare(c);
   if (!p.ok) throw new TimelineValidationError(p.reason);
-  const view = viewFrom(c, p.input, p.event);
+  const view = viewFrom(c, p.input, p.event, p.flexible, p.noFixedDate);
   if (!view.ready)
     throw new TimelineValidationError(view.notReadyReason ?? "The plan cannot be scheduled");
   const fit = fitToWindow(p.input);
@@ -753,9 +900,16 @@ export function moveEventToFit(
 }
 
 /** The options for a plan with an event: "extend the finish" becomes "move the event later". */
-function eventOptions(input: FitInput, fit: FitResult, event: EventContext): FeasibilityOption[] {
+function eventOptions(
+  input: FitInput,
+  fit: FitResult,
+  event: EventContext,
+  flexible: boolean
+): FeasibilityOption[] {
   return buildOptions(input, fit).flatMap((o) => {
     if (o.id !== "extend") return [o];
+    // A fixed event date is never offered as something to move.
+    if (!flexible) return [];
     const moved = moveEventToFit(input, event);
     if (!moved) return [];
     const label = `Move the event to ${moved.start} - ${moved.finish} (${moved.shiftDays} calendar days later)`;
@@ -811,7 +965,7 @@ export async function applyFeasibilityOption(
   const p = prepare(c);
   if (!p.ok) throw new TimelineValidationError(p.reason);
   const fit = fitToWindow(p.input);
-  const option = buildOptions(p.input, fit).find((o) => o.id === optionId);
+  const option = optionsFor(p.input, fit, p.event, p.flexible).find((o) => o.id === optionId);
   if (!option)
     throw new TimelineValidationError("That option is no longer available. Review the plan again.");
   let chosen: OptionChange[] = option.changes;
@@ -844,6 +998,14 @@ export async function applyFeasibilityOption(
       await prisma.project.update({
         where: { id: project.id },
         data: { finishDate: toDate(ch.to) },
+      });
+    } else if (ch.kind === "startDate") {
+      // "Start earlier" is only ever EARLIER than the earliest start that was given.
+      if (!isValidDay(ch.to) || (project.startDate && ch.to >= toDay(project.startDate)))
+        throw new TimelineValidationError("The new start date is not valid.");
+      await prisma.project.update({
+        where: { id: project.id },
+        data: { startDate: toDate(ch.to) },
       });
     } else if (ch.kind === "buffer") {
       await prisma.project.update({ where: { id: project.id }, data: { bufferPct: ch.pct } });
@@ -914,4 +1076,15 @@ export async function loadSchedulingWindow(actor: Actor, projectId: string) {
   return p.ok
     ? { calendar: p.input.calendar, startDay: p.input.startDay, finishDay: p.input.finishDay }
     : null;
+}
+
+/** The latest safe start for the Timeline step: null while the timeline or the plan is not complete. */
+export async function loadLatestSafeStart(
+  actor: Actor,
+  projectId: string
+): Promise<{ ok: true; value: LatestSafeStart } | { ok: false; reason: string }> {
+  const c = await loadContext(actor, projectId);
+  const p = prepare(c);
+  if (!p.ok) return { ok: false, reason: p.reason };
+  return { ok: true, value: latestStartOf(p.input, p.event, p.noFixedDate) };
 }

@@ -23,6 +23,8 @@ import {
   recordBaseline,
 } from "@/server/baseline";
 import { STANDARD_KEYS } from "@/lib/plan/standard";
+import { isEventProjectType } from "@/lib/plan/project-types";
+import { executeDayName, goLiveDayName, syncExecutionActivities } from "@/lib/plan/execution";
 import { descendantIds, isNewId, validatePlan } from "@/lib/plan/ops";
 import { applyGovernanceOps } from "@/lib/change/governance";
 import { quadrantFor, withQuadrant, type StakeholderRowInput } from "@/lib/stakeholders/model";
@@ -33,8 +35,10 @@ import {
   CalendarError,
   ScheduleError,
   computePlanSchedule,
+  eventDays,
   detectConflicts,
   diffSchedules,
+  type Day,
   type PlanSchedule,
   type PlanScheduleInput,
   type ProgressFact,
@@ -165,6 +169,8 @@ interface Evaluation {
   after: PlanSchedule;
   readiness: Readiness;
   impact: ChangeImpact;
+  /** The event as the request leaves it, when the request moves it. */
+  event: { start: Day; finish: Day } | null;
 }
 
 const dayOrNull = (d: Date | null) => (d ? toDay(d) : null);
@@ -194,6 +200,15 @@ async function evaluate(
       )
       .map((a) => a.id)
   );
+  // Moving the event: it must exist, and cannot start before the earliest start.
+  const eventOp = ops.find((o) => o.op === "SET_EVENT_DATES");
+  const project = core.c.project;
+  if (eventOp) {
+    if (!project.eventStartDate || !project.eventFinishDate)
+      throw new ChangeOpError("This project has no event dates to move.");
+    if (project.startDate && eventOp.eventStartDate < toDay(project.startDate))
+      throw new ChangeOpError("The event cannot start before the earliest day work can start.");
+  }
   const applied = applyChangeOps(core.c.plan, ops, {
     idFor,
     startedIds,
@@ -203,7 +218,55 @@ async function evaluate(
     ]),
     requiredStandardKeys: STANDARD_KEYS,
   });
-  const plan = applied.plan;
+  let plan = applied.plan;
+  if (eventOp) {
+    // One "Execute Day N" activity per event day: a longer event adds days, a shorter one drops the last ones.
+    const days = eventDays({
+      start: eventOp.eventStartDate,
+      finish: eventOp.eventFinishDate,
+    }).length;
+    const synced = syncExecutionActivities(
+      plan,
+      days,
+      days === 1 && !isEventProjectType(project.type) ? goLiveDayName : executeDayName
+    );
+    if (synced.plan.workstreams.length !== plan.workstreams.length)
+      throw new ChangeOpError(
+        "The plan has no execution activities yet. Open the timeline step once, then raise the request again."
+      );
+    const gone = plan.activities.filter((a) => !synced.plan.activities.some((b) => b.id === a.id));
+    const locked = gone.find((a) => startedIds.has(a.id));
+    if (locked)
+      throw new ChangeOpError(
+        `${locked.wbsCode} ${locked.name} has progress recorded and cannot be removed: keep the event at least that long.`
+      );
+    // New activities get their real ids here, and everything that waits for them is re-pointed.
+    const real = new Map<string, string>();
+    for (const a of synced.plan.activities)
+      if (isNewId(a.id) && !plan.activities.some((b) => b.id === a.id))
+        real.set(a.id, (idFor ?? ((k: string) => k))(a.id));
+    const mapId = (id: string) => real.get(id) ?? id;
+    plan = {
+      ...synced.plan,
+      activities: synced.plan.activities.map((a) => ({
+        ...a,
+        id: mapId(a.id),
+        dependencies: a.dependencies.map((d) => ({ ...d, predecessorId: mapId(d.predecessorId) })),
+      })),
+    };
+    for (const a of synced.plan.activities)
+      if (real.has(a.id)) applied.added.push({ key: a.id, id: real.get(a.id)!, name: a.name });
+    for (const a of gone) applied.removed.push({ id: a.id, wbsCode: a.wbsCode, name: a.name });
+    if (synced.added.length || synced.removed.length)
+      applied.summary.push(
+        `Execution activities: ${synced.added.length ? `add ${synced.added.join(", ")}` : ""}${
+          synced.added.length && synced.removed.length ? "; " : ""
+        }${synced.removed.length ? `remove ${synced.removed.join(", ")}` : ""}`
+      );
+    applied.summary.unshift(
+      `Move the event from ${toDay(project.eventStartDate!)} - ${toDay(project.eventFinishDate!)} to ${eventOp.eventStartDate} - ${eventOp.eventFinishDate}`
+    );
+  }
   const parentsAfter = new Set(
     plan.activities.map((a) => a.parentId).filter((v): v is string => !!v)
   );
@@ -322,7 +385,19 @@ async function evaluate(
   const violations = validateRaci(items, filled.cells);
 
   // The schedule with the change, on the same footing as today's: progress counted, contingency frozen.
-  const prep = prepare({ ...core.c, plan });
+  // A moved event is worked out afresh (the finish is NOT the frozen one: it follows the new event).
+  const prep = prepare({
+    ...core.c,
+    plan,
+    project: eventOp
+      ? {
+          ...core.c.project,
+          status: "PLANNING",
+          eventStartDate: new Date(`${eventOp.eventStartDate}T00:00:00.000Z`),
+          eventFinishDate: new Date(`${eventOp.eventFinishDate}T00:00:00.000Z`),
+        }
+      : core.c.project,
+  });
   if (!prep.ok) throw new ChangeError(prep.reason);
   const rows = new Map(core.acts.map((a) => [a.id, a]));
   const progress: Record<string, ProgressFact> = {};
@@ -438,6 +513,7 @@ async function evaluate(
     after,
     readiness,
     impact,
+    event: eventOp ? { start: eventOp.eventStartDate, finish: eventOp.eventFinishDate } : null,
   };
 }
 
@@ -800,6 +876,14 @@ export async function approveChangeRequest(
   const planActs = ev.plan.activities;
   const snapshot = assembleSnapshot({
     cur: ev.after,
+    event:
+      ev.event ??
+      (core.c.project.eventStartDate && core.c.project.eventFinishDate
+        ? {
+            start: toDay(core.c.project.eventStartDate),
+            finish: toDay(core.c.project.eventFinishDate),
+          }
+        : null),
     bufferPct: Number(core.c.project.bufferPct),
     weekendDays: core.c.calendar?.weekendDays ?? [],
     holidays: core.c.holidayDays,
@@ -952,6 +1036,7 @@ export async function approveChangeRequest(
               order: i,
               standardKey: null,
               approverStakeholderId: approver,
+              eventDay: a.eventDay ?? null,
             },
           });
       }
@@ -993,6 +1078,41 @@ export async function approveChangeRequest(
           },
           tx
         );
+
+      // 2b. A moved event: the new dates, and the finish the plan is now measured against.
+      if (ev.event) {
+        await tx.project.update({
+          where: { id: projectKey },
+          data: {
+            eventStartDate: new Date(`${ev.event.start}T00:00:00.000Z`),
+            eventFinishDate: new Date(`${ev.event.finish}T00:00:00.000Z`),
+            finishDate: new Date(`${ev.after.feasibility.requestedFinish}T00:00:00.000Z`),
+          },
+        });
+        await writeAudit(
+          {
+            organizationId: actor.organizationId,
+            userId: actor.userId,
+            entityType: "ProjectTimeline",
+            entityId: projectKey,
+            action: "UPDATE",
+            before: {
+              eventStartDate: core.c.project.eventStartDate
+                ? toDay(core.c.project.eventStartDate)
+                : null,
+              eventFinishDate: core.c.project.eventFinishDate
+                ? toDay(core.c.project.eventFinishDate)
+                : null,
+            },
+            after: {
+              eventStartDate: ev.event.start,
+              eventFinishDate: ev.event.finish,
+              via: `change request #${req.number}`,
+            },
+          },
+          tx
+        );
+      }
 
       // 3. The accepted plan's dates, then the new baseline version.
       await writePlanned(tx, allIds, ev.after.schedule);
@@ -1293,6 +1413,14 @@ export async function loadChangeControl(
       })),
       raci: raciCells,
       users: orgUsers,
+      event:
+        core.c.project.eventStartDate && core.c.project.eventFinishDate
+          ? {
+              start: toDay(core.c.project.eventStartDate),
+              finish: toDay(core.c.project.eventFinishDate),
+              label: isEventProjectType(core.c.project.type) ? "event" : "go-live / deadline date",
+            }
+          : null,
       today: core.today,
     },
   };

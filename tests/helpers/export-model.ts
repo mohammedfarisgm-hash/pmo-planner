@@ -110,6 +110,8 @@ export function sampleModel(opts: { evil?: boolean } = {}): ExportModel {
       actualFinish: i % 7 === 0 ? s.finish : null,
       isCritical: s.isCritical,
       startNoEarlierThan: a.id === firstTask.id ? "2027-03-14" : null,
+      eventDay: null,
+      fixedDate: null,
       ownerRole: a.ownerRole,
       assignee: a.id === firstTask.id ? "Dana Reyes" : "",
       approver: a.isGate ? "Project Sponsor" : "",
@@ -244,6 +246,13 @@ export function sampleModel(opts: { evil?: boolean } = {}): ExportModel {
       constraints: "Venue must be available on the event dates.",
       deliverables: "A two-day conference with registration and an agenda.",
       startDate: SAMPLE_START,
+      eventLabel: "Event",
+      // Thursday to Saturday: the weekend days are event days (the calendar's weekend is Friday and Saturday).
+      eventStart: "2027-05-20",
+      eventFinish: "2027-05-22",
+      eventDayCount: 3,
+      eventFlexible: false,
+      dateMode: "event" as const,
       requestedFinish: sched.finishDay,
       forecastFinish: sched.finishDay,
       baselineFinish: sched.finishDay,
@@ -331,4 +340,27 @@ export function sampleModel(opts: { evil?: boolean } = {}): ExportModel {
     activities,
   });
   return model;
+}
+
+/**
+ * The sample model with an event Thursday to Saturday, and two of its tasks as execution days: "Execute Day 2" on the
+ * Friday and "Execute Day 3" on the Saturday (the calendar's weekend), each fixed to its own day.
+ */
+export function sampleModelWithEventDays(): ExportModel {
+  const m = sampleModel();
+  const tasks = m.activities.filter((a) => a.kind === "task" && a.isLeaf).slice(0, 2);
+  const days = [
+    [2, "2027-05-21"],
+    [3, "2027-05-22"],
+  ] as const;
+  tasks.forEach((t, i) => {
+    const [n, d] = days[i];
+    t.name = `Execute Day ${n}`;
+    t.eventDay = n;
+    t.fixedDate = d;
+    t.plannedStart = d;
+    t.plannedFinish = d;
+    t.durationDays = 1;
+  });
+  return m;
 }

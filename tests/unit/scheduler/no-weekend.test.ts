@@ -16,6 +16,10 @@ import {
   type SchedActivity,
 } from "@/lib/scheduler";
 import { PROJECT_TYPES } from "@/lib/plan/project-types";
+import { applyEvent } from "@/lib/scheduler";
+import { syncExecutionActivities } from "@/lib/plan/execution";
+import { GATE_KEYS } from "@/lib/plan/standard";
+import { schedFromPlan } from "../../helpers/sched-from-plan";
 import { templatePlan } from "@/lib/plan/templates";
 import { ensureStandardItems } from "@/lib/plan/standard";
 import { a, dep, gate, rng } from "../../helpers/sched";
@@ -319,4 +323,74 @@ describe("the real templates: all 13 project types", () => {
           byKey("GATE_CLOSURE").startIndex
         );
       });
+});
+
+describe("the one exception: execution days (Execute Day N) sit on their own day of the event", () => {
+  const plan = syncExecutionActivities(
+    ensureStandardItems(templatePlan("EVENT_CONFERENCE")),
+    7
+  ).plan;
+  const goLive = plan.activities.find((x) => x.standardKey === GATE_KEYS.golive)!.id;
+  const exec = new Map(plan.activities.filter((x) => x.eventDay).map((x) => [x.id, x.eventDay!]));
+
+  /** The ORACLE: only an execution activity may be on a non-working day, and then exactly on its event day. */
+  function assertOnlyExecutionDaysAreOffCalendar(r: ScheduleResult, spec: Spec, eventStart: Day) {
+    for (const x of r.activities) {
+      const n = exec.get(x.id);
+      for (const d of [x.start, x.finish, x.lateStart, x.lateFinish]) {
+        if (n === undefined)
+          expect(oracleWorking(spec, d), `${x.id} is off the calendar on ${d}`).toBe(true);
+        else expect(d, `execution day ${n}`).toBe(addCalendarDays(eventStart, n - 1));
+      }
+    }
+  }
+
+  const weekends: [string, number[]][] = [
+    ["Friday and Saturday", [5, 6]],
+    ["Saturday and Sunday", [0, 6]],
+    ["no weekend", []],
+    ["a six-day weekend", [1, 2, 3, 4, 5, 6]],
+  ];
+  for (const [name, weekend] of weekends)
+    it(`${name}: a seven-day event covers every day of the week, and only the execution days are off the calendar`, () => {
+      const holidays = ["2027-10-21", "2027-10-26"];
+      const spec: Spec = { weekend, holidays };
+      const cal = createCalendar({ weekendDays: weekend, holidays });
+      const event = { start: "2027-10-20", finish: "2027-10-26" };
+      const applied = applyEvent({
+        activities: schedFromPlan(plan),
+        goLiveId: goLive,
+        calendar: cal,
+        startDay: "2027-03-07",
+        basis: "MOST_LIKELY",
+        event,
+      });
+      const fit = fitToWindow({
+        activities: applied.activities,
+        calendar: cal,
+        startDay: "2027-03-07",
+        finishDay: applied.requestedFinish,
+        bufferPct: 10,
+        basis: "MOST_LIKELY",
+      });
+      assertOnlyExecutionDaysAreOffCalendar(fit.schedule, spec, event.start);
+      // The closing items still follow the working calendar, after the event.
+      const closer = plan.activities.find((x) => x.standardKey === "FORMAL_CLOSURE")!;
+      expect(fit.schedule.byId[closer.id].start > event.finish).toBe(true);
+    });
+
+  it("without the exception the same schedule WOULD break the rule: the check can fail", () => {
+    const spec: Spec = { weekend: [5, 6], holidays: [] };
+    const cal = createCalendar({ weekendDays: [5, 6] });
+    const applied = applyEvent({
+      activities: schedFromPlan(plan),
+      goLiveId: goLive,
+      calendar: cal,
+      startDay: "2027-03-07",
+      basis: "MOST_LIKELY",
+      event: { start: "2027-10-20", finish: "2027-10-26" },
+    });
+    const s = schedulePlan(applied.activities, { calendar: cal, startDay: "2027-03-07" });
+    expect(() => assertNoNonWorkingDay(s, spec, "event")).toThrow();
+  });
 });

@@ -62,6 +62,8 @@ export interface GanttOptions {
   showBaseline?: boolean;
   showActual?: boolean;
   baselineLabel?: string;
+  /** The calendar days the event runs: drawn as one marked band at the top of the chart. */
+  eventDays?: readonly string[];
 }
 
 const ZOOM: Record<GanttZoom, { mode: ViewMode; columnWidth: number }> = {
@@ -79,11 +81,15 @@ export const GANTT_COLORS = {
   baseline: "#94a3b8",
   actual: "#16a34a",
   today: "#e11d48",
+  event: "#d97706",
 } as const;
 
-const GHOST = { base: "base:", actual: "actual:", today: "__today" } as const;
+const GHOST = { base: "base:", actual: "actual:", today: "__today", event: "__event" } as const;
 export const isGhostId = (id: string) =>
-  id.startsWith(GHOST.base) || id.startsWith(GHOST.actual) || id === GHOST.today;
+  id.startsWith(GHOST.base) ||
+  id.startsWith(GHOST.actual) ||
+  id === GHOST.today ||
+  id === GHOST.event;
 
 /** "YYYY-MM-DD" to a local-midnight Date (what the chart draws with). */
 export function dayToDate(day: string): Date {
@@ -132,6 +138,20 @@ export function toGanttTasks(
       isDisabled: true,
       styles: barStyles(GANTT_COLORS.today),
     });
+  if (opts.eventDays && opts.eventDays.length > 0) {
+    const first = opts.eventDays[0];
+    const last = opts.eventDays[opts.eventDays.length - 1];
+    out.push({
+      id: GHOST.event,
+      name: `Event: ${opts.eventDays.length} day${opts.eventDays.length === 1 ? "" : "s"} (${first}${last === first ? "" : ` to ${last}`})`,
+      type: "task",
+      start: dayToDate(first),
+      end: addCalendarDay(dayToDate(last), 1),
+      progress: 0,
+      isDisabled: true,
+      styles: barStyles(GANTT_COLORS.event),
+    });
+  }
   for (const r of rows) {
     const isPoint = r.kind === "milestone" || r.kind === "gate";
     const color =
@@ -344,6 +364,7 @@ export function GanttChart({
   showBaseline,
   showActual,
   baselineLabel,
+  eventDays,
   onDrag,
   onSelect,
 }: {
@@ -365,8 +386,9 @@ export function GanttChart({
     []
   );
   const tasks = useMemo(
-    () => toGanttTasks(rows, collapsed, { today, showBaseline, showActual, baselineLabel }),
-    [rows, collapsed, today, showBaseline, showActual, baselineLabel]
+    () =>
+      toGanttTasks(rows, collapsed, { today, showBaseline, showActual, baselineLabel, eventDays }),
+    [rows, collapsed, today, showBaseline, showActual, baselineLabel, eventDays]
   );
   const byId = useMemo(() => new Map(rows.map((r) => [r.id, r])), [rows]);
   const ListTable = useMemo(() => makeListTable(toggle, onSelect), [toggle, onSelect]);
@@ -411,6 +433,7 @@ export function GanttChart({
       data-zoom={zoom}
       data-task-count={rows.length}
       data-today={today}
+      data-event-days={eventDays?.length ?? 0}
     >
       <Gantt
         tasks={tasks}

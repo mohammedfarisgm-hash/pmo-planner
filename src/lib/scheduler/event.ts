@@ -1,4 +1,5 @@
 import { WorkAxis, type Day, type WorkCalendar, addCalendarDays } from "./calendar";
+import { fitToWindow } from "./fit";
 import {
   schedulePlan,
   type DurationBasis,
@@ -79,10 +80,15 @@ export function applyEvent(input: {
   let pinned = 0;
   const pinnedActivities = activities.map((a): SchedActivity => {
     const leaf = !groups.has(a.id);
-    if (!leaf || a.isGate || !reach.has(a.id)) return { ...a, eventPin: null };
+    if (!leaf || a.isGate || !reach.has(a.id)) return { ...a, eventPin: null, fixedDay: null };
     pinned++;
-    // Delivery work starts with the event; the closing items (standard items) start once it is over.
-    return { ...a, eventPin: a.protected ? afterEvent : event.start };
+    // An execution day ("Execute Day N") is held to its own day of the event, even a Friday, a Saturday or a
+    // holiday. Other delivery work starts with the event; the closing items (standard items) start once it is over.
+    if (a.eventDay && !a.protected) {
+      const day = addCalendarDays(event.start, a.eventDay - 1);
+      return { ...a, eventPin: day, fixedDay: day };
+    }
+    return { ...a, eventPin: a.protected ? afterEvent : event.start, fixedDay: null };
   });
 
   // Where would the schedule end if the preparation took no time at all? Preparation is everything that does
@@ -117,6 +123,8 @@ export interface EventStatus {
   finish: Day;
   /** The first working day on or after the event's start: where the delivery work is held until. */
   deliveryDay: Day;
+  /** Every calendar day the event runs, first to last. */
+  days: Day[];
   /** The day Go-Live Approval is planned for, or null when the plan has no such gate. */
   goLiveDate: Day | null;
   /**
@@ -143,8 +151,83 @@ export function eventStatus(input: {
     start: event.start,
     finish: event.finish,
     deliveryDay: axis.dayAt(deliveryIndex),
+    days: eventDays(event),
     goLiveDate: gate ? gate.finish : null,
     spareDays: spare,
     ready: spare === null ? null : spare >= 0,
   };
+}
+
+export interface LatestSafeStart {
+  /**
+   * "ok": work can start as late as `day` and still be ready in time. "late": even starting on the earliest day is too
+   * late. "na": there is no date to be ready for (no fixed date).
+   */
+  status: "ok" | "late" | "na";
+  day: Day | null;
+}
+
+/**
+ * The latest safe start: the last working day work can begin and the plan still fits its date. Starting later only
+ * ever makes the fit worse, so a binary search over the working days finds it. For an event the date is the event
+ * (with its execution days); otherwise the given finish. Pure.
+ */
+export function latestSafeStart(input: {
+  activities: readonly SchedActivity[];
+  goLiveId: string | null;
+  calendar: WorkCalendar;
+  startDay: Day;
+  basis: DurationBasis;
+  bufferPct: number;
+  /** The event, or null when the date to meet is `finishDay` itself. */
+  event: EventDates | null;
+  finishDay: Day | null;
+}): LatestSafeStart {
+  const { event } = input;
+  if (!event && !input.finishDay) return { status: "na", day: null };
+  const axis = new WorkAxis(input.calendar, input.startDay);
+  const fitsFrom = (i: number): boolean => {
+    const startDay = axis.dayAt(i);
+    let activities = [...input.activities];
+    let finishDay = input.finishDay as Day;
+    if (event) {
+      const applied = applyEvent({
+        activities,
+        goLiveId: input.goLiveId,
+        calendar: input.calendar,
+        startDay,
+        basis: input.basis,
+        event,
+      });
+      activities = applied.activities;
+      finishDay = applied.requestedFinish;
+    }
+    return fitToWindow({
+      activities,
+      calendar: input.calendar,
+      startDay,
+      finishDay,
+      bufferPct: input.bufferPct,
+      basis: input.basis,
+    }).feasibility.fits;
+  };
+  if (!fitsFrom(0)) return { status: "late", day: null };
+  // Nothing can start after the last working day the date allows.
+  let lo = 0;
+  let hi = axis.countThrough(event ? event.start : (input.finishDay as Day));
+  hi = Math.max(lo, hi);
+  while (lo < hi) {
+    const mid = Math.ceil((lo + hi) / 2);
+    if (fitsFrom(mid)) lo = mid;
+    else hi = mid - 1;
+  }
+  return { status: "ok", day: axis.dayAt(lo) };
+}
+
+/** Every calendar day of the event, first to last (at most a year, whatever the dates say). */
+export function eventDays(event: EventDates): Day[] {
+  const out: Day[] = [];
+  for (let d = event.start; d <= event.finish && out.length < 366; d = addCalendarDays(d, 1))
+    out.push(d);
+  return out;
 }

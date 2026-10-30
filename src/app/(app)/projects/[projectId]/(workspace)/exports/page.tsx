@@ -8,6 +8,7 @@ import { todayDay } from "@/lib/clock";
 import { loadExportsHeader } from "@/server/exports";
 
 const TABLE_LABEL: Record<TableId, string> = {
+  timeline: "Timeline and event dates",
   schedule: "WBS and schedule",
   stakeholders: "Stakeholders",
   raci: "RACI",

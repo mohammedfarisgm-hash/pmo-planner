@@ -3,6 +3,7 @@ import type { Plan, DependencyType } from "@/lib/plan/types";
 import type { Rag } from "@/lib/progress/metrics";
 import type { BaselineInfo, ReadinessView, TrackingView } from "@/lib/progress/view-types";
 import type { ChangeRequestView, ChangeStatus } from "@/lib/change/view-types";
+import { isEventProjectType } from "@/lib/plan/project-types";
 import { riskLevel, LEVEL_LABELS, type RiskLevel } from "@/lib/risks/model";
 
 /**
@@ -36,6 +37,17 @@ export interface ExportMeta {
   constraints: string;
   deliverables: string;
   startDate: Day | null;
+  /** "Event" for an event project, else "Go-live / deadline date". */
+  eventLabel: string;
+  /** The event (or go-live / deadline day): null when the project has no fixed date. */
+  eventStart: Day | null;
+  eventFinish: Day | null;
+  /** How many days the event runs. */
+  eventDayCount: number;
+  /** The date can move (offered as a way out when the plan is too late). */
+  eventFlexible: boolean;
+  /** How the finish is decided: from an event, calculated forward from the earliest start, or an older fixed date. */
+  dateMode: "event" | "none" | "fixed";
   requestedFinish: Day | null;
   forecastFinish: Day | null;
   baselineFinish: Day | null;
@@ -78,6 +90,9 @@ export interface ExportActivity {
   actualFinish: Day | null;
   isCritical: boolean;
   startNoEarlierThan: Day | null;
+  /** "Execute Day N": which day of the event this is, and the calendar day it is held to (a fixed date). */
+  eventDay: number | null;
+  fixedDate: Day | null;
   ownerRole: string;
   assignee: string;
   approver: string;
@@ -221,6 +236,8 @@ export interface RawExportInputs {
     constraints: string;
     deliverables: string;
     startDate: Day | null;
+    eventFlexible: boolean;
+    noFixedDate: boolean;
   };
   organization: { name: string; logoUrl: string | null };
   exportDate: Day;
@@ -360,7 +377,8 @@ export function assembleExportModel(i: RawExportInputs): ExportModel {
       isLeaf: r.isLeaf,
       status: r.status,
       percentComplete: r.percentComplete,
-      durationDays: days,
+      // An execution day is one day on its own day, even when the working calendar has no such day.
+      durationDays: planOf.get(r.id)?.eventDay ? 1 : days,
       plannedStart: r.plannedStart,
       plannedFinish: r.plannedFinish,
       forecastStart: r.forecastStart,
@@ -371,6 +389,9 @@ export function assembleExportModel(i: RawExportInputs): ExportModel {
       actualFinish: r.actualFinish,
       isCritical: r.isCritical,
       startNoEarlierThan: r.startNoEarlierThan,
+      eventDay: planOf.get(r.id)?.eventDay ?? null,
+      // An execution day happens ON its day, even a weekend day or a holiday: its planned dates are that day.
+      fixedDate: planOf.get(r.id)?.eventDay ? r.plannedStart : null,
       ownerRole: r.ownerRole,
       assignee: r.assigneeName ?? "",
       approver: r.approverName ?? "",
@@ -466,6 +487,12 @@ export function assembleExportModel(i: RawExportInputs): ExportModel {
       constraints: i.project.constraints,
       deliverables: i.project.deliverables,
       startDate: i.project.startDate,
+      eventLabel: isEventProjectType(i.project.type) ? "Event" : "Go-live / deadline date",
+      eventStart: t.eventDays[0] ?? null,
+      eventFinish: t.eventDays.at(-1) ?? null,
+      eventDayCount: t.eventDays.length,
+      eventFlexible: i.project.eventFlexible,
+      dateMode: i.project.noFixedDate ? "none" : t.eventDays.length > 0 ? "event" : "fixed",
       requestedFinish: t.metrics.requestedFinish,
       forecastFinish: t.metrics.forecastFinish,
       baselineFinish: t.metrics.baselineFinish,

@@ -9,9 +9,11 @@ import { Input } from "@/components/ui/input";
 import { goToStepAction } from "@/app/(app)/projects/wizard-actions";
 import {
   addBlackoutAction,
+  latestSafeStartAction,
   removeBlackoutAction,
   saveTimelineAction,
 } from "@/app/(app)/projects/schedule-actions";
+import { isEventProjectType } from "@/lib/plan/project-types";
 import {
   WorkAxis,
   calendarDaysBetween,
@@ -19,6 +21,7 @@ import {
   isValidDay,
   isWorkingDay,
   type DurationBasis,
+  type LatestSafeStart,
   type TimelineView,
 } from "@/lib/scheduler";
 import { useAutosave } from "./use-generate";
@@ -38,6 +41,34 @@ const fmt = (day: string) =>
     timeZone: "UTC",
   });
 
+/** The last day work can start and still be ready in time (asked of the server: it depends on the plan). */
+function LatestSafeStartNote({
+  safe,
+  fmt,
+  noFixed,
+}: {
+  safe: LatestSafeStart | null;
+  fmt: (d: string) => string;
+  noFixed: boolean;
+}) {
+  if (noFixed || !safe || safe.status === "na") return null;
+  return (
+    <p className="rounded-md border p-3 text-sm" data-testid="latest-safe-start">
+      {safe.status === "ok" && safe.day ? (
+        <>
+          Latest safe start: <strong>{fmt(safe.day)}</strong>. Work can begin as late as this day
+          and the plan is still ready in time.
+        </>
+      ) : (
+        <span className="text-destructive">
+          Latest safe start: <strong>already too late</strong>. Even starting on the earliest day,
+          the plan is not ready in time. The next step shows how to fix it.
+        </span>
+      )}
+    </p>
+  );
+}
+
 export function TimelineStep({
   projectId,
   initial,
@@ -52,6 +83,12 @@ export function TimelineStep({
   const [start, setStart] = useState(initial.startDate ?? "");
   const [eventStart, setEventStart] = useState(initial.eventStartDate ?? "");
   const [eventFinish, setEventFinish] = useState(initial.eventFinishDate ?? "");
+  const [flexible, setFlexible] = useState(initial.eventFlexible);
+  const [noFixed, setNoFixed] = useState(initial.noFixedDate);
+  // An event runs for one or more days; every other kind of project has one go-live / deadline date.
+  const isEvent = isEventProjectType(initial.projectType);
+  const noun = isEvent ? "event" : "go-live / deadline date";
+  const [safe, setSafe] = useState<LatestSafeStart | null>(null);
   const [calendarId, setCalendarId] = useState(
     initial.calendarId ?? initial.calendars[0]?.id ?? ""
   );
@@ -62,9 +99,27 @@ export function TimelineStep({
   const [error, setError] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
 
-  const latest = useRef({ start, eventStart, eventFinish, calendarId, buffer, basis });
+  const latest = useRef({
+    start,
+    eventStart,
+    eventFinish,
+    flexible,
+    noFixed,
+    calendarId,
+    buffer,
+    basis,
+  });
   useEffect(() => {
-    latest.current = { start, eventStart, eventFinish, calendarId, buffer, basis };
+    latest.current = {
+      start,
+      eventStart,
+      eventFinish,
+      flexible,
+      noFixed,
+      calendarId,
+      buffer,
+      basis,
+    };
   });
 
   const autosave = useAutosave(async () => {
@@ -74,10 +129,13 @@ export function TimelineStep({
       throw new Error("Enter the buffer as a number");
     const r = await saveTimelineAction(projectId, {
       startDate: v.start || null,
-      eventStartDate: v.eventStart || null,
-      eventFinishDate: v.eventFinish || null,
+      eventStartDate: v.noFixed ? null : v.eventStart || null,
+      // A go-live / deadline date is a single day.
+      eventFinishDate: v.noFixed ? null : (isEvent ? v.eventFinish : v.eventStart) || null,
+      eventFlexible: v.flexible,
+      noFixedDate: v.noFixed,
       // A project made before event dates existed keeps its old finish until the event is entered.
-      finishDate: v.eventStart ? null : initial.finishDate,
+      finishDate: v.eventStart || v.noFixed ? null : initial.finishDate,
       calendarId: v.calendarId || null,
       bufferPct,
       basis: v.basis,
@@ -90,6 +148,18 @@ export function TimelineStep({
       set(v);
       autosave.schedule();
     };
+
+  // The latest safe start comes from the plan, so it is asked of the server after each save.
+  useEffect(() => {
+    if (autosave.status === "saving" || autosave.status === "error") return;
+    let live = true;
+    void latestSafeStartAction(projectId).then((r) => {
+      if (live && r.ok && r.data) setSafe(r.data);
+    });
+    return () => {
+      live = false;
+    };
+  }, [projectId, autosave.status]);
 
   const calendar = initial.calendars.find((c) => c.id === calendarId) ?? initial.calendars[0];
 
@@ -108,7 +178,7 @@ export function TimelineStep({
     }
     const st = isValidDay(start) ? start : null;
     const es = isValidDay(eventStart) ? eventStart : null;
-    const ef = isValidDay(eventFinish) ? eventFinish : null;
+    const ef = isEvent ? (isValidDay(eventFinish) ? eventFinish : null) : es;
     const axis = st ? new WorkAxis(cal, st) : null;
     const lastDay = ef ?? es;
     const inWindow =
@@ -135,17 +205,16 @@ export function TimelineStep({
       eventOrder: es && ef ? ef >= es : true,
       eventAfterStart: st && es ? es >= st : true,
     };
-  }, [calendar, initial.projectBlackouts, start, eventStart, eventFinish]);
+  }, [calendar, initial.projectBlackouts, start, eventStart, eventFinish, isEvent]);
 
   const bufferNum = Number(buffer);
   const bufferOk =
     buffer.trim() !== "" && Number.isFinite(bufferNum) && bufferNum >= 0 && bufferNum <= 50;
   const canContinue =
     !!start &&
-    !!eventStart &&
-    !!eventFinish &&
-    summary?.eventOrder !== false &&
-    summary?.eventAfterStart !== false &&
+    (noFixed || (!!eventStart && (!isEvent || !!eventFinish))) &&
+    (noFixed || summary?.eventOrder !== false) &&
+    (noFixed || summary?.eventAfterStart !== false) &&
     bufferOk;
 
   const addBlackout = () =>
@@ -196,17 +265,55 @@ export function TimelineStep({
     <WizardShell projectId={projectId} step={5} reached={reached} saveSlot={status}>
       <div className="max-w-3xl space-y-8">
         <p className="text-muted-foreground text-sm">
-          Tell us when you can start and when the event happens. You do not need to know how long
-          the work will take: the schedule is worked out from your plan, and the project&apos;s
-          finish follows from it. The scheduler only ever uses working days: weekends, public
-          holidays and blackout dates are skipped.
+          Tell us the earliest day you can start, and when the {isEvent ? "event" : "go-live"}{" "}
+          happens. You do not need to know how long the work will take: the schedule is worked out
+          from your plan, and the project&apos;s finish follows from it. The scheduler only ever
+          uses working days: weekends, public holidays and blackout dates are skipped.
         </p>
 
         <section aria-labelledby="dates-h" className="space-y-3">
           <h2 id="dates-h" className="text-lg font-semibold">
             Dates
           </h2>
-          <div className="grid gap-4 sm:grid-cols-3">
+          <fieldset className="space-y-2">
+            <legend className="text-sm font-medium">
+              Is there a date the project must be ready for?
+            </legend>
+            {(
+              [
+                [
+                  false,
+                  isEvent
+                    ? "Yes, the event has fixed dates"
+                    : "Yes, there is a go-live / deadline date",
+                  "The plan is checked against that date, and you are told how much time there is to spare.",
+                ],
+                [
+                  true,
+                  "No fixed date",
+                  "Schedule forward from the earliest start and calculate the finish.",
+                ],
+              ] as const
+            ).map(([value, label, hint]) => (
+              <label key={label} className="flex items-start gap-2 text-sm">
+                <input
+                  type="radio"
+                  name="date-mode"
+                  className="mt-1"
+                  checked={noFixed === value}
+                  disabled={!canEdit}
+                  onChange={() => change(setNoFixed)(value)}
+                />
+                <span>
+                  {label}
+                  <span className="text-muted-foreground block">{hint}</span>
+                </span>
+              </label>
+            ))}
+          </fieldset>
+          <div
+            className={`grid gap-4 ${noFixed ? "sm:grid-cols-1" : isEvent ? "sm:grid-cols-3" : "sm:grid-cols-2"}`}
+          >
             <label className="grid gap-1 text-sm">
               Earliest day you can start working on the project
               <Input
@@ -219,56 +326,105 @@ export function TimelineStep({
                 The first day the team could begin planning and preparing.
               </span>
             </label>
-            <label className="grid gap-1 text-sm">
-              Event start date
-              <Input
-                type="date"
-                value={eventStart}
-                disabled={!canEdit}
-                onChange={(e) => change(setEventStart)(e.target.value)}
-              />
-              <span className="text-muted-foreground">
-                The first day of the event, launch or go-live. Everything must be ready by then.
-              </span>
-            </label>
-            <label className="grid gap-1 text-sm">
-              Event finish date
-              <Input
-                type="date"
-                value={eventFinish}
-                disabled={!canEdit}
-                onChange={(e) => change(setEventFinish)(e.target.value)}
-              />
-              <span className="text-muted-foreground">
-                The last day of the event (the same day for a one-day event).
-              </span>
-            </label>
+            {!noFixed && isEvent && (
+              <>
+                <label className="grid gap-1 text-sm">
+                  Event start date
+                  <Input
+                    type="date"
+                    value={eventStart}
+                    disabled={!canEdit}
+                    onChange={(e) => change(setEventStart)(e.target.value)}
+                  />
+                  <span className="text-muted-foreground">
+                    The first day of the event. Everything must be ready by then.
+                  </span>
+                </label>
+                <label className="grid gap-1 text-sm">
+                  Event finish date
+                  <Input
+                    type="date"
+                    value={eventFinish}
+                    disabled={!canEdit}
+                    onChange={(e) => change(setEventFinish)(e.target.value)}
+                  />
+                  <span className="text-muted-foreground">
+                    The last day of the event (the same day for a one-day event). The event may run
+                    on a Friday, a Saturday or a holiday.
+                  </span>
+                </label>
+              </>
+            )}
+            {!noFixed && !isEvent && (
+              <label className="grid gap-1 text-sm">
+                Go-live / deadline date
+                <Input
+                  type="date"
+                  value={eventStart}
+                  disabled={!canEdit}
+                  onChange={(e) => {
+                    setEventFinish(e.target.value);
+                    change(setEventStart)(e.target.value);
+                  }}
+                />
+                <span className="text-muted-foreground">
+                  The day the result goes live, or the deadline. Everything must be ready by then.
+                </span>
+              </label>
+            )}
           </div>
+          {!noFixed && (
+            <label className="flex items-start gap-2 text-sm">
+              <input
+                type="checkbox"
+                className="mt-1"
+                checked={flexible}
+                disabled={!canEdit}
+                onChange={(e) => change(setFlexible)(e.target.checked)}
+              />
+              <span>
+                {isEvent ? "Event date is flexible" : "Go-live / deadline date is flexible"}
+                <span className="text-muted-foreground block">
+                  Only when ticked is moving the date offered as a way out when the plan is too
+                  late. Left unticked, the date is fixed and the plan has to fit it.
+                </span>
+              </span>
+            </label>
+          )}
+          <LatestSafeStartNote safe={safe} fmt={fmt} noFixed={noFixed} />
           {summary && (
             <div className="space-y-1 text-sm" data-testid="timeline-summary" aria-live="polite">
-              {summary.eventOrder === false && (
+              {noFixed && (
+                <p>
+                  There is no date to meet: the schedule runs forward from your earliest start and
+                  the finish is calculated from the plan.
+                </p>
+              )}
+              {!noFixed && summary.eventOrder === false && (
                 <p role="alert" className="text-destructive">
                   The event cannot finish before it starts.
                 </p>
               )}
-              {summary.eventAfterStart === false && (
+              {!noFixed && summary.eventAfterStart === false && (
                 <p role="alert" className="text-destructive">
-                  The event cannot start before the earliest day you can start working.
+                  The {noun} cannot {isEvent ? "start" : "be"} before the earliest day you can start
+                  working.
                 </p>
               )}
-              {summary.prepDays !== null && (
+              {!noFixed && summary.prepDays !== null && (
                 <p>
                   <strong>{summary.prepDays} working days</strong> to prepare between your earliest
-                  start and the event ({summary.prepCalendarDays} calendar days)
+                  start and the {noun} ({summary.prepCalendarDays} calendar days)
                   {summary.holidaysInWindow > 0 &&
                     `, after skipping ${summary.holidaysInWindow} holiday or blackout day${summary.holidaysInWindow === 1 ? "" : "s"}`}
                   . The next step shows whether your plan fits in them.
                 </p>
               )}
-              {summary.eventDays !== null && (
+              {!noFixed && isEvent && summary.eventDays !== null && (
                 <p>
                   The event runs <strong>{summary.eventDays}</strong> calendar day
-                  {summary.eventDays === 1 ? "" : "s"}.
+                  {summary.eventDays === 1 ? "" : "s"}. Each day becomes its own activity, held to
+                  that day.
                 </p>
               )}
               {start && !summary.startIsWorking && summary.firstDay && (
@@ -276,10 +432,11 @@ export function TimelineStep({
                   {fmt(start)} is not a working day, so work will begin on {fmt(summary.firstDay)}.
                 </p>
               )}
-              {eventStart && !summary.eventStartIsWorking && summary.deliveryDay && (
+              {!noFixed && eventStart && !summary.eventStartIsWorking && summary.deliveryDay && (
                 <p className="text-amber-700 dark:text-amber-400">
-                  {fmt(eventStart)} is not a working day: work that follows the event starts on{" "}
-                  {fmt(summary.deliveryDay)}, the first working day after it.
+                  {fmt(eventStart)} is not a working day. The activities that run on the
+                  event&apos;s own days stay on their days; all other work that follows the event
+                  starts on {fmt(summary.deliveryDay)}, the first working day after it.
                 </p>
               )}
             </div>

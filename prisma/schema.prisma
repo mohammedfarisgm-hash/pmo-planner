@@ -342,6 +342,10 @@ model Project {
   // ready by its start; the delivery activities are anchored to it.
   eventStartDate  DateTime?
   eventFinishDate DateTime?
+  // The event date can move (offered as a way out when the plan is too late). Off by default: a fixed date.
+  eventFlexible   Boolean       @default(false)
+  // No fixed date: schedule forward from the earliest start and calculate the finish.
+  noFixedDate     Boolean       @default(false)
   calendarId      String?
   calendar        Calendar?     @relation(fields: [calendarId], references: [id])
   bufferPct       Decimal       @default(10) @db.Decimal(5, 2)
@@ -434,6 +438,8 @@ model Activity {
   order                 Int          @default(0)
   // "Start no earlier than" (UTC midnight): set by dragging a bar or in the activity editor.
   startNoEarlierThan    DateTime?
+  // "Execute Day N": this activity is the Nth day of the event (1-based), pinned to that day. Never a date.
+  eventDay              Int?
 
   plannedStart    DateTime?
   plannedFinish   DateTime?

@@ -229,6 +229,7 @@ export function ProjectGantt({ projectId, view }: { projectId: string; view: Tra
         rows={rows}
         zoom={zoom}
         today={view.today}
+        eventDays={view.eventDays}
         showBaseline={showBaseline}
         showActual={showActual}
         baselineLabel={view.baseline ? `v${view.baseline.version}` : undefined}

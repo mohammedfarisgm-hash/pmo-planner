@@ -1,4 +1,4 @@
-import type { Day } from "./calendar";
+import { WorkAxis, addCalendarDays, type Day } from "./calendar";
 import { fitToWindow, type FitInput, type FitResult } from "./fit";
 import { scheduledDuration, type LinkType, type SchedActivity } from "./schedule";
 
@@ -17,7 +17,8 @@ import { scheduledDuration, type LinkType, type SchedActivity } from "./schedule
  * the result. Callers re-compute options on the server before applying anything.
  */
 
-export type OptionKind = "extend" | "parallelize" | "defer" | "resources" | "remove_buffer";
+export type OptionKind =
+  "extend" | "start_earlier" | "parallelize" | "defer" | "resources" | "remove_buffer";
 
 export interface Durations {
   o: number;
@@ -28,6 +29,7 @@ export interface Durations {
 export type OptionChange =
   | { key: string; kind: "finishDate"; to: Day; label: string }
   | { key: string; kind: "buffer"; pct: number; label: string }
+  | { key: string; kind: "startDate"; to: Day; label: string }
   | {
       key: string;
       kind: "dependency";
@@ -91,9 +93,11 @@ export function applyChanges(input: FitInput, changes: readonly OptionChange[]):
   }));
   let finishDay = input.finishDay;
   let bufferPct = input.bufferPct;
+  let startDay = input.startDay;
   for (const c of changes) {
     if (c.kind === "finishDate") finishDay = c.to;
     else if (c.kind === "buffer") bufferPct = c.pct;
+    else if (c.kind === "startDate") startDay = c.to;
     else if (c.kind === "dependency") {
       const x = activities.find((a) => a.id === c.activityId);
       const d = x?.dependencies.find((dep) => dep.predecessorId === c.predecessorId);
@@ -125,7 +129,7 @@ export function applyChanges(input: FitInput, changes: readonly OptionChange[]):
         });
     }
   }
-  return { ...input, activities, finishDay, bufferPct };
+  return { ...input, activities, finishDay, bufferPct, startDay };
 }
 
 function previewOf(
@@ -272,7 +276,42 @@ function greedy(
 // The options
 // ---------------------------------------------------------------------------------------------
 
+/** The furthest back "start earlier" looks, in calendar days. */
+const MAX_EARLIER_DAYS = 365;
+
+/**
+ * The smallest move of the start, in calendar days earlier than the earliest start given, after which the plan
+ * fits. Starting earlier only ever helps, so a binary search finds it. Null when even a year earlier does not.
+ */
+export function startEarlierChange(input: FitInput): OptionChange | null {
+  const fitsAt = (days: number) =>
+    fitToWindow({ ...input, startDay: addCalendarDays(input.startDay, -days) }).feasibility.fits;
+  if (!fitsAt(MAX_EARLIER_DAYS)) return null;
+  let lo = 1;
+  let hi = MAX_EARLIER_DAYS;
+  while (lo < hi) {
+    const mid = Math.floor((lo + hi) / 2);
+    if (fitsAt(mid)) hi = mid;
+    else lo = mid + 1;
+  }
+  // The day work really begins: a start on a weekend day or a holiday means the first working day after it.
+  const to = new WorkAxis(input.calendar, addCalendarDays(input.startDay, -lo)).first;
+  return {
+    key: "startDate",
+    kind: "startDate",
+    to,
+    label: `Start on ${to} (${lo} calendar day${lo === 1 ? "" : "s"} before the earliest start)`,
+  };
+}
+
 const TEXT: Record<OptionKind, { title: string; description: string; riskNote: string }> = {
+  start_earlier: {
+    title: "Start earlier",
+    description:
+      "Begin work earlier than the earliest start you gave, so the preparation has the time it needs.",
+    riskNote:
+      "Only possible if the team, the budget and the approvals really are available earlier. Confirm this before applying.",
+  },
   extend: {
     title: "Extend the finish date",
     description:
@@ -346,6 +385,7 @@ export function buildOptions(input: FitInput, fit: FitResult): FeasibilityOption
         label: `Move the finish date to ${f.projectedFinish}`,
       },
     ]),
+    ((c) => (c ? make("start_earlier", input, fit, [c]) : null))(startEarlierChange(input)),
     make(
       "parallelize",
       input,

@@ -14,6 +14,8 @@ const day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
 export const snapshotSchema = z.object({
   format: z.literal(SNAPSHOT_FORMAT),
   window: z.object({
+    /** The event this baseline was made for (null: none). Older baselines do not have it. */
+    event: z.object({ start: z.string(), finish: z.string() }).nullable().optional(),
     start: day,
     requestedFinish: day,
     projectedFinish: day,

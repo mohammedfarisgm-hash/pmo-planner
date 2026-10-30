@@ -30,6 +30,10 @@ export const MINUTES_PER_DAY = 480;
 export const HOURS_PER_DAY = 8;
 /** MSPDI constraint type "Start No Earlier Than". */
 export const CONSTRAINT_SNET = 4;
+/** MSPDI constraint type "Must Start On": an execution day is fixed to its own calendar day. */
+export const CONSTRAINT_MSO = 2;
+/** The calendar execution days use: every day is a working day, so an event day on a Friday stays on its day. */
+export const EVENT_CALENDAR_UID = 2;
 
 const esc = (v: string) =>
   stripControl(v)
@@ -63,6 +67,8 @@ interface Row {
   actualStart: Day | null;
   actualFinish: Day | null;
   snet: Day | null;
+  /** The calendar day an execution activity is fixed to. */
+  fixed: Day | null;
   notes: string;
   activity: ExportActivity | null;
 }
@@ -131,8 +137,13 @@ function rowsOf(model: ExportModel): Row[] {
     actualStart: null,
     actualFinish: null,
     snet: null,
+    fixed: null,
     notes: `Exported from PMO Planner on ${m.exportDate}. ${
       m.baselineVersion ? `Baseline version ${m.baselineVersion}.` : "No baseline yet."
+    }${
+      m.eventStart
+        ? ` ${m.eventLabel}: ${m.eventStart}${m.eventFinish && m.eventFinish !== m.eventStart ? ` to ${m.eventFinish}` : ""}.`
+        : ""
     }`,
     activity: null,
   });
@@ -156,6 +167,7 @@ function rowsOf(model: ExportModel): Row[] {
       actualStart: null,
       actualFinish: null,
       snet: null,
+      fixed: null,
       notes: "",
       activity: null,
     });
@@ -177,6 +189,7 @@ function rowsOf(model: ExportModel): Row[] {
         actualStart: a.actualStart,
         actualFinish: a.actualFinish,
         snet: a.startNoEarlierThan,
+        fixed: a.fixedDate,
         notes: a.kind === "gate" && a.approver ? `Approver: ${a.approver}` : "",
         activity: a,
       });
@@ -207,8 +220,10 @@ function taskXml(r: Row, uidOf: ReadonlyMap<string, number>): string {
     el("PercentComplete", Math.max(0, Math.min(100, Math.round(r.percent)))),
     r.actualStart ? el("ActualStart", startOf(r.actualStart)) : "",
     r.actualFinish ? el("ActualFinish", finishOf(r.actualFinish)) : "",
-    el("ConstraintType", r.snet ? CONSTRAINT_SNET : 0),
-    r.snet ? el("ConstraintDate", startOf(r.snet)) : "",
+    // An execution day is fixed to its own day (Must Start On) on a calendar where every day works.
+    el("ConstraintType", r.fixed ? CONSTRAINT_MSO : r.snet ? CONSTRAINT_SNET : 0),
+    r.fixed ? el("CalendarUID", EVENT_CALENDAR_UID) : "",
+    r.fixed || r.snet ? el("ConstraintDate", startOf((r.fixed ?? r.snet) as Day)) : "",
     r.notes ? el("Notes", r.notes) : "",
   ];
   for (const p of r.activity?.predecessors ?? []) {
@@ -253,7 +268,18 @@ export function buildMsProjectXml(model: ExportModel): string {
     el("BaseCalendarUID", -1) +
     weekDays(weekend) +
     exceptions(model.calendar.holidays) +
-    "</Calendar></Calendars>";
+    "</Calendar>" +
+    // Execution days (Execute Day N) run on this calendar: they are the one exception to the working week.
+    (model.activities.some((a) => a.fixedDate)
+      ? "<Calendar>" +
+        el("UID", EVENT_CALENDAR_UID) +
+        el("Name", "Event days") +
+        el("IsBaseCalendar", 1) +
+        el("BaseCalendarUID", -1) +
+        weekDays(new Set()) +
+        "</Calendar>"
+      : "") +
+    "</Calendars>";
   // Keep a milestone's own day inside the project's span.
   void addCalendarDays;
   return (

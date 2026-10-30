@@ -15,6 +15,17 @@ export const PROJECT_TYPES = [
 ] as const;
 export type ProjectType = (typeof PROJECT_TYPES)[number];
 
+/**
+ * Project types whose date is an EVENT that runs for one or more days (a conference, a training programme, a campaign).
+ * Every other type has a single go-live / deadline date.
+ */
+export const EVENT_PROJECT_TYPES: readonly string[] = [
+  "EVENT_CONFERENCE",
+  "TRAINING_PROGRAM",
+  "MARKETING_CAMPAIGN",
+];
+export const isEventProjectType = (type: string) => EVENT_PROJECT_TYPES.includes(type);
+
 export const PROJECT_TYPE_LABELS: Record<ProjectType, string> = {
   EVENT_CONFERENCE: "Event / Conference",
   PRODUCT_LAUNCH: "Product Launch",

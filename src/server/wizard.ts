@@ -300,6 +300,7 @@ export function planFromRows(
       startNoEarlierThan: a.startNoEarlierThan
         ? a.startNoEarlierThan.toISOString().slice(0, 10)
         : null,
+      eventDay: a.eventDay,
       dependencies: a.predecessors.map((d) => ({
         predecessorId: d.predecessorId,
         type: d.type,
@@ -328,7 +329,11 @@ export async function savePlan(
   actor: Actor,
   projectId: string,
   input: Plan,
-  opts: { audit?: boolean } = {}
+  opts: {
+    audit?: boolean;
+    /** Only the server's own event-day sync sets this: the payload's `eventDay` values are then kept and stored. */
+    trustEventDays?: boolean;
+  } = {}
 ) {
   const project = await loadEditable(actor, projectId);
   const parsed = planSchema.safeParse(input);
@@ -344,7 +349,7 @@ export async function savePlan(
     prisma.workstream.findMany({ where: { projectId }, select: { id: true } }),
     prisma.activity.findMany({
       where: { projectId },
-      select: { id: true, standardKey: true, name: true },
+      select: { id: true, standardKey: true, name: true, eventDay: true },
     }),
   ]);
   const ownWs = new Set(dbWs.map((w) => w.id));
@@ -360,6 +365,8 @@ export async function savePlan(
     activities: plan.activities.map((a) => ({
       ...a,
       standardKey: ownAct.get(a.id)?.standardKey ?? null,
+      // Like the standard key, the event day belongs to the server: the client cannot give or take one.
+      eventDay: opts.trustEventDays ? (a.eventDay ?? null) : (ownAct.get(a.id)?.eventDay ?? null),
     })),
   };
   // Every standard item that exists in the DB must still be present (it cannot be deleted from the editor).
@@ -421,6 +428,7 @@ export async function savePlan(
         isMilestone: a.isMilestone,
         isGate: a.isGate,
         order: i,
+        ...(opts.trustEventDays ? { eventDay: a.eventDay ?? null } : {}),
         // Left out of the payload = leave the stored constraint alone; null = remove it.
         ...(a.startNoEarlierThan !== undefined
           ? {

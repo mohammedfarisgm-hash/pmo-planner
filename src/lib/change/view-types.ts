@@ -99,6 +99,8 @@ export interface ChangeControlView {
     }[];
     /** People a stakeholder can be linked to (only for those who can raise a request). */
     users: { id: string; name: string; email: string }[];
+    /** The event as it stands (null when the project has none), for "Move the event". */
+    event: { start: Day; finish: Day; label: string } | null;
     today: Day;
   };
 }

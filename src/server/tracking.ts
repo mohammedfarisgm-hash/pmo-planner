@@ -22,6 +22,7 @@ import {
   createCalendar,
   detectConflicts,
   diffSchedules,
+  eventDays,
   isValidDay,
   previousDatesOf,
   proposeReschedule,
@@ -476,6 +477,13 @@ export async function loadTracking(actor: Actor, projectId: string): Promise<Tra
     notReadyReason: core.currentError,
     weekendDays: c.calendar?.weekendDays ?? [],
     holidayDates: c.holidayDays,
+    eventDays:
+      c.project.eventStartDate && c.project.eventFinishDate
+        ? eventDays({
+            start: toDay(c.project.eventStartDate),
+            finish: toDay(c.project.eventFinishDate),
+          })
+        : [],
     baseline: infos[0] ?? null,
     baselines: infos,
     rows,

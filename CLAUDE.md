@@ -231,7 +231,7 @@ src/
   server/                 [built]   accounts, projects, wizard, ai-admin, stakeholders, schedule,
                                     governance (RACI, risks, comms), baseline, tracking,
                                     change-control, project-health, exports (take an Actor)
-prisma/                   schema.prisma, seed.ts, migrations/ (10 so far)
+prisma/                   schema.prisma, seed.ts, migrations/ (11 so far)
 tests/
   unit/                   Vitest: plan, ai, auth, audit, crypto (no DB)
   integration/            Vitest against real Postgres (tenant isolation, ai-admin, wizard)
@@ -419,6 +419,12 @@ Detailed history, decisions, known bugs and the next-phase starting point are in
 - A project has an EARLIEST START (`Project.startDate`) and EVENT dates (`eventStartDate`/`eventFinishDate`). The finish is derived (`applyEvent` in `src/lib/scheduler/event.ts`), not typed, and is written to `Project.finishDate` and frozen by the first baseline. Legacy projects (finish date, no event) keep the old path.
 - Delivery work after Go-Live carries `SchedActivity.eventPin`; `ScheduleOptions.ignoreEventPins` is used by `fitToWindow` pass 1 so the buffer is sized on the work. Gates held by the event get no buffer. The "extend" option moves the event (`moveEventToFit`).
 - Tests: `tests/unit/scheduler/event.test.ts`, `tests/integration/event-timeline.test.ts`; details in docs/PROGRESS.md section 1i.
+
+## 22c. Timeline rules and execution days
+
+- **Timeline rules (follow-up).** `Project.eventFlexible` (default off) decides whether "Move the event later" is offered or applicable (`optionsFor` in `src/server/schedule.ts`: one rule for showing and applying). `Project.noFixedDate` schedules forward and calculates the finish. `latestSafeStart` (scheduler/event.ts) and `startEarlierChange` (scheduler/options.ts) are pure binary searches. Non-event project types (`isEventProjectType`) get one go-live / deadline date.
+- **Execution days:** `Activity.eventDay` is a day NUMBER, owned by the server like `standardKey` (`savePlan` ignores a client's value unless `trustEventDays`). `syncExecutionActivities` (`src/lib/plan/execution.ts`) keeps one "Execute Day N" per event day; `applyEvent` pins each to its own calendar day via `fixedDay`, which the engine may date on a Friday, a Saturday or a holiday: the ONE exception to the working calendar (`no-weekend.test.ts` allows exactly it). Never date anything else off the calendar.
+- **A change request can move the event** (`SET_EVENT_DATES`, `src/lib/change/ops.ts`, handled in `evaluate`/`approveChangeRequest` in change-control.ts): execution days are added/removed in the same request, the finish is recomputed (not the frozen one), the new dates and finish are written with the new baseline. Details in docs/PROGRESS.md section 1j.
 
 ## 23. Phase 8 notes (exports)
 

@@ -20,9 +20,10 @@ function readCsv(text: string): string[][] {
 }
 
 describe("tables", () => {
-  it("has the seven tables the spec asks for, with the Change Log last", () => {
+  it("has the tables the spec asks for (and the timeline), with the Change Log last", () => {
     const tables = buildTables(plain);
     expect(tables.map((t) => t.sheet)).toEqual([
+      "Timeline",
       "WBS & Schedule",
       "Stakeholders",
       "RACI",
@@ -130,11 +131,12 @@ describe("CSV", () => {
 });
 
 describe("Excel workbook", () => {
-  it("opens with a parser and has the About sheet and the seven sheets", async () => {
+  it("opens with a parser and has the About sheet and every sheet", async () => {
     const wb = new ExcelJS.Workbook();
     await wb.xlsx.load((await buildWorkbook(plain)) as unknown as ExcelJS.Buffer);
     expect(wb.worksheets.map((w) => w.name)).toEqual([
       "About",
+      "Timeline",
       "WBS & Schedule",
       "Stakeholders",
       "RACI",

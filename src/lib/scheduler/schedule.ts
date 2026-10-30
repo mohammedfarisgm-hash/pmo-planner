@@ -1,6 +1,6 @@
 import { pertExpected } from "@/lib/plan/ops";
 import { findCycle } from "@/lib/plan/graph";
-import { WorkAxis, type Day, type WorkCalendar } from "./calendar";
+import { WorkAxis, isWorkingDay, type Day, type WorkCalendar } from "./calendar";
 
 /**
  * Critical Path Method over working days. Pure TypeScript, no AI, no I/O.
@@ -67,6 +67,15 @@ export interface SchedActivity {
    * (`ScheduleOptions.ignoreEventPins`), so waiting for the event is never counted as work to buffer.
    */
   eventPin?: Day | null;
+  /**
+   * An execution day ("Execute Day N"): the activity happens ON this calendar day, even when it is a weekend day or a
+   * holiday. It is the one exception to the working calendar. The engine still places it on the working-day line (the
+   * first working day on or after it, so links and float stay consistent); only the dates it reports are this day.
+   * Always set together with `eventPin`.
+   */
+  fixedDay?: Day | null;
+  /** "Execute Day N": the 1-based day of the event this activity is. `applyEvent` turns it into the pin and fixed day. */
+  eventDay?: number | null;
   /**
    * Facts, not plans: an activity that has already started ignores its incoming links (and any
    * contingency placed before it), so it stays where it really happened.
@@ -218,7 +227,12 @@ export function schedulePlan(
   const dur = new Map<string, number>();
   const buf = new Map<string, number>();
   for (const id of leafIds) {
-    dur.set(id, scheduledDuration(byId.get(id)!, basis));
+    const own = byId.get(id)!;
+    let d = scheduledDuration(own, basis);
+    // An execution day on a weekend day or a holiday takes no room on the working-day line: it happens on its own
+    // day (reported below), and the work that follows the event is not pushed back a day for it.
+    if (own.fixedDay && !isWorkingDay(opts.calendar, own.fixedDay)) d = 0;
+    dur.set(id, d);
     const b = byId.get(id)!.ignoreLinks ? 0 : (buffer[id] ?? 0);
     if (!Number.isInteger(b) || b < 0)
       throw new ScheduleError("Buffer must be a whole number of working days, 0 or more");
@@ -359,12 +373,19 @@ export function schedulePlan(
     const ls = LS.get(id)!;
     const lf = LF.get(id)!;
     const totalFloat = ls - s;
-    const early = span(s, f);
-    const late = span(ls, lf);
+    let early = span(s, f);
+    let late = span(ls, lf);
+    const fixed = byId.get(id)!.fixedDay;
+    if (fixed) {
+      // An execution day is on its own calendar day. A longer one starts there and ends where the line puts it.
+      const end = f - s <= 1 || early.finish < fixed ? fixed : early.finish;
+      early = { start: fixed, finish: end };
+      late = { start: fixed, finish: end };
+    }
     leafResult.set(id, {
       id,
       isSummary: false,
-      isEvent: f === s,
+      isEvent: f === s && !fixed,
       duration: dur.get(id)!,
       startIndex: s,
       finishIndex: f,
@@ -393,8 +414,25 @@ export function schedulePlan(
     const lateS = Math.min(...ls.map((l) => l.lateStartIndex));
     const lateF = Math.max(...ls.map((l) => l.lateFinishIndex));
     const totalFloat = Math.min(...ls.map((l) => l.totalFloat));
-    const early = span(s, f);
-    const late = span(lateS, lateF);
+    let early = span(s, f);
+    let late = span(lateS, lateF);
+    if (ls.some((l) => byId.get(l.id)!.fixedDay)) {
+      // An execution day is dated on its own calendar day, which the working-day line cannot express.
+      early = {
+        start: ls.map((l) => l.start).sort()[0],
+        finish: ls
+          .map((l) => l.finish)
+          .sort()
+          .at(-1)!,
+      };
+      late = {
+        start: ls.map((l) => l.lateStart).sort()[0],
+        finish: ls
+          .map((l) => l.lateFinish)
+          .sort()
+          .at(-1)!,
+      };
+    }
     result.set(a.id, {
       id: a.id,
       isSummary: true,

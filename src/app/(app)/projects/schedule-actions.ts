@@ -2,13 +2,19 @@
 
 import { requireActor } from "@/lib/auth/session";
 import { ForbiddenError } from "@/lib/auth/permissions";
-import { CalendarError, ScheduleError, type ScheduleView } from "@/lib/scheduler";
+import {
+  CalendarError,
+  ScheduleError,
+  type LatestSafeStart,
+  type ScheduleView,
+} from "@/lib/scheduler";
 import {
   TimelineValidationError,
   addProjectBlackout,
   applyFeasibilityOption,
   commitSchedule,
   computeScheduleView,
+  loadLatestSafeStart,
   removeProjectBlackout,
   saveTimeline,
   setGateApprover,
@@ -124,6 +130,18 @@ export async function setGateApproverAction(
     const actor = await requireActor();
     await setGateApprover(actor, projectId, gateId, stakeholderId);
     return { ok: true, data: { view: await computeScheduleView(actor, projectId) } };
+  } catch (e) {
+    return toError(e);
+  }
+}
+
+/** The latest day work can start and still be ready in time. Needs the timeline and the plan to be complete. */
+export async function latestSafeStartAction(
+  projectId: string
+): Promise<ScheduleActionResult<LatestSafeStart>> {
+  try {
+    const r = await loadLatestSafeStart(await requireActor(), projectId);
+    return r.ok ? { ok: true, data: r.value } : { ok: false, error: r.reason };
   } catch (e) {
     return toError(e);
   }

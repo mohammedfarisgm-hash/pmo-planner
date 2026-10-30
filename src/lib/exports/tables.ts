@@ -18,6 +18,7 @@ export interface ExportColumn {
 }
 
 export const TABLE_IDS = [
+  "timeline",
   "schedule",
   "stakeholders",
   "raci",
@@ -95,6 +96,8 @@ function scheduleTable(m: ExportModel): ExportTable {
       col("Critical", "critical", "bool", 9),
       col("Predecessors", "predecessors", "text", 26),
       col("Start no earlier than", "snet", "date"),
+      col("Event day", "eventDay", "number", 10),
+      col("Fixed date", "fixedDate", "date"),
       col("Owner role", "ownerRole", "text", 20),
       col("Assigned to", "assignee", "text", 18),
       col("Approver", "approver", "text", 18),
@@ -117,6 +120,8 @@ function scheduleTable(m: ExportModel): ExportTable {
       critical: a.isCritical,
       predecessors: a.predecessors.map(predecessorText).join(", "),
       snet: day(a.startNoEarlierThan),
+      eventDay: a.eventDay,
+      fixedDate: day(a.fixedDate),
       ownerRole: a.ownerRole,
       assignee: a.assignee,
       approver: a.approver,
@@ -349,8 +354,56 @@ function changesTable(m: ExportModel): ExportTable {
   };
 }
 
+/** The dates the schedule was built from: earliest start, the event (and each day held to its date) and the finish. */
+function timelineTable(m: ExportModel): ExportTable {
+  const t = m.meta;
+  const rows: Record<string, CellValue>[] = [];
+  const add = (item: string, date: Day | null, note = "") =>
+    rows.push({ item, date: day(date), note });
+  add("Earliest day work can start", t.startDate);
+  if (t.eventStart) {
+    add(
+      `${t.eventLabel} start`,
+      t.eventStart,
+      t.eventDayCount > 1 ? `${t.eventDayCount} days` : ""
+    );
+    if (t.eventFinish && t.eventFinish !== t.eventStart)
+      add(`${t.eventLabel} finish`, t.eventFinish);
+    for (const a of m.activities.filter((x) => x.fixedDate))
+      add(
+        `${a.code} ${a.name}`,
+        a.fixedDate,
+        "Held to this day, even if it is a weekend day or a holiday"
+      );
+    rows.push({
+      item: "Date flexible",
+      date: null,
+      note: t.eventFlexible ? "Yes: the date can move" : "No: the plan has to fit the date",
+    });
+  } else
+    rows.push({
+      item: "Fixed date",
+      date: null,
+      note: t.dateMode === "none" ? "No fixed date: the finish is calculated" : "",
+    });
+  add("Requested finish", t.requestedFinish);
+  add("Forecast finish", t.forecastFinish);
+  add("Baseline finish", t.baselineFinish);
+  return {
+    id: "timeline",
+    sheet: "Timeline",
+    columns: [
+      col("Item", "item", "text", 44),
+      col("Date", "date", "date"),
+      col("Note", "note", "text", 50),
+    ],
+    rows,
+  };
+}
+
 export function buildTables(m: ExportModel): ExportTable[] {
   return [
+    timelineTable(m),
     scheduleTable(m),
     stakeholdersTable(m),
     raciTable(m),

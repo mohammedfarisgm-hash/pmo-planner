@@ -43,10 +43,23 @@ function previewText(o: FeasibilityOption, hasEvent: boolean): string {
   const p = o.preview;
   if (o.id === "extend" && hasEvent)
     return "The event moves later; the plan is then ready in time.";
+  if (o.id === "start_earlier")
+    return `Work starts on ${fmt(o.changes[0].kind === "startDate" ? o.changes[0].to : p.finishDay)}; the plan then fits.`;
   if (o.id === "extend") return `The finish date moves to ${fmt(p.finishDay)}; the plan then fits.`;
   if (p.fits)
     return `Fits: the plan would finish on ${fmt(p.projectedFinish)}${p.slackDays > 0 ? `, with ${days(p.slackDays)} to spare` : ""}.`;
   return `Saves ${days(p.savedDays)} but is still ${days(p.shortfallDays)} too long (finishes ${fmt(p.projectedFinish)}).`;
+}
+
+/** The last working day work can start and still be ready in time. */
+function SafeStart({ view }: { view: ScheduleView }) {
+  const s = view.latestSafeStart;
+  if (s.status === "na") return null;
+  return s.status === "ok" && s.day ? (
+    <Stat label="Latest safe start" value={fmt(s.day)} />
+  ) : (
+    <Stat label="Latest safe start" value="Already too late" tone="bad" />
+  );
 }
 
 export function ScheduleStep({
@@ -175,6 +188,7 @@ export function ScheduleStep({
                 tone={view.event.ready === false ? "bad" : "good"}
               />
               <Stat label="Event ends" value={fmt(view.event.finish)} />
+              <SafeStart view={view} />
               <Stat
                 label={fits ? "Projected finish" : "Would finish"}
                 value={fmt(f!.projectedFinish)}
@@ -182,6 +196,13 @@ export function ScheduleStep({
               />
               <Stat label="Critical path" value={days(f!.criticalPathDays)} />
               <Stat label={`Buffer (${view.bufferPct}%)`} value={days(f!.bufferDays)} />
+            </>
+          ) : view.mode === "none" ? (
+            <>
+              <Stat label="Calculated finish" value={fmt(f!.projectedFinish)} tone="good" />
+              <Stat label="Critical path" value={days(f!.criticalPathDays)} />
+              <Stat label={`Buffer (${view.bufferPct}%)`} value={days(f!.bufferDays)} />
+              <Stat label="Plan needs" value={days(f!.requiredDays)} />
             </>
           ) : (
             <>
@@ -191,6 +212,7 @@ export function ScheduleStep({
                 tone={fits ? "good" : "bad"}
               />
               <Stat label="Requested finish" value={fmt(f!.requestedFinish)} />
+              <SafeStart view={view} />
               <Stat label="Your window" value={days(f!.windowDays)} />
               <Stat label="Critical path" value={days(f!.criticalPathDays)} />
               <Stat label={`Buffer (${view.bufferPct}%)`} value={days(f!.bufferDays)} />
@@ -415,7 +437,7 @@ export function ScheduleStep({
               </li>
             ))}
           </ul>
-          <GanttChart rows={view.rows} zoom={zoom} />
+          <GanttChart rows={view.rows} zoom={zoom} eventDays={view.event?.days} />
           <p className="text-muted-foreground text-xs">
             {view.criticalCount} critical activit{view.criticalCount === 1 ? "y" : "ies"} out of{" "}
             {view.activityCount}. Working week: {describeWeekend(view.weekendDays)} off (

@@ -90,6 +90,8 @@ export async function loadExportModel(actor: Actor, projectId: string): Promise<
       constraints: project.constraints ?? "",
       deliverables: project.deliverables ?? "",
       startDate: project.startDate ? toDay(project.startDate) : null,
+      eventFlexible: project.eventFlexible,
+      noFixedDate: project.noFixedDate,
     },
     organization: org,
     exportDate: todayDay(),

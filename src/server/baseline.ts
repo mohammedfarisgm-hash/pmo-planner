@@ -161,6 +161,8 @@ export async function loadBaselineReadiness(
 
 export interface SnapshotInput {
   cur: PlanSchedule;
+  /** The event this baseline is for, or null. */
+  event?: { start: Day; finish: Day } | null;
   bufferPct: number;
   weekendDays: number[];
   holidays: Day[];
@@ -206,6 +208,7 @@ export function assembleSnapshot(i: SnapshotInput): BaselineSnapshot {
       requestedFinish: cur.feasibility.requestedFinish,
       projectedFinish: cur.projectedFinish,
       workingDays: cur.feasibility.windowDays,
+      event: i.event ?? null,
     },
     buffer: {
       pct: i.bufferPct,
@@ -270,6 +273,13 @@ async function buildSnapshot(
   });
   return assembleSnapshot({
     cur: core.current!,
+    event:
+      core.c.project.eventStartDate && core.c.project.eventFinishDate
+        ? {
+            start: toDay(core.c.project.eventStartDate),
+            finish: toDay(core.c.project.eventFinishDate),
+          }
+        : null,
     bufferPct: Number(core.c.project.bufferPct),
     weekendDays: core.c.calendar?.weekendDays ?? [],
     holidays: core.c.holidayDays,

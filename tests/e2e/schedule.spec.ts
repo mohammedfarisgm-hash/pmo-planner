@@ -34,6 +34,9 @@ async function project(
     /** [earliest start, event start, event finish]: a project with an event instead of a finish date. */
     event?: [string, string, string];
     step?: number;
+    /** The event date may move (offered as a way out). Off by default, as in the app. */
+    flexible?: boolean;
+    type?: "EVENT_CONFERENCE" | "PRODUCT_LAUNCH";
     status?: "PLANNING" | "BASELINED";
     stakeholders?: boolean;
   } = {}
@@ -48,8 +51,9 @@ async function project(
       ownerId: owner.id,
       name,
       description: "A two-day company conference for 300 employees.",
-      type: "EVENT_CONFERENCE",
+      type: opts.type ?? "EVENT_CONFERENCE",
       scale: "MEDIUM",
+      eventFlexible: !!opts.flexible,
       status: opts.status ?? "PLANNING",
       wizardStep: opts.step ?? 6,
       startDate: opts.event
@@ -194,7 +198,10 @@ test("Step 6 with an event: ready in time shows how many working days are spare,
 test("Step 6 with an event too soon: the warning names the event, and 'move the event later' fixes it", async ({
   page,
 }) => {
-  const { id } = await project("event-late", { event: ["2027-03-07", "2027-03-21", "2027-03-22"] });
+  const { id } = await project("event-late", {
+    event: ["2027-03-07", "2027-03-21", "2027-03-22"],
+    flexible: true,
+  });
   await login(page, "pm@demo.test");
   await page.goto(`/projects/${id}/wizard/6`);
   const warning = page.getByTestId("feasibility-warning");
@@ -218,6 +225,107 @@ test("Step 6 with an event too soon: the warning names the event, and 'move the 
     before.eventFinishDate!.getTime() - before.eventStartDate!.getTime()
   );
   expect(after.finishDate).toBeNull();
+});
+
+test("a fixed event date never offers 'Move the event later'; 'Start earlier' resolves it instead", async ({
+  page,
+}) => {
+  const { id } = await project("event-fixed", {
+    event: ["2027-03-07", "2027-03-21", "2027-03-22"],
+  });
+  await login(page, "pm@demo.test");
+  await page.goto(`/projects/${id}/wizard/6`);
+  await expect(page.getByTestId("feasibility-warning")).toContainText("not ready in time");
+  await expect(page.getByTestId("option-extend")).toHaveCount(0);
+  await expect(page.getByText("Move the event later")).toHaveCount(0);
+  const earlier = page.getByTestId("option-start_earlier");
+  await expect(earlier).toContainText("Start earlier");
+  const before = await prisma.project.findUniqueOrThrow({ where: { id } });
+
+  await earlier.getByRole("button", { name: "Apply this option" }).click();
+  await expect(page.getByRole("status").filter({ hasText: "Applied: Start earlier" })).toBeVisible({
+    timeout: 20_000,
+  });
+  await expect(page.getByTestId("feasibility-warning")).toHaveCount(0);
+  const after = await prisma.project.findUniqueOrThrow({ where: { id } });
+  expect(after.startDate! < before.startDate!).toBe(true);
+  expect(after.eventStartDate).toEqual(before.eventStartDate); // the event did not move
+});
+
+test("Step 5: no fixed date, the flexible tick, execution days and the latest safe start", async ({
+  page,
+}) => {
+  const { id } = await project("modes", {
+    event: ["2027-03-07", "2028-03-02", "2028-03-05"],
+    step: 5,
+  });
+  await login(page, "pm@demo.test");
+  await page.goto(`/projects/${id}/wizard/5`);
+
+  // The latest safe start comes from the plan.
+  await expect(page.getByTestId("latest-safe-start")).toContainText("Latest safe start");
+  // A fixed date by default; ticking the box makes it flexible and is saved.
+  const flexible = page.getByLabel("Event date is flexible");
+  await expect(flexible).not.toBeChecked();
+  await flexible.check();
+  await expect(page.getByText("Draft saved")).toBeVisible({ timeout: 10_000 });
+  expect((await prisma.project.findUniqueOrThrow({ where: { id } })).eventFlexible).toBe(true);
+  // Saving the event gave the plan one "Execute Day N" for each of its four days (Thursday to Sunday).
+  await expect
+    .poll(() => prisma.activity.count({ where: { projectId: id, eventDay: { not: null } } }))
+    .toBe(4);
+
+  // No fixed date: the event fields go away and nothing is saved for them.
+  await page.getByLabel("No fixed date").check();
+  await expect(page.getByLabel("Event start date")).toHaveCount(0);
+  await expect(page.getByLabel("Event date is flexible")).toHaveCount(0);
+  await expect(page.getByTestId("latest-safe-start")).toHaveCount(0);
+  await expect(page.getByTestId("timeline-summary")).toContainText("There is no date to meet");
+  await expect(page.getByText("Draft saved")).toBeVisible({ timeout: 10_000 });
+  const none = await prisma.project.findUniqueOrThrow({ where: { id } });
+  expect(none.noFixedDate).toBe(true);
+  expect(none.eventStartDate).toBeNull();
+  await expect
+    .poll(() => prisma.activity.count({ where: { projectId: id, eventDay: { not: null } } }))
+    .toBe(0);
+
+  await page.getByRole("button", { name: "Next: schedule" }).click();
+  await page.waitForURL("**/wizard/6");
+  await expect(page.getByTestId("schedule-summary")).toContainText("Calculated finish");
+  await expect(page.getByTestId("feasibility-warning")).toHaveCount(0);
+});
+
+test("Step 5 for a project that is not an event asks for one go-live / deadline date", async ({
+  page,
+}) => {
+  const { id } = await project("launch", {
+    type: "PRODUCT_LAUNCH",
+    event: ["2027-03-07", "2028-03-02", "2028-03-02"],
+    step: 5,
+  });
+  await login(page, "pm@demo.test");
+  await page.goto(`/projects/${id}/wizard/5`);
+  // Two dates only: the earliest start and the single go-live / deadline date.
+  await expect(page.locator('input[type="date"]')).toHaveCount(3); // + the blackout date field
+  await expect(page.locator('input[type="date"]').nth(1)).toHaveValue("2028-03-02");
+  await expect(page.getByText("The day the result goes live, or the deadline.")).toBeVisible();
+  await expect(page.getByLabel("Event start date")).toHaveCount(0);
+  await expect(page.getByLabel("Event finish date")).toHaveCount(0);
+  await expect(page.getByLabel("Go-live / deadline date is flexible")).not.toBeChecked();
+  await expect(page.getByText("Event dates")).toHaveCount(0);
+});
+
+test("Step 6 shows the event on the Gantt chart and the latest safe start", async ({ page }) => {
+  const { id } = await project("event-gantt", {
+    event: ["2027-03-07", "2028-03-02", "2028-03-04"],
+  });
+  await login(page, "pm@demo.test");
+  await page.goto(`/projects/${id}/wizard/6`);
+  await expect(page.getByTestId("schedule-summary")).toContainText("Latest safe start");
+  const chart = page.getByTestId("gantt");
+  await expect(chart).toHaveAttribute("data-event-days", "3");
+  await expect(chart.getByTestId("gantt-list-row").first()).toBeVisible();
+  await expect(chart.locator('[data-task-id="__event"]')).toContainText("Event: 3 days");
 });
 
 test("Step 6: the Gantt chart renders, and nothing is on a Friday or Saturday", async ({

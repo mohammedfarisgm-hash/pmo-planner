@@ -162,7 +162,7 @@ describe("feasibility options", () => {
   it("offers the spec's options in the spec's order", () => {
     const { inp, fit } = tight();
     const ids = buildOptions(inp, fit).map((o) => o.id);
-    const order = ["extend", "parallelize", "defer", "resources", "remove_buffer"];
+    const order = ["extend", "start_earlier", "parallelize", "defer", "resources", "remove_buffer"];
     expect(ids[0]).toBe("extend");
     expect(ids).toContain("remove_buffer");
     const positions = ids.map((id) => order.indexOf(id));
@@ -334,11 +334,11 @@ describe("feasibility options", () => {
   });
 
   it("an option that cannot help is left out rather than shown as empty", () => {
-    // One protected 1-day task: nothing to overlap, defer or shorten, so only "extend" can help.
+    // One protected 1-day task: nothing to overlap, defer or shorten. Only moving the finish or the start can help.
     const acts = [a("A", 1, [], { protected: true }), gate("G", [dep("A")])];
     const inp = input(acts, 0, { bufferPct: 0, finishDay: "2027-03-01" });
     const ids = buildOptions(inp, fitToWindow(inp)).map((o) => o.id);
-    expect(ids).toEqual(["extend"]);
+    expect(ids).toEqual(["extend", "start_earlier"]);
   });
 
   it("an option can fall short: it is shown with its honest result, not as a fix", () => {

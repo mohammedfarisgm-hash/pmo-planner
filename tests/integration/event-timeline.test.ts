@@ -218,7 +218,7 @@ describe("the schedule with an event", () => {
 
   it("an event too soon is not ready: it says how late Go-Live is and offers to move the event", async () => {
     const id = await newProject("Too soon");
-    await saveTimeline(pm, id, timeline(SOON));
+    await saveTimeline(pm, id, timeline({ ...SOON, eventFlexible: true }));
     const view = await computeScheduleView(pm, id);
     expect(view.feasibility!.fits).toBe(false);
     expect(view.event!.ready).toBe(false);
@@ -238,7 +238,7 @@ describe("the schedule with an event", () => {
 
   it("applying 'move the event later' moves both dates by the same amount and the plan then fits; no finish is written", async () => {
     const id = await newProject("Move event");
-    await saveTimeline(pm, id, timeline(SOON));
+    await saveTimeline(pm, id, timeline({ ...SOON, eventFlexible: true }));
     const before = await row(id);
     const view = await applyFeasibilityOption(pm, id, "extend");
     const after = await row(id);

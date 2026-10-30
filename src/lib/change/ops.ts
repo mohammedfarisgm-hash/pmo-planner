@@ -10,6 +10,8 @@ import {
 import { hasErrors, validatePlan, PlanOpError } from "@/lib/plan/ops";
 import { ATTITUDES, scoreSchema } from "@/lib/stakeholders/model";
 import { RACI_ROLES } from "@/lib/raci/model";
+import { calendarDaysBetween, isValidDay } from "@/lib/scheduler/calendar";
+import { MAX_EVENT_DAYS } from "@/lib/plan/execution";
 import { DEPENDENCY_TYPES, PROCESS_GROUPS, type Plan, type PlanActivity } from "@/lib/plan/types";
 
 /**
@@ -142,7 +144,19 @@ export const setGateApproverOpSchema = z.object({
   stakeholderId: ref,
 });
 
+/**
+ * Moves the event (or go-live / deadline day) after a baseline. Allowed whether or not the date was marked flexible:
+ * that flag only decides whether moving it is OFFERED as a way out while planning. Like every change request it is
+ * shown with its impact, needs the sponsor's decision, and writes a new baseline version.
+ */
+export const setEventDatesOpSchema = z.object({
+  op: z.literal("SET_EVENT_DATES"),
+  eventStartDate: z.string().refine(isValidDay, "Use a real date (YYYY-MM-DD)"),
+  eventFinishDate: z.string().refine(isValidDay, "Use a real date (YYYY-MM-DD)"),
+});
+
 export const changeOpSchema = z.discriminatedUnion("op", [
+  setEventDatesOpSchema,
   addActivityOpSchema,
   removeActivityOpSchema,
   setDependencyOpSchema,
@@ -154,6 +168,7 @@ export const changeOpSchema = z.discriminatedUnion("op", [
   setGateApproverOpSchema,
 ]);
 export type ChangeOp = z.infer<typeof changeOpSchema>;
+export type SetEventDatesOp = z.infer<typeof setEventDatesOpSchema>;
 export type AddActivityOp = z.infer<typeof addActivityOpSchema>;
 export type AddStakeholderOp = z.infer<typeof addStakeholderOpSchema>;
 
@@ -183,6 +198,15 @@ export function parseChangeOps(input: unknown): ChangeOp[] {
   );
   if (new Set(keys).size !== keys.length)
     throw new ChangeOpError("Two added activities or stakeholders share a key.");
+  const eventOps = parsed.data.filter((o) => o.op === "SET_EVENT_DATES");
+  if (eventOps.length > 1) throw new ChangeOpError("Move the event once per request.");
+  for (const o of eventOps)
+    if (o.op === "SET_EVENT_DATES") {
+      if (o.eventFinishDate < o.eventStartDate)
+        throw new ChangeOpError("The event cannot finish before it starts.");
+      if (calendarDaysBetween(o.eventStartDate, o.eventFinishDate) + 1 > MAX_EVENT_DAYS)
+        throw new ChangeOpError(`The event can run at most ${MAX_EVENT_DAYS} days.`);
+    }
   return parsed.data;
 }
 
@@ -378,6 +402,9 @@ export function applyChangeOps(
       case "REMOVE_STAKEHOLDER":
       case "SET_RACI":
       case "SET_GATE_APPROVER":
+        break;
+      // The event dates live on the project, not in the plan: see `evaluate` in change-control.ts.
+      case "SET_EVENT_DATES":
         break;
     }
   });

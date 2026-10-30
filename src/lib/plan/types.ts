@@ -59,6 +59,12 @@ export interface PlanActivity {
    * a payload that leaves it out leaves the stored constraint alone; `null` removes it.
    */
   startNoEarlierThan?: string | null;
+  /**
+   * "Execute Day N": this activity is the Nth day (1-based) of the event. It is stored by NUMBER, never by date, so a
+   * plan reused for another event is pinned to that event's own days. The server owns it (like `standardKey`): it
+   * comes from the database, never from an editor payload.
+   */
+  eventDay?: number | null;
 }
 
 export interface PlanWorkstream {
@@ -106,6 +112,7 @@ export const planActivitySchema = z.object({
     .refine(isValidDay, "Use a real date (YYYY-MM-DD)")
     .nullable()
     .optional(),
+  eventDay: z.number().int().min(1).max(60).nullable().optional(),
 });
 
 export const planWorkstreamSchema = z.object({

@@ -15,7 +15,7 @@ import { GovernanceBuilder, type GovernanceKind } from "./governance-builder";
 
 const select = "border-input bg-background h-9 w-full rounded-md border px-2 text-sm";
 type Kind = "task" | "milestone" | "gate";
-type Builder = "add" | "remove" | "link" | "unlink" | GovernanceKind;
+type Builder = "add" | "remove" | "link" | "unlink" | "event" | GovernanceKind;
 
 interface Choice {
   id: string;
@@ -56,6 +56,8 @@ export function ChangeRequestForm({
   const [pred, setPred] = useState("");
   const [linkType, setLinkType] = useState<"FS" | "SS" | "FF" | "SF">("FS");
   const [lag, setLag] = useState(0);
+  const [eventStart, setEventStart] = useState(view.event?.start ?? "");
+  const [eventFinish, setEventFinish] = useState(view.event?.finish ?? "");
   const [removeId, setRemoveId] = useState("");
   const [unlink, setUnlink] = useState("");
 
@@ -108,6 +110,8 @@ export function ChangeRequestForm({
         return `RACI: ${stName(o.stakeholderId)} ${o.role ? `becomes ${o.role.toLowerCase()}` : "has no role"} on "${nameOf(o.activityId)}"`;
       case "SET_GATE_APPROVER":
         return `Gate "${nameOf(o.activityId)}" approved by ${stName(o.stakeholderId)}`;
+      case "SET_EVENT_DATES":
+        return `Move the ${view.event?.label ?? "event"} to ${o.eventStartDate}${o.eventFinishDate !== o.eventStartDate ? ` - ${o.eventFinishDate}` : ""}`;
     }
   };
 
@@ -226,6 +230,7 @@ export function ChangeRequestForm({
               ["st-remove", "Remove a stakeholder"],
               ["raci", "Change a RACI role"],
               ["approver", "Change a gate approver"],
+              ...(view.event ? ([["event", `Move the ${view.event.label}`]] as const) : []),
             ] as const
           ).map(([k, text]) => (
             <Button
@@ -481,6 +486,50 @@ export function ChangeRequestForm({
           builder === "raci" ||
           builder === "approver") && (
           <GovernanceBuilder kind={builder} form={view} ops={ops} counter={counter} onAdd={push} />
+        )}
+
+        {builder === "event" && view.event && (
+          <div className="flex flex-wrap items-end gap-2" data-testid="event-builder">
+            <label className="space-y-1 text-sm">
+              <span className="block font-medium">New start</span>
+              <Input
+                type="date"
+                value={eventStart}
+                onChange={(e) => setEventStart(e.target.value)}
+                aria-label="New event start"
+              />
+            </label>
+            <label className="space-y-1 text-sm">
+              <span className="block font-medium">New finish</span>
+              <Input
+                type="date"
+                value={eventFinish}
+                onChange={(e) => setEventFinish(e.target.value)}
+                aria-label="New event finish"
+              />
+            </label>
+            <Button
+              type="button"
+              disabled={!eventStart || !eventFinish || eventFinish < eventStart}
+              onClick={() => {
+                // One move per request: a new one replaces the old.
+                setOps((x) => x.filter((o) => o.op !== "SET_EVENT_DATES"));
+                push({
+                  op: "SET_EVENT_DATES",
+                  eventStartDate: eventStart,
+                  eventFinishDate: eventFinish,
+                });
+              }}
+            >
+              Add to the request
+            </Button>
+            <p className="text-muted-foreground w-full text-xs">
+              Currently {view.event.start}
+              {view.event.finish !== view.event.start ? ` - ${view.event.finish}` : ""}. The days of
+              the event become activities, held to their days, and the finish is worked out again.
+              The impact is shown before you raise the request.
+            </p>
+          </div>
         )}
 
         {builder === "unlink" && (

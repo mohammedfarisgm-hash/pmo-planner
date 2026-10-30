@@ -1,4 +1,5 @@
 import type { Day } from "./calendar";
+import type { LatestSafeStart } from "./event";
 import type { Feasibility } from "./fit";
 import type { FeasibilityOption } from "./options";
 import type { ScheduleChange, ScheduleConflict } from "./replan";
@@ -24,6 +25,12 @@ export interface TimelineView {
   /** The event (or go-live / delivery period) itself. */
   eventStartDate: Day | null;
   eventFinishDate: Day | null;
+  /** The date can move: "move it later" is then offered as a way out when the plan is too late. */
+  eventFlexible: boolean;
+  /** No fixed date: schedule forward from the earliest start and calculate the finish. */
+  noFixedDate: boolean;
+  /** The project type (event types are asked for event dates, the others for a go-live / deadline date). */
+  projectType: string;
   /** A project without event dates (made before they existed) still has a requested finish. */
   finishDate: Day | null;
   calendarId: string | null;
@@ -67,6 +74,8 @@ export interface EventView {
   finish: Day;
   /** The first working day on or after the event's start: where the delivery work is held until. */
   deliveryDay: Day;
+  /** Every day the event runs, to draw on the Gantt chart. */
+  days: Day[];
   /** When Go-Live Approval is planned, or null when the plan has no such gate. */
   goLiveDate: Day | null;
   /** Working days to spare between Go-Live Approval and the event (negative: that many too late). */
@@ -79,6 +88,12 @@ export interface EventView {
 export interface ScheduleView {
   /** Present when the project has event dates. */
   event: EventView | null;
+  /** How the finish is decided: from an event, from nothing (calculated forward), or an older fixed finish date. */
+  mode: "event" | "none" | "fixed";
+  /** The event date may move (offered as an option when the plan is too late). */
+  eventFlexible: boolean;
+  /** The last working day work can start and still be ready in time. */
+  latestSafeStart: LatestSafeStart;
   /** False until the timeline has dates and the plan has activities. */
   ready: boolean;
   notReadyReason: string | null;
