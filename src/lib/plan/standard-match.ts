@@ -160,6 +160,13 @@ const ALIASES: Record<string, string[]> = {
     "project closure sign off",
     "closure approval",
     "final sign off",
+    // The prompt names the closing ARTIFACT "Formal Closure/Sign-off"; a model that flags that very item as a gate has
+    // written the closure gate. Found in a real plan, where it left three closing items next to each other.
+    "formal closure sign off",
+    "formal closure and sign off",
+    "formal closure signoff",
+    "project closure and sign off",
+    "formal project closure sign off",
   ],
 };
 

@@ -48,7 +48,7 @@ async function readyProject(label: string) {
       ownerId: owner.id,
       name,
       description: "A two-day company conference for 300 employees.",
-      type: "EVENT_CONFERENCE",
+      type: "PRODUCT_LAUNCH", // not an event type: a plain finish date baselines without event dates
       scale: "MEDIUM",
       status: "PLANNING",
       wizardStep: 7,

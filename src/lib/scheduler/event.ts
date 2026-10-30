@@ -77,6 +77,9 @@ export function applyEvent(input: {
   const reach = afterGoLive(activities, goLiveId);
   const groups = new Set(activities.map((a) => a.parentId).filter((v): v is string => !!v));
   const afterEvent = addCalendarDays(event.finish, 1);
+  // With execution days the other delivery work (the set-up before them, the tear-down after them) is placed by its links
+  // to those days. Without them it cannot start before the event does.
+  const hasExecutionDays = activities.some((a) => a.eventDay && !a.protected);
   let pinned = 0;
   const pinnedActivities = activities.map((a): SchedActivity => {
     const leaf = !groups.has(a.id);
@@ -88,7 +91,11 @@ export function applyEvent(input: {
       const day = addCalendarDays(event.start, a.eventDay - 1);
       return { ...a, eventPin: day, fixedDay: day };
     }
-    return { ...a, eventPin: a.protected ? afterEvent : event.start, fixedDay: null };
+    return {
+      ...a,
+      eventPin: a.protected ? afterEvent : hasExecutionDays ? null : event.start,
+      fixedDay: null,
+    };
   });
 
   // Where would the schedule end if the preparation took no time at all? Preparation is everything that does
@@ -230,4 +237,77 @@ export function eventDays(event: EventDates): Day[] {
   for (let d = event.start; d <= event.finish && out.length < 366; d = addCalendarDays(d, 1))
     out.push(d);
   return out;
+}
+
+/**
+ * Where the event falls when nobody gave dates for it (no fixed date, or an older project): the earliest consecutive
+ * block of calendar days its execution days ("Execute Day N") can occupy. Day N is on the Nth day of the block, so the
+ * days are never split by a weekend or a holiday; only these pinned activities may sit on such days (see `applyEvent`).
+ *
+ * The block starts on the first day the first execution day could start once everything before it is done (with the
+ * contingency in place), and no later than any later day needs. Null when the plan has no execution days. Pure.
+ */
+export function deriveEvent(input: {
+  activities: readonly SchedActivity[];
+  goLiveId: string | null;
+  calendar: WorkCalendar;
+  startDay: Day;
+  basis: DurationBasis;
+  bufferPct: number;
+}): EventDates | null {
+  const exec = input.activities.filter((a) => a.eventDay && !a.isGate);
+  if (exec.length === 0) return null;
+  const far = addCalendarDays(input.startDay, 3650);
+  const axis = new WorkAxis(input.calendar, input.startDay);
+  const last = Math.max(...exec.map((e) => e.eventDay as number));
+  // Schedule with the execution days free: when could each start, with the contingency the plan will carry?
+  const free = input.activities.map((a) => ({ ...a, eventPin: null, fixedDay: null }));
+  const first = fitToWindow({
+    activities: free,
+    calendar: input.calendar,
+    startDay: input.startDay,
+    finishDay: far,
+    bufferPct: input.bufferPct,
+    basis: input.basis,
+  });
+  // Day n must be n-1 days after the first day, so the block starts no earlier than each day allows.
+  let start = input.startDay;
+  for (const e of exec) {
+    const day = addCalendarDays(first.schedule.byId[e.id].start, -((e.eventDay as number) - 1));
+    if (day > start) start = day;
+  }
+  // Pinning the days moves the contingency (the gates after the event get none), so check the block against the schedule
+  // it really produces, and move it later until no execution day is pushed past the day it is held to.
+  for (let round = 0; round < 12; round++) {
+    const event = { start, finish: addCalendarDays(start, last - 1) };
+    const applied = applyEvent({
+      activities: input.activities,
+      goLiveId: input.goLiveId,
+      calendar: input.calendar,
+      startDay: input.startDay,
+      basis: input.basis,
+      event,
+    });
+    const fit = fitToWindow({
+      activities: applied.activities,
+      calendar: input.calendar,
+      startDay: input.startDay,
+      finishDay: far,
+      bufferPct: input.bufferPct,
+      basis: input.basis,
+    });
+    let later = start;
+    for (const e of exec) {
+      const held = addCalendarDays(start, (e.eventDay as number) - 1);
+      const index = fit.schedule.byId[e.id].startIndex;
+      // Pushed past its own day: it could not really start that early.
+      if (index > axis.indexOnOrAfter(held)) {
+        const day = addCalendarDays(axis.dayAt(index), -((e.eventDay as number) - 1));
+        if (day > later) later = day;
+      }
+    }
+    if (later === start) break;
+    start = later;
+  }
+  return { start, finish: addCalendarDays(start, last - 1) };
 }

@@ -311,7 +311,7 @@ describe("PowerPoint status deck", () => {
     expect(pptx.slides[0]).toContain("Baseline version: none yet");
     expect(pptx.slides[3]).toContain("no upcoming milestones");
     expect(pptx.slides[4]).toContain("no workstreams");
-    expect(pptx.slides[5]).toContain("no open risks");
+    expect(pptx.slides[5]).toContain("Risk register is empty");
     expect(pptx.slides.every((s, i) => i === 0 || s.includes("No baseline yet"))).toBe(true);
   });
 

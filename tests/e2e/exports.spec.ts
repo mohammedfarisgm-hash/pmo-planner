@@ -55,7 +55,7 @@ async function readyProject() {
       ownerId: owner.id,
       name,
       description: "A two-day company conference for 300 employees.",
-      type: "EVENT_CONFERENCE",
+      type: "PRODUCT_LAUNCH", // not an event type: a plain finish date baselines without event dates
       scale: "MEDIUM",
       status: "PLANNING",
       wizardStep: 7,
@@ -179,7 +179,14 @@ test("every export downloads, has the agreed file name, and opens with a parser"
       "Change Log",
     ]);
     const acts = await prisma.activity.count({ where: { projectId: id } });
-    expect(wb.getWorksheet("WBS & Schedule")!.rowCount).toBe(acts + 1);
+    // The header, every activity, and the contingency carried at the end of the project when there is one.
+    const sheet = wb.getWorksheet("WBS & Schedule")!;
+    const bufferLine = String(sheet.getRow(sheet.rowCount).getCell(2).value).startsWith(
+      "Project contingency buffer"
+    )
+      ? 1
+      : 0;
+    expect(sheet.rowCount).toBe(acts + 1 + bufferLine);
     expect(String(wb.getWorksheet("About")!.getRow(1).getCell(2).value)).toBe(name);
 
     // PDF
@@ -221,7 +228,10 @@ test("every export downloads, has the agreed file name, and opens with a parser"
     const csv = await download(pm.page, "export-csv-schedule");
     expect(csv.name).toBe(file("csv-schedule", "csv"));
     const rows = parse(csv.bytes.toString("utf8"), { bom: true }) as string[][];
-    expect(rows).toHaveLength(acts + 1);
+    const csvBuffer = String(rows.at(-1)?.[1] ?? "").startsWith("Project contingency buffer")
+      ? 1
+      : 0;
+    expect(rows).toHaveLength(acts + 1 + csvBuffer);
     const changes = await download(pm.page, "export-csv-changes");
     expect(changes.name).toBe(file("csv-changes", "csv"));
     expect((parse(changes.bytes.toString("utf8"), { bom: true }) as string[][])[0]).toContain(

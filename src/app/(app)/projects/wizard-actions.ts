@@ -6,7 +6,11 @@ import { ForbiddenError } from "@/lib/auth/permissions";
 import { RateLimitError } from "@/lib/ai/errors";
 import type { Plan } from "@/lib/plan/types";
 import type { StakeholderRow } from "@/lib/stakeholders/model";
-import { saveStakeholders, StakeholderValidationError } from "@/server/stakeholders";
+import {
+  addMissingOwnerRoles,
+  saveStakeholders,
+  StakeholderValidationError,
+} from "@/server/stakeholders";
 import {
   createProjectFromIntake,
   generateQuestions,
@@ -137,6 +141,18 @@ export async function saveStakeholdersAction(
   try {
     const actor = await requireActor();
     return { ok: true, data: { rows: await saveStakeholders(actor, projectId, rows) } };
+  } catch (e) {
+    return toError(e);
+  }
+}
+
+/** Step 4: adds the plan's owner roles that are not in the register yet. */
+export async function addMissingOwnerRolesAction(
+  projectId: string
+): Promise<ActionResult<{ added: string[] }>> {
+  try {
+    const actor = await requireActor();
+    return { ok: true, data: await addMissingOwnerRoles(actor, projectId) };
   } catch (e) {
     return toError(e);
   }

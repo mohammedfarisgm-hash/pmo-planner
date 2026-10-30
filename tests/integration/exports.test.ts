@@ -43,7 +43,7 @@ const B_NAME = `ZZ-Secret-Project-of-B ${tag}`;
 const intake = (name: string): IntakeInput => ({
   name,
   description: "Two-day company conference for 300 employees with venue, agenda and registration.",
-  type: "EVENT_CONFERENCE",
+  type: "PRODUCT_LAUNCH", // a non-event type: a plain finish date needs no event dates to baseline
   currency: "USD",
   scale: "MEDIUM",
   pmPosition: "Project Manager",
@@ -299,7 +299,13 @@ describe("what the files contain", () => {
       where: { projectId },
       include: { predecessors: true },
     });
-    expect(ws.rowCount - 1).toBe(dbActs.length);
+    // Every activity, then the contingency carried at the end of the project when there is one (a line of its own).
+    const bufferLine = String(ws.getRow(ws.rowCount).getCell(2).value).startsWith(
+      "Project contingency buffer"
+    )
+      ? 1
+      : 0;
+    expect(ws.rowCount - 1 - bufferLine).toBe(dbActs.length);
     const byCode = new Map<string, ExcelJS.Row>();
     ws.eachRow((r, n) => n > 1 && byCode.set(String(r.getCell(1).value), r));
     for (const a of dbActs) {
@@ -341,7 +347,12 @@ describe("what the files contain", () => {
   it("CSV: the schedule and each other table", async () => {
     const schedule = await csvOf(pm);
     const dbCount = await prisma.activity.count({ where: { projectId } });
-    expect(schedule.rows).toHaveLength(dbCount + 1);
+    const bufferLine = String(schedule.rows.at(-1)?.[1] ?? "").startsWith(
+      "Project contingency buffer"
+    )
+      ? 1
+      : 0;
+    expect(schedule.rows).toHaveLength(dbCount + 1 + bufferLine);
     const changes = await csvOf(pm, "changes");
     expect(changes.rows).toHaveLength(5);
     expect(changes.rows.slice(1).map((r) => r[changes.rows[0].indexOf("Status")])).toEqual([

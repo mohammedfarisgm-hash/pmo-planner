@@ -12,6 +12,12 @@ import type { ScheduleConflict } from "@/lib/scheduler";
  *  - there is no schedule (the timeline is incomplete, or the plan cannot be scheduled: a cycle),
  *  - a scheduling conflict that is not simply "the finish date is missed".
  *
+ *  - an event project has neither event dates nor an explicit "No fixed date" choice (a baseline needs one of the two:
+ *    without them nothing says what the plan has to be ready for).
+ *
+ * Warnings are things worth a look that never block: an empty risk register, an empty communication plan, a charter
+ * with no budget or no deliverables.
+ *
  * The ONE thing that can be acknowledged instead of fixed is a missed finish date: the plan needs more
  * working days than the window has. It needs a written reason, which is saved in the baseline and audited.
  */
@@ -23,7 +29,18 @@ export type BlockerKind =
   | "NO_SCHEDULE"
   | "SCHEDULE_CONFLICT"
   | "MISSED_FINISH"
-  | "PENDING_REPLAN";
+  | "PENDING_REPLAN"
+  | "NO_EVENT_DATES";
+
+export type WarningKind = "NO_RISKS" | "NO_COMMS" | "NO_BUDGET" | "NO_DELIVERABLES";
+
+/** Worth a look, never a reason to refuse a baseline. */
+export interface ReadinessWarning {
+  kind: WarningKind;
+  message: string;
+  /** Where to look: a wizard step. */
+  fixIn: "intake" | "risks" | "comms";
+}
 
 export interface Blocker {
   kind: BlockerKind;
@@ -55,6 +72,18 @@ export interface ReadinessInput {
   }[];
   schedule: ScheduleReadiness;
   /**
+   * Whether the project says what it has to be ready for. An event project needs event dates or an explicit "No fixed
+   * date"; other projects are not asked. Left out, nothing is checked.
+   */
+  timeline?: { eventDatesRequired: boolean; hasEventDates: boolean; noFixedDate: boolean };
+  /** What the baseline will freeze, for the warnings. Left out, no warnings are given. */
+  content?: {
+    risks: number;
+    communicationItems: number;
+    budget: number | null;
+    deliverables: string;
+  };
+  /**
    * Re-baselining only: how many activities the facts have moved since the plan was last accepted. A new
    * baseline records the accepted plan, so those changes must be confirmed first.
    */
@@ -64,6 +93,8 @@ export interface ReadinessInput {
 export interface Readiness {
   /** Must be fixed; none of these can be acknowledged. */
   blockers: Blocker[];
+  /** Worth a look; never blocks. */
+  warnings: ReadinessWarning[];
   /** Present when the finish date is missed: allowed only with a written reason. */
   missedFinish: Blocker | null;
   /** True when nothing blocks and no acknowledgement is needed. */
@@ -112,6 +143,16 @@ export function checkBaselineReadiness(input: ReadinessInput): Readiness {
         activityIds: [g.id],
       });
 
+  const t = input.timeline;
+  if (t && t.eventDatesRequired && !t.hasEventDates && !t.noFixedDate)
+    blockers.push({
+      kind: "NO_EVENT_DATES",
+      message:
+        'Set your event dates in the timeline step, or choose "No fixed date". A baseline needs to know what the plan has to be ready for.',
+      fixIn: "timeline",
+      activityIds: [],
+    });
+
   if ((input.pendingReplanChanges ?? 0) > 0)
     blockers.push({
       kind: "PENDING_REPLAN",
@@ -152,8 +193,38 @@ export function checkBaselineReadiness(input: ReadinessInput): Readiness {
       };
   }
 
+  const warnings: ReadinessWarning[] = [];
+  const c = input.content;
+  if (c) {
+    if (c.risks === 0)
+      warnings.push({
+        kind: "NO_RISKS",
+        message: "The risk register is empty. A baseline freezes it as it is.",
+        fixIn: "risks",
+      });
+    if (c.communicationItems === 0)
+      warnings.push({
+        kind: "NO_COMMS",
+        message: "The communication plan is empty: nobody is told anything on a schedule.",
+        fixIn: "comms",
+      });
+    if (c.budget === null || c.budget <= 0)
+      warnings.push({
+        kind: "NO_BUDGET",
+        message: "The charter has no budget.",
+        fixIn: "intake",
+      });
+    if (c.deliverables.trim() === "")
+      warnings.push({
+        kind: "NO_DELIVERABLES",
+        message: "The charter lists no deliverables.",
+        fixIn: "intake",
+      });
+  }
+
   return {
     blockers,
+    warnings,
     missedFinish,
     canApprove: blockers.length === 0 && !missedFinish,
     needsAcknowledgement: blockers.length === 0 && !!missedFinish,

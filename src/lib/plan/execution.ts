@@ -1,4 +1,5 @@
 import { afterGoLive } from "@/lib/scheduler/event";
+import { findCycle } from "./graph";
 import { newId, renumber } from "./ops";
 import { ensureStandardItems, GATE_KEYS } from "./standard";
 import type { Plan, PlanActivity } from "./types";
@@ -33,15 +34,96 @@ export interface ExecutionSync {
   removed: string[];
 }
 
+const EXECUTE_DAY = /^execute\s+day\s+(\d{1,2})\b/i;
+
 /**
- * Brings the plan's execution activities in line with an event of `days` days (0 = no event: they are removed).
- * Never touches activities the user wrote themselves.
+ * Recognises the execution days a model wrote itself ("Execute Day 1", "Execute Day 2", ... after Go-Live Approval) and
+ * marks them with their day number, exactly like the ones this module adds. Only leaf work that follows Go-Live and is
+ * neither a gate nor a standard item; a number is taken once. Returns the same plan when there is nothing to mark.
+ */
+export function adoptExecutionDays(plan: Plan): Plan {
+  const goLive = plan.activities.find((a) => a.standardKey === GATE_KEYS.golive);
+  if (!goLive) return plan;
+  const reach = afterGoLive(plan.activities, goLive.id);
+  const parents = new Set(plan.activities.map((a) => a.parentId).filter((v): v is string => !!v));
+  const taken = new Set(plan.activities.filter((a) => a.eventDay).map((a) => a.eventDay as number));
+  let changed = false;
+  const activities = plan.activities.map((a) => {
+    if (a.eventDay || !reach.has(a.id) || a.isGate || a.standardKey || parents.has(a.id)) return a;
+    const m = EXECUTE_DAY.exec(a.name.trim());
+    const n = m ? Number(m[1]) : 0;
+    if (n < 1 || n > MAX_EVENT_DAYS || taken.has(n)) return a;
+    taken.add(n);
+    changed = true;
+    return { ...a, eventDay: n };
+  });
+  return changed ? { ...plan, activities } : plan;
+}
+
+/**
+ * The execution days of an event happen on consecutive calendar days, so they must not wait for one another through the
+ * working calendar (a "Day 2" chained after "Day 1" would be pushed over a weekend). Each execution day waits for what
+ * the chain waited for (the set-up), and whatever followed an execution day (tear-down, the closing items) waits for ALL
+ * of them. Returns the same plan when it is already so, or when rewiring would make a loop.
+ */
+export function normalizeExecutionLinks(plan: Plan): Plan {
+  const exec = plan.activities.filter((a) => a.eventDay);
+  if (exec.length === 0) return plan;
+  const isExec = new Set(exec.map((a) => a.id));
+  const byId = new Map(plan.activities.map((a) => [a.id, a]));
+  // The links an execution day really waits for: those of the chain of execution days before it.
+  const resolved = (
+    id: string,
+    seen = new Set<string>()
+  ): Plan["activities"][number]["dependencies"] => {
+    const out: Plan["activities"][number]["dependencies"] = [];
+    for (const d of byId.get(id)!.dependencies) {
+      if (isExec.has(d.predecessorId)) {
+        if (seen.has(d.predecessorId)) continue;
+        seen.add(d.predecessorId);
+        out.push(...resolved(d.predecessorId, seen));
+      } else out.push(d);
+    }
+    return out;
+  };
+  const same = (x: { predecessorId: string }[], y: { predecessorId: string }[]) =>
+    x.length === y.length && x.every((d, i) => d.predecessorId === y[i].predecessorId);
+  let changed = false;
+  const activities = plan.activities.map((a) => {
+    let deps = a.dependencies;
+    if (isExec.has(a.id)) {
+      const seen = new Set<string>();
+      deps = resolved(a.id).filter((d) => !seen.has(d.predecessorId) && seen.add(d.predecessorId));
+    } else if (deps.some((d) => isExec.has(d.predecessorId))) {
+      const have = new Set(deps.map((d) => d.predecessorId));
+      deps = [
+        ...deps,
+        ...exec
+          .filter((e) => !have.has(e.id))
+          .map((e) => ({ predecessorId: e.id, type: "FS" as const, lagDays: 0 })),
+      ];
+    }
+    if (same(deps, a.dependencies)) return a;
+    changed = true;
+    return { ...a, dependencies: deps.map((d) => ({ ...d })) };
+  });
+  if (!changed) return plan;
+  const next = { ...plan, activities };
+  return findCycle(next.activities) ? plan : next;
+}
+
+/**
+ * Brings the plan's execution activities in line with an event of `days` days (0 = no event: they are removed; null =
+ * there are no event dates to follow: only the days the plan already has are recognised and kept consecutive).
+ * Never touches activities the user wrote themselves, other than marking ones named "Execute Day N".
  */
 export function syncExecutionActivities(
-  input: Plan,
-  days: number,
+  original: Plan,
+  days: number | null,
   name: (n: number) => string = executeDayName
 ): ExecutionSync {
+  const input = normalizeExecutionLinks(adoptExecutionDays(original));
+  if (days === null) return { plan: input, added: [], removed: [] };
   const wanted = Math.max(0, Math.min(MAX_EVENT_DAYS, Math.floor(days)));
   const goLive = input.activities.find((a) => a.standardKey === GATE_KEYS.golive);
   if (!goLive) return { plan: input, added: [], removed: [] };
@@ -60,6 +142,7 @@ export function syncExecutionActivities(
   const missing: number[] = [];
   if (add || marked.length > 0) for (let n = 1; n <= wanted; n++) if (!have.has(n)) missing.push(n);
   if (drop.size === 0 && missing.length === 0) return { plan: input, added: [], removed: [] };
+  // (A change to the recognised days alone is a change too: `plan` below starts from `input`.)
 
   let plan: Plan = {
     workstreams: [...input.workstreams],
@@ -109,7 +192,7 @@ export function syncExecutionActivities(
     added.push(...fresh.map((a) => a.name));
   }
   // The closing items wait for the delivery; also renumbers.
-  plan = renumber(ensureStandardItems(plan));
+  plan = renumber(ensureStandardItems(normalizeExecutionLinks(plan)));
   return {
     plan,
     added,

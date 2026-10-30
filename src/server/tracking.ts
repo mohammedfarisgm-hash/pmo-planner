@@ -45,6 +45,7 @@ import {
   type TrackedActivity,
 } from "@/lib/progress/metrics";
 import { healthOf, trackedFromRows } from "@/lib/progress/health";
+import { bufferView } from "@/lib/progress/buffer";
 import { normalizeProgress, type ProgressStatus } from "@/lib/progress/rules";
 import type {
   BaselineInfo,
@@ -477,13 +478,8 @@ export async function loadTracking(actor: Actor, projectId: string): Promise<Tra
     notReadyReason: core.currentError,
     weekendDays: c.calendar?.weekendDays ?? [],
     holidayDates: c.holidayDays,
-    eventDays:
-      c.project.eventStartDate && c.project.eventFinishDate
-        ? eventDays({
-            start: toDay(c.project.eventStartDate),
-            finish: toDay(c.project.eventFinishDate),
-          })
-        : [],
+    // The event as scheduled: its dates, or (when none were given) the block the execution days fall in.
+    eventDays: core.prep.ok && core.prep.event ? eventDays(core.prep.event) : [],
     baseline: infos[0] ?? null,
     baselines: infos,
     rows,
@@ -520,6 +516,33 @@ export async function loadTracking(actor: Actor, projectId: string): Promise<Tra
           ? finishVarianceDays(cal, baselineFinish, forecastFinish)
           : null,
       forecastFits: core.current?.feasibility.fits ?? null,
+      buffer: core.current
+        ? bufferView({
+            pct: Number(c.project.bufferPct),
+            bufferBefore: core.current.bufferBefore,
+            tailBuffer: core.current.tailBuffer,
+            gateName: (id) => c.plan.activities.find((a) => a.id === id)?.name ?? "a gate",
+            lastActivityFinish: core.current.schedule.finishDay,
+            projectedFinish: core.current.projectedFinish,
+            calendar: cal,
+          })
+        : null,
+      baselineBuffer: core.baseline
+        ? bufferView({
+            pct: core.baseline.snapshot.buffer.pct,
+            bufferBefore: core.baseline.snapshot.buffer.bufferBefore,
+            tailBuffer: core.baseline.snapshot.buffer.tailBuffer,
+            gateName: (id) =>
+              core.baseline!.snapshot.activities.find((a) => a.id === id)?.name ?? "a gate",
+            lastActivityFinish:
+              core.baseline.snapshot.activities
+                .map((a) => a.finish)
+                .sort()
+                .at(-1) ?? null,
+            projectedFinish: core.baseline.snapshot.window.projectedFinish,
+            calendar: createCalendar(core.baseline.snapshot.calendar),
+          })
+        : null,
     },
     upcomingMilestones: pick(upcomingMilestones(tracked, today)),
     overdue: pick(overdueActivities(tracked, today)),

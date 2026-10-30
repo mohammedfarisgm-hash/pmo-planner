@@ -29,6 +29,8 @@ export interface StatusFacts {
   workstreams: { name: string; percentComplete: number }[];
   upcomingMilestones: { code: string; name: string; date: Day | null }[];
   topRisks: { title: string; score: number; level: string; owner: string }[];
+  /** How many risks the register holds: an empty register is stated as such, not as "no top risks". */
+  riskRegister: { total: number; open: number };
   changeRequests: { approved: number; pending: number; rejected: number; withdrawn: number };
   /** Counts a report may mention, stated outright so a figure like "5 decisions" is a fact too. */
   counts: { decisions: number; workstreamsComplete: number; workstreams: number };
@@ -57,6 +59,7 @@ export function statusFacts(m: ExportModel): StatusFacts {
     upcomingMilestones: m.upcomingMilestones
       .slice(0, 5)
       .map((x) => ({ code: x.code, name: x.name, date: x.date })),
+    riskRegister: { total: m.risks.length, open: open.length },
     topRisks: [...open]
       .sort((a, b) => b.score - a.score)
       .slice(0, 5)
@@ -124,6 +127,7 @@ export function templateStatusText(f: StatusFacts): DeckText {
     highlights.push(
       `Baseline version ${f.baselineVersion ?? "none yet"} is the reference for this report.`
     );
+  if (f.riskRegister.total === 0) highlights.push("The risk register is empty.");
   const nextSteps: string[] = [];
   for (const m of f.upcomingMilestones.slice(0, 3))
     nextSteps.push(`Reach ${m.code} ${m.name}${m.date ? ` by ${m.date}` : ""}.`);

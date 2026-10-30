@@ -105,7 +105,13 @@ export function applyProgress(
     if (f.status === "DONE") {
       if (isEvent) {
         const on = f.actualFinish ?? f.actualStart ?? today;
-        return { ...a, ignoreLinks: true, eventPin: null, startNoEarlierThan: dayAfter(cal, on) };
+        return {
+          ...a,
+          ignoreLinks: true,
+          eventPin: null,
+          fixedDay: null,
+          startNoEarlierThan: dayAfter(cal, on),
+        };
       }
       const start = f.actualStart ?? f.actualFinish ?? today;
       const finish = f.actualFinish ?? today;
@@ -114,6 +120,9 @@ export function applyProgress(
         ...a,
         ignoreLinks: true,
         eventPin: null,
+        fixedDay: null,
+        // What is done happened when it happened: it no longer runs on to the end of the project.
+        spanTo: null,
         startNoEarlierThan: start,
         ...flat(length),
       };
@@ -132,6 +141,7 @@ export function applyProgress(
       ...a,
       ignoreLinks: true,
       eventPin: null,
+      fixedDay: null,
       startNoEarlierThan: start,
       ...flat(elapsed + left),
     };

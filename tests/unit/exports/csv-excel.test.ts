@@ -45,7 +45,9 @@ describe("tables", () => {
     const snet = t.rows.find((r) => r.snet);
     expect(snet?.snet).toBe("2027-03-14");
     expect(t.rows.every((r) => r.baselineStart && r.baselineFinish)).toBe(true);
-    expect(t.rows).toHaveLength(plain.activities.length);
+    // One row per activity, and the contingency carried at the end of the project as the last line.
+    expect(t.rows).toHaveLength(plain.activities.length + 1);
+    expect(t.rows.at(-1)!.type).toBe("Buffer");
   });
 
   it("the Change Log lists every request with its status (the Excel file is the audit copy)", () => {
@@ -64,7 +66,7 @@ describe("CSV", () => {
     expect(text.endsWith("\r\n")).toBe(true);
     const rows = readCsv(text);
     expect(rows[0]).toEqual(t.columns.map((c) => c.header));
-    expect(rows).toHaveLength(plain.activities.length + 1);
+    expect(rows).toHaveLength(plain.activities.length + 2); // + header, + the buffer line
     // Every row has every column: quoting held.
     for (const r of rows) expect(r).toHaveLength(t.columns.length);
     const first = plain.activities[0];
@@ -158,7 +160,7 @@ describe("Excel workbook", () => {
     const wb = new ExcelJS.Workbook();
     await wb.xlsx.load((await buildWorkbook(plain)) as unknown as ExcelJS.Buffer);
     const ws = wb.getWorksheet("WBS & Schedule")!;
-    expect(ws.rowCount).toBe(plain.activities.length + 1);
+    expect(ws.rowCount).toBe(plain.activities.length + 2); // header + activities + the buffer line
     const header = ws.getRow(1).values as string[];
     const col = (name: string) => header.indexOf(name);
     const first = ws.getRow(2);

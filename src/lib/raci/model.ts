@@ -169,6 +169,35 @@ function pick(list: readonly RaciStakeholder[], name: string) {
   return list.find((s) => roleKey(s.name) === roleKey(name));
 }
 
+/** Gates and the charter are approvals the Sponsor stands behind: the only places the Sponsor is Accountable by default. */
+export const isApprovalLevel = (item: Pick<RaciWorkItem, "isGate" | "standardKey">) =>
+  item.isGate || item.standardKey === "PROJECT_CHARTER";
+
+/** Everyone but the Project Manager and the Sponsor, the people who can be Accountable for ordinary work. */
+function others(list: readonly RaciStakeholder[]) {
+  return list.filter(
+    (s) =>
+      roleKey(s.name) !== roleKey(PROJECT_MANAGER_NAME) && roleKey(s.name) !== roleKey(SPONSOR_NAME)
+  );
+}
+
+/**
+ * Who is Accountable for ordinary work (not a gate, not the charter), best first: the Project Manager, then others in
+ * who is to be managed closely in the register, and the Sponsor only when nobody else is left. The Sponsor stands behind the
+ * gates and the charter, not behind the day-to-day activities.
+ */
+export function accountableCandidates(stakeholders: readonly RaciStakeholder[]): RaciStakeholder[] {
+  const pm = pick(stakeholders, PROJECT_MANAGER_NAME);
+  const sponsor = pick(stakeholders, SPONSOR_NAME);
+  const rest = others(stakeholders);
+  return [
+    ...(pm ? [pm] : []),
+    // Senior people in the register (a steering committee, a director), not whoever happens to be listed.
+    ...rest.filter((s) => s.quadrant === "MANAGE_CLOSELY"),
+    ...(sponsor ? [sponsor] : []),
+  ];
+}
+
 /**
  * Who is Responsible, Accountable, Consulted and Informed by default.
  *  - Responsible: the stakeholder named like the activity's owner role, else the Project Manager.
@@ -204,9 +233,11 @@ export function defaultRaciFor(
     const r = responsible ?? stakeholders.find((s) => s.id !== approver?.id) ?? stakeholders[0];
     add(r?.id, "RESPONSIBLE");
 
-    const candidates = item.isGate
+    // Ordinary work: the Project Manager (or, when the PM is doing it, someone else who is not the Sponsor), and the
+    // Sponsor only as a last resort. Gates and the charter: the approver, then the Sponsor.
+    const candidates = isApprovalLevel(item)
       ? [approver, sponsor, ...stakeholders]
-      : [pm, sponsor, ...stakeholders];
+      : [...accountableCandidates(stakeholders), ...stakeholders];
     const a = candidates.find((s) => s && s.id !== r?.id);
     add(a?.id, "ACCOUNTABLE");
 
@@ -257,9 +288,13 @@ export function completeRaci(
     }
     if (!mineOf(item.id).some((c) => c.role === "RESPONSIBLE")) {
       const a = mineOf(item.id).find((c) => c.role === "ACCOUNTABLE")?.stakeholderId;
-      const who = [defId("RESPONSIBLE"), pm?.id, ...stakeholders.map((s) => s.id)].find(
-        (id) => id && id !== a
-      );
+      // Never the Sponsor for ordinary work unless nobody else is left.
+      const who = [
+        defId("RESPONSIBLE"),
+        pm?.id,
+        ...others(stakeholders).map((s) => s.id),
+        ...stakeholders.map((s) => s.id),
+      ].find((id) => id && id !== a);
       if (who) {
         next = setRole(next, item.id, who, "RESPONSIBLE");
         repairs.push(`${label}: added a Responsible person.`);
@@ -273,8 +308,9 @@ export function completeRaci(
       );
       const who = [
         defId("ACCOUNTABLE"),
-        pm?.id,
-        sponsor?.id,
+        ...(isApprovalLevel(item)
+          ? [pm?.id, sponsor?.id]
+          : [...accountableCandidates(stakeholders).map((s) => s.id)]),
         ...stakeholders.map((s) => s.id),
       ].find((id) => id && !responsible.has(id));
       if (who) {
@@ -292,4 +328,56 @@ export function completeRaci(
     }
   }
   return { cells: next, repairs };
+}
+
+/**
+ * The owner policy for a matrix a model wrote (after `completeRaci`): on ordinary work the Sponsor is neither Responsible
+ * nor Accountable unless nobody else could be. An activity that breaks it gets its default cells back (the Project
+ * Manager Responsible, someone who is not the Sponsor Accountable). Gates and the charter are left as they are.
+ * Returns the cells and a line for each activity that was reset.
+ */
+export function applyOwnerPolicy(
+  items: readonly RaciWorkItem[],
+  stakeholders: readonly RaciStakeholder[],
+  cells: readonly RaciCell[]
+): { cells: RaciCell[]; repairs: string[] } {
+  const sponsor = pick(stakeholders, SPONSOR_NAME);
+  if (!sponsor) return { cells: [...cells], repairs: [] };
+  const defaults = defaultRaciFor(items, stakeholders);
+  const reset = new Set<string>();
+  const repairs: string[] = [];
+  for (const item of items) {
+    const mine = cells.filter((c) => c.activityId === item.id);
+    const sponsorRole = mine.find((c) => c.stakeholderId === sponsor.id)?.role;
+    if (isApprovalLevel(item)) {
+      // A gate or the charter: the Sponsor (or the chosen approver) stands behind it and the Project Manager prepares it.
+      // The Sponsor is not the one doing the work, so a Responsible Sponsor here is put right too.
+      if (sponsorRole !== "RESPONSIBLE") continue;
+      reset.add(item.id);
+      repairs.push(
+        `${`${item.wbsCode} ${item.name}`.trim()}: the Sponsor approves, the Project Manager prepares.`
+      );
+      continue;
+    }
+    // Work the plan gives to the Sponsor is the Sponsor's to do.
+    if (roleKey(item.ownerRole) === roleKey(SPONSOR_NAME)) continue;
+    if (sponsorRole !== "RESPONSIBLE" && sponsorRole !== "ACCOUNTABLE") continue;
+    const better = defaults
+      .filter((c) => c.activityId === item.id)
+      .some((c) => c.role === "ACCOUNTABLE" && c.stakeholderId !== sponsor.id);
+    // Accountable is fine when there is nobody better; Responsible never is.
+    if (sponsorRole === "ACCOUNTABLE" && !better) continue;
+    reset.add(item.id);
+    repairs.push(
+      `${`${item.wbsCode} ${item.name}`.trim()}: the Sponsor is not responsible for day-to-day work; the Project Manager is.`
+    );
+  }
+  if (reset.size === 0) return { cells: [...cells], repairs };
+  return {
+    cells: [
+      ...cells.filter((c) => !reset.has(c.activityId)),
+      ...defaults.filter((c) => reset.has(c.activityId)),
+    ],
+    repairs,
+  };
 }

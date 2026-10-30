@@ -8,6 +8,7 @@ import { suggestApprover } from "@/server/schedule";
 import { loadComms, loadRaci } from "@/server/governance";
 import { loadCore, replanOf, toDate, toDay, writePlanned, type Core } from "@/server/tracking";
 import { STANDARD_KEYS } from "@/lib/plan/standard";
+import { isEventProjectType } from "@/lib/plan/project-types";
 import { validatePlan } from "@/lib/plan/ops";
 import { detectConflicts, type Day, type PlanSchedule, type ScheduleResult } from "@/lib/scheduler";
 import type { Plan } from "@/lib/plan/types";
@@ -54,7 +55,12 @@ export class BaselineBlockedError extends BaselineError {
 }
 
 async function assess(actor: Actor, core: Core, rebaseline: boolean) {
-  const raci = await loadRaci(actor, core.c.project.id);
+  const [raci, riskCount, commCount] = await Promise.all([
+    loadRaci(actor, core.c.project.id),
+    prisma.risk.count({ where: { projectId: core.c.project.id } }),
+    prisma.commPlanItem.count({ where: { projectId: core.c.project.id } }),
+  ]);
+  const project = core.c.project;
   const planIssues = validatePlan(core.c.plan, STANDARD_KEYS);
   const parents = new Set(core.acts.map((a) => a.parentId).filter((v): v is string => !!v));
   const gates = core.acts
@@ -70,6 +76,18 @@ async function assess(actor: Actor, core: Core, rebaseline: boolean) {
     planIssues,
     raciViolations: raci.violations,
     gates,
+    // An event project has to say what it is ready for: event dates, or an explicit "No fixed date".
+    timeline: {
+      eventDatesRequired: isEventProjectType(project.type),
+      hasEventDates: !!project.eventStartDate && !!project.eventFinishDate,
+      noFixedDate: project.noFixedDate,
+    },
+    content: {
+      risks: riskCount,
+      communicationItems: commCount,
+      budget: project.budgetAmount === null ? null : Number(project.budgetAmount),
+      deliverables: project.deliverables ?? "",
+    },
     pendingReplanChanges: rebaseline ? (replanOf(core)?.changes.length ?? 0) : 0,
     schedule: cur
       ? {
@@ -117,6 +135,7 @@ export async function loadBaselineReadiness(
     );
   return {
     blockers: readiness.blockers,
+    warnings: readiness.warnings,
     missedFinish: readiness.missedFinish,
     canApprove: readiness.canApprove,
     needsAcknowledgement: readiness.needsAcknowledgement,

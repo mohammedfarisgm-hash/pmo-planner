@@ -11,7 +11,7 @@ import {
 } from "@/app/(app)/projects/tracking-actions";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
-import { BlockerList } from "@/components/tracking/blocker-list";
+import { BlockerList, WarningList } from "@/components/tracking/blocker-list";
 import { StatusBadge, fmtDay } from "@/components/tracking/format";
 import { MIN_REASON_LENGTH, type Blocker } from "@/lib/baseline/readiness";
 import type { ReadinessView } from "@/lib/progress/view-types";
@@ -253,6 +253,14 @@ export function MilestonesGates({
               <p role="status" className="text-sm text-emerald-800 dark:text-emerald-300">
                 Nothing is blocking the baseline.
               </p>
+            )}
+            {view.warnings.length > 0 && (
+              <div className="space-y-2">
+                <p className="text-sm font-medium">
+                  Worth a look (these do not stop the baseline):
+                </p>
+                <WarningList projectId={projectId} warnings={view.warnings} wizard />
+              </div>
             )}
             {view.missedFinish && view.blockers.length === 0 && (
               <div

@@ -9,7 +9,11 @@ import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Textarea } from "@/components/ui/textarea";
 import { Badge } from "@/components/ui/badge";
-import { goToStepAction, saveStakeholdersAction } from "@/app/(app)/projects/wizard-actions";
+import {
+  addMissingOwnerRolesAction,
+  goToStepAction,
+  saveStakeholdersAction,
+} from "@/app/(app)/projects/wizard-actions";
 import { PowerInterestGrid } from "@/components/stakeholders/power-interest-grid";
 import {
   ATTITUDES,
@@ -39,6 +43,7 @@ export function StakeholdersStep({
   initial,
   users,
   threshold,
+  missingOwnerRoles,
   reached,
   canEdit,
 }: {
@@ -46,6 +51,9 @@ export function StakeholdersStep({
   initial: StakeholderRow[];
   users: LinkableUser[];
   threshold: number;
+  /** Owner roles the plan uses that are not in the register. */
+  missingOwnerRoles: string[];
+
   reached: number;
   canEdit: boolean;
 }) {
@@ -92,6 +100,24 @@ export function StakeholdersStep({
       setOpen((o) => (o && swap.get(o) ? swap.get(o)! : o));
     }
   });
+
+  const addOwnerRoles = async () => {
+    setError(null);
+    setInfo(null);
+    try {
+      if (latest.current.length) await autosave.flush();
+      const r = await addMissingOwnerRolesAction(projectId);
+      if (!r.ok || !r.data) throw new Error(r.error ?? "Could not add the roles");
+      setInfo(
+        r.data.added.length === 0
+          ? "Every owner role is already in the register."
+          : `Added ${r.data.added.length} owner role${r.data.added.length === 1 ? "" : "s"}: ${r.data.added.join(", ")}.`
+      );
+      router.refresh();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Could not add the roles");
+    }
+  };
 
   const suggest = async () => {
     setError(null);
@@ -189,6 +215,27 @@ export function StakeholdersStep({
           remove or add. The quadrant always follows from power and interest.
         </p>
         <NoticeBanner message={notice} />
+        {canEdit && missingOwnerRoles.length > 0 && rows.length > 0 && (
+          <section
+            aria-label="Missing owner roles"
+            data-testid="missing-owner-roles"
+            className="space-y-2 rounded-md border border-amber-300 bg-amber-50 p-3 text-sm text-amber-950 dark:bg-amber-950 dark:text-amber-100"
+          >
+            <p>
+              The plan gives work to roles that are not in your register:{" "}
+              <strong>{missingOwnerRoles.join(", ")}</strong>. Until they are, the Project Manager
+              is Responsible for their activities in the RACI matrix.
+            </p>
+            <Button
+              type="button"
+              size="sm"
+              disabled={gen.busy}
+              onClick={() => void addOwnerRoles()}
+            >
+              Add missing owner roles as stakeholders
+            </Button>
+          </section>
+        )}
         {info && (
           <p role="status" className="text-sm">
             {info}

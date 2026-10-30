@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { AlertTriangle } from "lucide-react";
-import type { Blocker } from "@/lib/baseline/readiness";
+import type { Blocker, ReadinessWarning } from "@/lib/baseline/readiness";
 
 const FIX_STEP: Partial<Record<Blocker["fixIn"], { step: number; label: string }>> = {
   plan: { step: 3, label: "Fix in the work breakdown" },
@@ -50,6 +50,53 @@ export function BlockerList({
                   {" "}
                   <Link className="underline" href={`/projects/${projectId}/progress`}>
                     Review the re-plan
+                  </Link>
+                </>
+              )}
+            </span>
+          </li>
+        );
+      })}
+    </ul>
+  );
+}
+
+const WARNING_STEP: Record<ReadinessWarning["fixIn"], { step: number; label: string }> = {
+  intake: { step: 1, label: "Open the charter details" },
+  risks: { step: 7, label: "Open the risk register" },
+  comms: { step: 7, label: "Open the communication plan" },
+};
+
+/** Things worth a look before baselining. They never stop it. */
+export function WarningList({
+  projectId,
+  warnings,
+  wizard,
+}: {
+  projectId: string;
+  warnings: readonly ReadinessWarning[];
+  wizard: boolean;
+}) {
+  if (warnings.length === 0) return null;
+  return (
+    <ul className="space-y-1" aria-label="Worth a look" data-testid="warning-list">
+      {warnings.map((w) => {
+        const fix = WARNING_STEP[w.fixIn];
+        return (
+          <li
+            key={w.kind}
+            data-testid="warning"
+            data-kind={w.kind}
+            className="flex items-start gap-2 rounded border border-amber-300 bg-amber-50 p-2 text-sm text-amber-950 dark:bg-amber-950 dark:text-amber-100"
+          >
+            <AlertTriangle className="mt-0.5 size-4 shrink-0" aria-hidden />
+            <span>
+              {w.message}
+              {wizard && (
+                <>
+                  {" "}
+                  <Link className="underline" href={`/projects/${projectId}/wizard/${fix.step}`}>
+                    {fix.label}
                   </Link>
                 </>
               )}

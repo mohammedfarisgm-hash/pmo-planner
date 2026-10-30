@@ -1,6 +1,7 @@
 import { stripControl } from "@/lib/exports/sanitize";
 import type { ExportActivity, ExportModel } from "@/lib/exports/model";
 import { addCalendarDays, type Day } from "@/lib/scheduler";
+import { bufferText } from "@/lib/progress/buffer";
 
 /**
  * MS Project XML (MSPDI, the format "Save as XML" writes and File > Open reads). Pure: model in, text out.
@@ -130,10 +131,14 @@ function rowsOf(model: ExportModel): Row[] {
     critical: false,
     percent: m.overallPercent,
     start: minDay(all.map((a) => a.plannedStart)),
-    finish: maxDay(all.map((a) => a.plannedFinish)),
+    // The project ends where the contingency ends: the same finish every other export reports.
+    finish: maxDay([...all.map((a) => a.plannedFinish), m.buffer?.tailFinish ?? null]),
     duration: 0,
     baselineStart: minDay(all.map((a) => a.baselineStart)),
-    baselineFinish: maxDay(all.map((a) => a.baselineFinish)),
+    baselineFinish: maxDay([
+      ...all.map((a) => a.baselineFinish),
+      m.baselineBuffer?.tailFinish ?? null,
+    ]),
     actualStart: null,
     actualFinish: null,
     snet: null,
@@ -194,6 +199,31 @@ function rowsOf(model: ExportModel): Row[] {
         activity: a,
       });
   });
+  // The contingency carried at the end of the project is a task of its own, so the file ends on the finish date every
+  // other export reports, with the days between the last activity and that date accounted for.
+  const buf = m.buffer;
+  if (buf && buf.tailDays > 0 && buf.tailStart && buf.tailFinish)
+    rows.push({
+      uid: uid++,
+      wbs: "B",
+      name: "Project contingency buffer (end of project)",
+      level: 1,
+      summary: false,
+      milestone: false,
+      critical: false,
+      percent: 0,
+      start: buf.tailStart,
+      finish: buf.tailFinish,
+      duration: buf.tailDays,
+      baselineStart: m.baselineBuffer?.tailStart ?? null,
+      baselineFinish: m.baselineBuffer?.tailFinish ?? null,
+      actualStart: null,
+      actualFinish: null,
+      snet: null,
+      fixed: null,
+      notes: bufferText(buf),
+      activity: null,
+    });
   return rows;
 }
 

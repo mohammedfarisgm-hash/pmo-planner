@@ -180,7 +180,22 @@ export const STANDARD_ITEMS: StandardItem[] = [
 ];
 
 export const STANDARD_KEYS = STANDARD_ITEMS.map((s) => s.key);
+
+/** Control activities that run for the whole delivery: from their start until the closure gate (level of effort). */
+export const RUN_UNTIL_CLOSURE_KEYS: readonly string[] = ["CHANGE_CONTROL", "STATUS_REPORTING"];
 export const MANAGEMENT_WORKSTREAM_NAME = "Project Management";
+
+/**
+ * The workstream that already holds most of the plan's standard items (a model's own "Project Governance & Management"),
+ * so what is still missing goes next to them instead of into a second, separate management workstream.
+ */
+function workstreamHoldingMostStandardItems(plan: Plan) {
+  const count = new Map<string, number>();
+  for (const a of plan.activities)
+    if (a.standardKey) count.set(a.workstreamId, (count.get(a.workstreamId) ?? 0) + 1);
+  const best = [...count.entries()].sort((x, y) => y[1] - x[1])[0];
+  return best ? plan.workstreams.find((w) => w.id === best[0]) : undefined;
+}
 
 function toActivity(item: StandardItem, workstreamId: string): PlanActivity {
   return {
@@ -237,9 +252,10 @@ export function ensureStandardItems(input: Plan): Plan {
   }
 
   // 2) Find or create the management workstream, then add what's still missing.
-  let mgmt = plan.workstreams.find(
-    (w) => w.name.trim().toLowerCase() === MANAGEMENT_WORKSTREAM_NAME.toLowerCase()
-  );
+  let mgmt =
+    plan.workstreams.find(
+      (w) => w.name.trim().toLowerCase() === MANAGEMENT_WORKSTREAM_NAME.toLowerCase()
+    ) ?? workstreamHoldingMostStandardItems(plan);
   const missing = STANDARD_ITEMS.filter((s) => !find(plan, s.key));
   if (missing.length && !mgmt) {
     mgmt = {
@@ -312,6 +328,9 @@ export function ensureStandardItems(input: Plan): Plan {
       link0(a, idOf(GATE_KEYS.plan));
     }
   }
+  // The control activities run through the delivery, so they begin once the plan is approved (and run until the closure gate).
+  link("CHANGE_CONTROL", [idOf(GATE_KEYS.plan)]);
+  link("STATUS_REPORTING", [idOf(GATE_KEYS.plan)]);
   link(GATE_KEYS.golive, executing);
   // Delivery activities (those the plan puts AFTER Go-Live Approval, e.g. "Execute Day 1") are
   // never preparation for it. The closing items must wait for them, so the project cannot be

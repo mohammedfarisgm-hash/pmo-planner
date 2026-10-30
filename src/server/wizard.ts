@@ -14,6 +14,8 @@ import type { Actor } from "@/server/accounts";
 import { CURRENCIES, PM_POSITIONS, PROJECT_SCALES, PROJECT_TYPES } from "@/lib/plan/project-types";
 import { hasErrors, renumber, validatePlan, isNewId } from "@/lib/plan/ops";
 import { STANDARD_KEYS } from "@/lib/plan/standard";
+import { reduceTransitive } from "@/lib/plan/reduce";
+import { syncExecutionActivities } from "@/lib/plan/execution";
 import { planSchema, type Plan } from "@/lib/plan/types";
 import { buildContext } from "@/lib/ai/capabilities/context";
 import {
@@ -514,7 +516,10 @@ async function replacePlanWith(actor: Actor, projectId: string, plan: Plan) {
 }
 
 async function savePlanTrusted(actor: Actor, projectId: string, plan: Plan) {
-  const p = renumber(plan);
+  // A plan built by a model or a template is tidied: a link that only repeats what other links already say is dropped
+  // (no date moves). A plan a person edits is never reduced: a link they chose stays.
+  // The execution days a model wrote ("Execute Day 1", "Execute Day 2") are recognised and kept consecutive, not chained.
+  const p = renumber(reduceTransitive(syncExecutionActivities(plan, null).plan).plan);
   const issues = validatePlan(p, STANDARD_KEYS);
   if (hasErrors(issues))
     throw new PlanValidationError(issues.filter((i) => i.severity === "error"));
@@ -545,6 +550,7 @@ async function savePlanTrusted(actor: Actor, projectId: string, plan: Plan) {
           isMilestone: a.isMilestone,
           isGate: a.isGate,
           standardKey: a.standardKey,
+          eventDay: a.eventDay ?? null,
           order: i,
         },
       });

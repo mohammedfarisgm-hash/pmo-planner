@@ -57,7 +57,7 @@ const TIGHT = "2027-03-25";
 const intake = (name: string): IntakeInput => ({
   name,
   description: "Two-day company conference for 300 employees with venue, agenda and registration.",
-  type: "EVENT_CONFERENCE",
+  type: "PRODUCT_LAUNCH", // a non-event type: a plain finish date needs no event dates to baseline
   currency: "USD",
   scale: "MEDIUM",
   pmPosition: "Project Manager",

@@ -1,4 +1,5 @@
 import type { Plan } from "@/lib/plan/types";
+import { GATE_KEYS, RUN_UNTIL_CLOSURE_KEYS } from "@/lib/plan/standard";
 import type { SchedActivity } from "@/lib/scheduler";
 
 /** The scheduler's activities for a plan, mapped the way the server's `prepare` does it. */
@@ -17,6 +18,10 @@ export function schedFromPlan(plan: Plan): SchedActivity[] {
     protected: !!a.standardKey,
     startNoEarlierThan: a.startNoEarlierThan ?? null,
     eventDay: a.eventDay ?? null,
+    spanTo:
+      a.standardKey && RUN_UNTIL_CLOSURE_KEYS.includes(a.standardKey)
+        ? (plan.activities.find((x) => x.standardKey === GATE_KEYS.closure)?.id ?? null)
+        : null,
     dependencies: a.dependencies.map((d) => ({ ...d })),
   }));
 }

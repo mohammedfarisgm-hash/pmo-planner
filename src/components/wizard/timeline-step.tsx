@@ -275,6 +275,27 @@ export function TimelineStep({
           <h2 id="dates-h" className="text-lg font-semibold">
             Dates
           </h2>
+          {initial.finishDate &&
+            !initial.eventStartDate &&
+            !initial.noFixedDate &&
+            !eventStart &&
+            !noFixed && (
+              <div
+                role="alert"
+                data-testid="set-dates-prompt"
+                className="rounded-md border border-amber-300 bg-amber-50 p-3 text-sm text-amber-950 dark:bg-amber-950 dark:text-amber-100"
+              >
+                <strong>
+                  {isEvent ? "Set your event dates." : "Set your go-live / deadline date."}
+                </strong>{" "}
+                This project was made before {isEvent ? "event dates" : "that date"} existed and
+                only has an old finish date ({fmt(initial.finishDate)}). Enter{" "}
+                {isEvent ? "the start and finish of the event" : "the date"} below, or choose
+                &quot;No fixed date&quot;, so the plan can be checked against what it has to be
+                ready for.
+                {isEvent && " An event project cannot be baselined without one of the two."}
+              </div>
+            )}
           <fieldset className="space-y-2">
             <legend className="text-sm font-medium">
               Is there a date the project must be ready for?

@@ -90,6 +90,8 @@ export interface ScheduleView {
   event: EventView | null;
   /** How the finish is decided: from an event, from nothing (calculated forward), or an older fixed finish date. */
   mode: "event" | "none" | "fixed";
+  /** Every day the event runs (its dates, or the block the execution days fall in), for the Gantt chart. */
+  eventDays: Day[];
   /** The event date may move (offered as an option when the plan is too late). */
   eventFlexible: boolean;
   /** The last working day work can start and still be ready in time. */

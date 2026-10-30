@@ -24,6 +24,8 @@ import {
   type StakeholderRowInput,
 } from "@/lib/stakeholders/model";
 import { onlyNewRoles } from "@/lib/stakeholders/suggest";
+import { PROJECT_MANAGER_NAME } from "@/lib/raci/model";
+import { roleKey, newStakeholderId } from "@/lib/stakeholders/model";
 import type { Actor } from "@/server/accounts";
 
 /**
@@ -89,7 +91,81 @@ export async function loadStakeholders(actor: Actor, projectId: string) {
         })
       : Promise.resolve([]),
   ]);
-  return { rows: rows.map((r) => toRow(r, threshold)), threshold, users, canEdit };
+  return {
+    rows: rows.map((r) => toRow(r, threshold)),
+    threshold,
+    users,
+    canEdit,
+    missingOwnerRoles: await missingOwnerRoles(project.id, rows),
+  };
+}
+
+/**
+ * Owner roles the plan gives work to ("Logistics Lead", "Technical Director") that are not in the register. Without them
+ * the Project Manager is Responsible for that work by default, so adding them as stakeholders gives the matrix its real
+ * owners. The Project Manager is added with the matrix and is not listed.
+ */
+export async function missingOwnerRoles(
+  projectId: string,
+  register: readonly { name: string }[]
+): Promise<string[]> {
+  const acts = await prisma.activity.findMany({
+    where: { projectId, ownerRole: { not: null } },
+    select: { ownerRole: true },
+  });
+  const have = new Set(register.map((r) => roleKey(r.name)));
+  const count = new Map<string, { role: string; n: number }>();
+  for (const a of acts) {
+    const role = (a.ownerRole ?? "").trim();
+    const k = roleKey(role);
+    if (!k || k === roleKey(PROJECT_MANAGER_NAME) || have.has(k)) continue;
+    const seen = count.get(k);
+    if (seen) seen.n++;
+    else count.set(k, { role, n: 1 });
+  }
+  return [...count.values()]
+    .sort((x, y) => y.n - x.n || x.role.localeCompare(y.role))
+    .map((x) => x.role);
+}
+
+/** One click: adds every missing owner role to the register as an internal stakeholder. Roles already there are never duplicated. */
+export async function addMissingOwnerRoles(actor: Actor, projectId: string) {
+  const project = await loadEditable(actor, projectId);
+  const rows = await prisma.stakeholder.findMany({
+    where: { projectId: project.id },
+    orderBy: [...ORDER],
+  });
+  const missing = await missingOwnerRoles(project.id, rows);
+  if (missing.length === 0) return { added: [] as string[] };
+  const threshold = await thresholdOf(actor.organizationId);
+  const existing = rows.map((r) => toRow(r, threshold));
+  const fresh = missing.map((role) => ({
+    id: newStakeholderId(),
+    name: role,
+    roleTitle: role,
+    isExternal: false,
+    power: 3,
+    interest: 4,
+    attitude: "NEUTRAL" as const,
+    concerns: "",
+    engagementStrategy: "",
+    linkedUserId: null,
+    contactEmail: null,
+  }));
+  await syncRegister(
+    actor,
+    project.id,
+    [
+      ...existing.map((r) => {
+        const { quadrant, ...rest } = r;
+        void quadrant;
+        return rest;
+      }),
+      ...fresh,
+    ],
+    { auditAction: "add missing owner roles" }
+  );
+  return { added: missing };
 }
 
 /** Replaces the project's register with `input` (create / update / delete in one transaction). */

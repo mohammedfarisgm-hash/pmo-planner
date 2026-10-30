@@ -1,7 +1,8 @@
 import type { Day, Feasibility, ScheduleChange, ScheduleConflict } from "@/lib/scheduler";
 import type { Rag } from "./metrics";
 import type { ProgressStatus } from "./rules";
-import type { Blocker } from "@/lib/baseline/readiness";
+import type { Blocker, ReadinessWarning } from "@/lib/baseline/readiness";
+import type { BufferView } from "./buffer";
 
 /**
  * Plain data the tracking screens (dashboard, Gantt, progress, history) exchange with the server.
@@ -108,6 +109,9 @@ export interface TrackingView {
     /** Working days the forecast is after (+) or before (-) the baseline finish. */
     finishVarianceDays: number | null;
     forecastFits: boolean | null;
+    /** The contingency in the current forecast, and in the latest baseline. */
+    buffer: BufferView | null;
+    baselineBuffer: BufferView | null;
   };
   upcomingMilestones: TrackedRow[];
   overdue: TrackedRow[];
@@ -126,6 +130,8 @@ export interface TrackingView {
 
 export interface ReadinessView {
   blockers: Blocker[];
+  /** Worth a look; never blocks. */
+  warnings: ReadinessWarning[];
   missedFinish: Blocker | null;
   canApprove: boolean;
   needsAcknowledgement: boolean;

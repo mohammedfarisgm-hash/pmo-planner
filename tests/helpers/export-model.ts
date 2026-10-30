@@ -1,7 +1,9 @@
 import { templatePlan } from "@/lib/plan/templates";
 import type { Plan } from "@/lib/plan/types";
 import {
+  addCalendarDays,
   createCalendar,
+  nextWorkingDay,
   schedulePlan,
   workingDaysInclusive,
   type SchedActivity,
@@ -227,6 +229,18 @@ export function sampleModel(opts: { evil?: boolean } = {}): ExportModel {
     finish: sched.finishDay,
   }));
 
+  const tailStart = nextWorkingDay(cal, addCalendarDays(sched.finishDay, 1));
+  const tail = { start: tailStart, finish: nextWorkingDay(cal, addCalendarDays(tailStart, 1)) };
+  const tailBuffer = {
+    pct: 10,
+    totalDays: 5,
+    beforeGates: [{ name: "Plan Approval", days: 3 }],
+    tailDays: 2,
+    tailStart: tail.start,
+    tailFinish: tail.finish,
+    lastActivityFinish: sched.finishDay,
+    projectedFinish: tail.finish,
+  };
   const model: ExportModel = {
     meta: {
       projectId: "p1",
@@ -253,9 +267,12 @@ export function sampleModel(opts: { evil?: boolean } = {}): ExportModel {
       eventDayCount: 3,
       eventFlexible: false,
       dateMode: "event" as const,
-      requestedFinish: sched.finishDay,
-      forecastFinish: sched.finishDay,
-      baselineFinish: sched.finishDay,
+      // The schedule ends on the last activity; two working days of contingency are carried after it, as in a real plan.
+      requestedFinish: tail.finish,
+      buffer: tailBuffer,
+      baselineBuffer: tailBuffer,
+      forecastFinish: tail.finish,
+      baselineFinish: tail.finish,
       finishVarianceDays: 0,
       rag: "AMBER",
       ragReasons: ["Schedule performance is 0.90 (below 0.95)."],
@@ -307,8 +324,8 @@ export function sampleModel(opts: { evil?: boolean } = {}): ExportModel {
         createdByName: "Sam Sponsor",
         reason: "Change request #1: Add a dress rehearsal",
         acknowledgement: null,
-        projectedFinish: sched.finishDay,
-        requestedFinish: sched.finishDay,
+        projectedFinish: tail.finish,
+        requestedFinish: tail.finish,
         activityCount: activities.length + 1,
       },
       {
@@ -317,8 +334,8 @@ export function sampleModel(opts: { evil?: boolean } = {}): ExportModel {
         createdByName: "Pat PM",
         reason: null,
         acknowledgement: null,
-        projectedFinish: sched.finishDay,
-        requestedFinish: sched.finishDay,
+        projectedFinish: tail.finish,
+        requestedFinish: tail.finish,
         activityCount: activities.length,
       },
     ],

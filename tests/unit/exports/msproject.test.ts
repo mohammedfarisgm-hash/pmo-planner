@@ -122,9 +122,10 @@ describe("MS Project XML: structure", () => {
     });
     const uids = tasks.map((t) => t.UID);
     expect(new Set(uids).size).toBe(uids.length);
-    const workstreamSummaries = tasks.filter((t) => t.OutlineLevel === 1);
+    // The contingency buffer is a task of its own (WBS "B"), after the workstreams.
+    const workstreamSummaries = tasks.filter((t) => t.OutlineLevel === 1 && String(t.WBS) !== "B");
     expect(workstreamSummaries.map((t) => t.Name)).toEqual(model.workstreams.map((w) => w.name));
-    expect(tasks).toHaveLength(1 + model.workstreams.length + model.activities.length);
+    expect(tasks).toHaveLength(1 + model.workstreams.length + model.activities.length + 1);
     for (const a of model.activities) {
       const t = byWbs.get(a.code)!;
       expect(t, a.code).toBeDefined();
@@ -291,6 +292,7 @@ describe("MS Project XML: baseline", () => {
       a.baselineStart = null;
       a.baselineFinish = null;
     }
+    m.meta.baselineBuffer = null;
     const r = read(m);
     expect(r.tasks.every((t) => t.Baseline === undefined)).toBe(true);
     expect(String((r.tasks[0] as unknown as { Notes: string }).Notes)).toContain("No baseline yet");

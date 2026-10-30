@@ -275,7 +275,7 @@ test("Step 5: no fixed date, the flexible tick, execution days and the latest sa
     .poll(() => prisma.activity.count({ where: { projectId: id, eventDay: { not: null } } }))
     .toBe(4);
 
-  // No fixed date: the event fields go away and nothing is saved for them.
+  // No fixed date: the event fields go away and the dates are not saved (the plan keeps its execution days).
   await page.getByLabel("No fixed date").check();
   await expect(page.getByLabel("Event start date")).toHaveCount(0);
   await expect(page.getByLabel("Event date is flexible")).toHaveCount(0);
@@ -287,12 +287,37 @@ test("Step 5: no fixed date, the flexible tick, execution days and the latest sa
   expect(none.eventStartDate).toBeNull();
   await expect
     .poll(() => prisma.activity.count({ where: { projectId: id, eventDay: { not: null } } }))
-    .toBe(0);
+    .toBe(4); // the plan keeps the days of its event
 
   await page.getByRole("button", { name: "Next: schedule" }).click();
   await page.waitForURL("**/wizard/6");
   await expect(page.getByTestId("schedule-summary")).toContainText("Calculated finish");
   await expect(page.getByTestId("feasibility-warning")).toHaveCount(0);
+});
+
+test("Step 5 asks an older project to set its event dates, and Step 4 offers the missing owner roles", async ({
+  page,
+}) => {
+  const { id } = await project("migrated", { step: 5 });
+  await login(page, "pm@demo.test");
+  // An older project: a finish date and no event dates.
+  await page.goto(`/projects/${id}/wizard/5`);
+  const prompt = page.getByTestId("set-dates-prompt");
+  await expect(prompt).toContainText("Set your event dates");
+  await expect(prompt).toContainText("old finish date");
+  await page.getByLabel("No fixed date").check();
+  await expect(prompt).toHaveCount(0);
+  await page.getByLabel("Yes, the event has fixed dates").check();
+  await expect(prompt).toBeVisible();
+
+  // Step 4: the plan uses owner roles that are not in the register.
+  await page.goto(`/projects/${id}/wizard/4`);
+  const box = page.getByTestId("missing-owner-roles");
+  await expect(box).toContainText("Until they are, the Project Manager");
+  const before = await prisma.stakeholder.count({ where: { projectId: id } });
+  await box.getByRole("button", { name: "Add missing owner roles as stakeholders" }).click();
+  await expect(page.getByTestId("missing-owner-roles")).toHaveCount(0, { timeout: 20_000 });
+  expect(await prisma.stakeholder.count({ where: { projectId: id } })).toBeGreaterThan(before);
 });
 
 test("Step 5 for a project that is not an event asks for one go-live / deadline date", async ({

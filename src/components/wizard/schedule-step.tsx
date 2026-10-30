@@ -437,7 +437,7 @@ export function ScheduleStep({
               </li>
             ))}
           </ul>
-          <GanttChart rows={view.rows} zoom={zoom} eventDays={view.event?.days} />
+          <GanttChart rows={view.rows} zoom={zoom} eventDays={view.eventDays} />
           <p className="text-muted-foreground text-xs">
             {view.criticalCount} critical activit{view.criticalCount === 1 ? "y" : "ies"} out of{" "}
             {view.activityCount}. Working week: {describeWeekend(view.weekendDays)} off (

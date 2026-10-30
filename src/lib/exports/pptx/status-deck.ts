@@ -256,6 +256,18 @@ export async function buildStatusDeck(input: DeckInput): Promise<Buffer> {
         row("Requested finish", meta.requestedFinish ?? "n/a"),
         row("Baseline finish", meta.baselineFinish ?? "n/a"),
         row("Forecast finish", meta.forecastFinish ?? "n/a"),
+        ...(meta.buffer
+          ? [
+              row(
+                "Contingency buffer",
+                `${meta.buffer.totalDays} working days${
+                  meta.buffer.tailDays > 0 && meta.buffer.tailStart && meta.buffer.tailFinish
+                    ? ` (${meta.buffer.tailDays} at the end: ${meta.buffer.tailStart} to ${meta.buffer.tailFinish})`
+                    : ""
+                }`
+              ),
+            ]
+          : []),
         row("Forecast vs baseline", varianceText(meta.finishVarianceDays)),
         row("Overdue activities", String(m.overdueCount)),
       ],
@@ -373,6 +385,22 @@ export async function buildStatusDeck(input: DeckInput): Promise<Buffer> {
         color: COLORS.muted,
       });
     } else {
+      const allZero = m.workstreams.every((w) => w.percentComplete === 0);
+      // Every bar at 0% leaves a chart that is only an axis: say what that means in words.
+      if (allZero)
+        s.addText(
+          `No work has started yet: ${m.workstreams.length === 1 ? "the only workstream is" : `all ${m.workstreams.length} workstreams are`} at 0%.`,
+          {
+            x: 0.5,
+            y: 4.75,
+            w: 9,
+            h: 0.45,
+            fontFace: FONT,
+            fontSize: 14,
+            italic: true,
+            color: COLORS.muted,
+          }
+        );
       s.addChart(
         pres.ChartType.bar,
         [
@@ -386,7 +414,7 @@ export async function buildStatusDeck(input: DeckInput): Promise<Buffer> {
           x: 0.5,
           y: 1.05,
           w: 9,
-          h: 4.1,
+          h: allZero ? 3.6 : 4.1,
           barDir: "bar",
           chartColors: [COLORS.head],
           valAxisMinVal: 0,
@@ -409,15 +437,22 @@ export async function buildStatusDeck(input: DeckInput): Promise<Buffer> {
       .sort((a, b) => b.score - a.score)
       .slice(0, 6);
     if (open.length === 0) {
-      s.addText("There are no open risks in the register.", {
-        x: 0.5,
-        y: 1.3,
-        w: 9,
-        h: 0.6,
-        fontFace: FONT,
-        fontSize: 16,
-        color: COLORS.muted,
-      });
+      // An empty register says so: "no open risks" would read as good news about a register nobody has filled in.
+      const total = m.risks.length;
+      s.addText(
+        total === 0
+          ? "Risk register is empty. Add the project's risks so this report can show the top ones."
+          : `There are no open risks: ${total === 1 ? "the only risk" : `all ${total} risks`} in the register ${total === 1 ? "is" : "are"} closed.`,
+        {
+          x: 0.5,
+          y: 1.3,
+          w: 9,
+          h: 0.6,
+          fontFace: FONT,
+          fontSize: 16,
+          color: COLORS.muted,
+        }
+      );
     } else {
       const head = ["Risk", "Score", "Level", "Mitigation", "Owner"].map((h) => ({
         text: h,

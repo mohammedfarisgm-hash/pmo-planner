@@ -1,6 +1,7 @@
 import { createCalendar, workingDaysInclusive, type Day } from "@/lib/scheduler";
 import type { Plan, DependencyType } from "@/lib/plan/types";
 import type { Rag } from "@/lib/progress/metrics";
+import type { BufferView } from "@/lib/progress/buffer";
 import type { BaselineInfo, ReadinessView, TrackingView } from "@/lib/progress/view-types";
 import type { ChangeRequestView, ChangeStatus } from "@/lib/change/view-types";
 import { isEventProjectType } from "@/lib/plan/project-types";
@@ -49,6 +50,13 @@ export interface ExportMeta {
   /** How the finish is decided: from an event, calculated forward from the earliest start, or an older fixed date. */
   dateMode: "event" | "none" | "fixed";
   requestedFinish: Day | null;
+  /**
+   * The contingency, now and at the baseline. The finish every export reports (`forecastFinish`, `baselineFinish`) includes
+   * it; `lastActivityFinish` is where the last activity ends, and the days between are this buffer, shown as a line in the
+   * schedule of every export.
+   */
+  buffer: BufferView | null;
+  baselineBuffer: BufferView | null;
   forecastFinish: Day | null;
   baselineFinish: Day | null;
   finishVarianceDays: number | null;
@@ -494,6 +502,8 @@ export function assembleExportModel(i: RawExportInputs): ExportModel {
       eventFlexible: i.project.eventFlexible,
       dateMode: i.project.noFixedDate ? "none" : t.eventDays.length > 0 ? "event" : "fixed",
       requestedFinish: t.metrics.requestedFinish,
+      buffer: t.metrics.buffer,
+      baselineBuffer: t.metrics.baselineBuffer,
       forecastFinish: t.metrics.forecastFinish,
       baselineFinish: t.metrics.baselineFinish,
       finishVarianceDays: t.metrics.finishVarianceDays,

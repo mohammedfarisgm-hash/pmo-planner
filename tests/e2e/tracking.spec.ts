@@ -31,7 +31,12 @@ async function login(page: Page, email: string) {
 
 async function project(
   label: string,
-  opts: { finish?: string; governance?: boolean; member?: boolean } = {}
+  opts: {
+    finish?: string;
+    governance?: boolean;
+    member?: boolean;
+    type?: "EVENT_CONFERENCE" | "PRODUCT_LAUNCH";
+  } = {}
 ) {
   const owner = await prisma.user.findUniqueOrThrow({ where: { email: "pm@demo.test" } });
   const name = `E2E Tracking ${label} ${tag}`;
@@ -42,7 +47,8 @@ async function project(
       ownerId: owner.id,
       name,
       description: "A two-day company conference for 300 employees.",
-      type: "EVENT_CONFERENCE",
+      // Not an event type: a plain finish date baselines as it always did (an event needs event dates, see below).
+      type: opts.type ?? "PRODUCT_LAUNCH",
       scale: "MEDIUM",
       status: "PLANNING",
       wizardStep: 7,
@@ -206,6 +212,41 @@ test("Approve & Baseline lists what to fix, then baselines once it is fixed", as
   await expect(page.getByTestId("project-status")).toHaveText("BASELINED");
   await expect(page.getByTestId("baseline-finish")).toContainText("version 1");
   expect(await prisma.baseline.count({ where: { projectId: id } })).toBe(1);
+});
+
+test("an event project with no event dates cannot be baselined, and the empty register and plan are warnings", async ({
+  page,
+}) => {
+  const { id } = await project("event-no-dates", { type: "EVENT_CONFERENCE", governance: true });
+  await login(page, "pm@demo.test");
+  await openGatesTab(page, id);
+  const panel = page.getByTestId("approve-panel");
+  await expect(page.locator('[data-testid="blocker"][data-kind="NO_EVENT_DATES"]')).toContainText(
+    "Set your event dates"
+  );
+  await expect(page.getByTestId("approve-button")).toBeDisabled();
+  // Warnings, not blockers: they are listed but never stop anything.
+  const warnings = page.getByTestId("warning-list");
+  await expect(warnings).toContainText("risk register is empty");
+  await expect(warnings).toContainText("communication plan is empty");
+  await expect(warnings).toContainText("no budget");
+  await expect(warnings).toContainText("no deliverables");
+  await expect(panel).toContainText("do not stop the baseline");
+
+  // The link goes to the timeline step, which asks for the dates.
+  await page
+    .locator('[data-testid="blocker"][data-kind="NO_EVENT_DATES"]')
+    .getByRole("link", { name: /Fix in the timeline/ })
+    .click();
+  await page.waitForURL("**/wizard/5");
+  await expect(page.getByTestId("set-dates-prompt")).toContainText("Set your event dates");
+  await page.getByLabel("Event start date").fill("2028-03-02");
+  await page.getByLabel("Event finish date").fill("2028-03-03");
+  await expect(page.getByText("Draft saved")).toBeVisible({ timeout: 10_000 });
+  await expect(page.getByTestId("set-dates-prompt")).toHaveCount(0);
+  await page.goto(`/projects/${id}/wizard/7`);
+  await page.getByRole("tab", { name: /Milestones and gates/ }).click();
+  await expect(page.locator('[data-testid="blocker"][data-kind="NO_EVENT_DATES"]')).toHaveCount(0);
 });
 
 test("a missed finish date needs a written reason, which is kept in the baseline", async ({

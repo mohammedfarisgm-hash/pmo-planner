@@ -105,6 +105,7 @@ export default async function WizardStepPage({
         initial={reg.rows}
         users={reg.users}
         threshold={reg.threshold}
+        missingOwnerRoles={reg.missingOwnerRoles}
         reached={project.wizardStep}
         canEdit={editable}
       />

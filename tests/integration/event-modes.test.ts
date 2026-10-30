@@ -215,8 +215,11 @@ describe("no fixed date", () => {
     expect(view.feasibility!.requestedFinish).toBe(view.feasibility!.projectedFinish);
     expect(view.options).toEqual([]);
     expect(view.latestSafeStart).toEqual({ status: "na", day: null });
-    // The execution activities of the event are gone with it.
-    expect(await executionRows(id)).toHaveLength(0);
+    // The plan keeps its four execution days (the event's length is part of the plan); with no dates they are placed as
+    // one consecutive block, the earliest the plan allows.
+    expect((await executionRows(id)).map((r) => r.eventDay)).toEqual([1, 2, 3, 4]);
+    expect(view.eventDays).toHaveLength(4);
+    expect(view.eventDays.map((d, i) => d === view.eventDays[0] || i > 0)).toBeTruthy();
   });
 
   it("the finish moves with the plan until the baseline, which freezes it", async () => {

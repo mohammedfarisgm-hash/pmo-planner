@@ -426,6 +426,16 @@ Detailed history, decisions, known bugs and the next-phase starting point are in
 - **Execution days:** `Activity.eventDay` is a day NUMBER, owned by the server like `standardKey` (`savePlan` ignores a client's value unless `trustEventDays`). `syncExecutionActivities` (`src/lib/plan/execution.ts`) keeps one "Execute Day N" per event day; `applyEvent` pins each to its own calendar day via `fixedDay`, which the engine may date on a Friday, a Saturday or a holiday: the ONE exception to the working calendar (`no-weekend.test.ts` allows exactly it). Never date anything else off the calendar.
 - **A change request can move the event** (`SET_EVENT_DATES`, `src/lib/change/ops.ts`, handled in `evaluate`/`approveChangeRequest` in change-control.ts): execution days are added/removed in the same request, the finish is recomputed (not the frozen one), the new dates and finish are written with the new baseline. Details in docs/PROGRESS.md section 1j.
 
+## 22d. Fixes after the demo review
+
+- **Execution days are one consecutive block.** A model's "Execute Day N" is recognised (`adoptExecutionDays`) and no longer chained (`normalizeExecutionLinks`); with no event dates `deriveEvent` places them on consecutive calendar days (the one off-calendar exception, same as a fixed event). Never chain execution days by links.
+- **Every export reports one finish, and shows the buffer** (`BufferView`, `src/lib/progress/buffer.ts`): the contingency carried at the end of the project is a visible line in every export. A new export must show it too; `tests/unit/exports/consistency.test.ts` compares all of them.
+- **Standard items appear exactly once** (`tests/unit/plan/standard-once.test.ts`). Add an alias, not a second item, when a model words one differently; a gate-flagged artifact name maps to the gate.
+- **Readiness has blockers and warnings** (`Readiness.warnings`). An event project needs event dates or "No fixed date" (`NO_EVENT_DATES`).
+- **RACI default:** the Sponsor is Accountable only for gates and the charter (`isApprovalLevel`); `applyOwnerPolicy` runs after a model's matrix.
+- **Plans from a model or a template are tidied** (`reduceTransitive`); plans a person edits are not. Change Control and Status Reporting run until the closure gate (`spanTo`).
+- Details and the root cause of each: docs/PROGRESS.md section 1k.
+
 ## 23. Phase 8 notes (exports)
 
 - **One model, pure writers.** `loadExportModel` (`src/server/exports.ts`) builds the plain `ExportModel` (`src/lib/exports/model.ts`) through the screens' own service functions, so access and tenant scoping are decided there; every writer in `src/lib/exports/` takes only the model. Add a format by adding a writer and a case in `createExport`; every export is audited (`Export`).

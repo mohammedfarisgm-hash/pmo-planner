@@ -1,5 +1,6 @@
 import { createCalendar, workingDaysBetween, type Day } from "@/lib/scheduler";
 import type { ExportActivity, ExportModel } from "@/lib/exports/model";
+import { bufferText } from "@/lib/progress/buffer";
 
 /**
  * The tables the Excel workbook and the CSV files are written from, so the two always carry the same data.
@@ -102,31 +103,70 @@ function scheduleTable(m: ExportModel): ExportTable {
       col("Assigned to", "assignee", "text", 18),
       col("Approver", "approver", "text", 18),
     ],
-    rows: m.activities.map((a) => ({
-      code: a.code,
-      name: a.name,
-      workstream: a.workstreamName,
-      type: KIND_LABEL[a.kind],
-      status: STATUS_LABEL[a.status] ?? a.status,
-      percent: a.percentComplete,
-      duration: a.durationDays,
-      plannedStart: day(a.plannedStart),
-      plannedFinish: day(a.plannedFinish),
-      baselineStart: day(a.baselineStart),
-      baselineFinish: day(a.baselineFinish),
-      forecastFinish: day(a.forecastFinish),
-      actualStart: day(a.actualStart),
-      actualFinish: day(a.actualFinish),
-      critical: a.isCritical,
-      predecessors: a.predecessors.map(predecessorText).join(", "),
-      snet: day(a.startNoEarlierThan),
-      eventDay: a.eventDay,
-      fixedDate: day(a.fixedDate),
-      ownerRole: a.ownerRole,
-      assignee: a.assignee,
-      approver: a.approver,
-    })),
+    rows: [
+      ...m.activities.map((a) => ({
+        code: a.code,
+        name: a.name,
+        workstream: a.workstreamName,
+        type: KIND_LABEL[a.kind],
+        status: STATUS_LABEL[a.status] ?? a.status,
+        percent: a.percentComplete,
+        duration: a.durationDays,
+        plannedStart: day(a.plannedStart),
+        plannedFinish: day(a.plannedFinish),
+        baselineStart: day(a.baselineStart),
+        baselineFinish: day(a.baselineFinish),
+        forecastFinish: day(a.forecastFinish),
+        actualStart: day(a.actualStart),
+        actualFinish: day(a.actualFinish),
+        critical: a.isCritical,
+        predecessors: a.predecessors.map(predecessorText).join(", "),
+        snet: day(a.startNoEarlierThan),
+        eventDay: a.eventDay,
+        fixedDate: day(a.fixedDate),
+        ownerRole: a.ownerRole,
+        assignee: a.assignee,
+        approver: a.approver,
+      })),
+      ...bufferRows(m),
+    ],
   };
+}
+
+/**
+ * The contingency carried at the end of the project, as a line of the schedule. The last activity ends before the finish the
+ * exports quote; this line is the days between, so every date can be explained.
+ */
+function bufferRows(m: ExportModel): Record<string, CellValue>[] {
+  const b = m.meta.buffer;
+  if (!b || b.tailDays === 0 || !b.tailStart || !b.tailFinish) return [];
+  const bb = m.meta.baselineBuffer;
+  return [
+    {
+      code: "",
+      name: "Project contingency buffer (end of project)",
+      workstream: "",
+      type: "Buffer",
+      status: "",
+      percent: null,
+      duration: b.tailDays,
+      plannedStart: day(b.tailStart),
+      plannedFinish: day(b.tailFinish),
+      baselineStart: day(bb?.tailStart ?? null),
+      baselineFinish: day(bb?.tailFinish ?? null),
+      forecastFinish: day(b.tailFinish),
+      actualStart: null,
+      actualFinish: null,
+      critical: false,
+      predecessors: "",
+      snet: null,
+      eventDay: null,
+      fixedDate: null,
+      ownerRole: "",
+      assignee: "",
+      approver: "",
+    },
+  ];
 }
 
 function stakeholdersTable(m: ExportModel): ExportTable {
@@ -387,8 +427,19 @@ function timelineTable(m: ExportModel): ExportTable {
       note: t.dateMode === "none" ? "No fixed date: the finish is calculated" : "",
     });
   add("Requested finish", t.requestedFinish);
-  add("Forecast finish", t.forecastFinish);
-  add("Baseline finish", t.baselineFinish);
+  // The last activity ends before the finish when contingency is carried at the end: say so, so no date looks wrong.
+  if (t.buffer?.lastActivityFinish) add("Last activity finishes", t.buffer.lastActivityFinish);
+  add(
+    "Forecast finish",
+    t.forecastFinish,
+    t.buffer && t.buffer.tailDays > 0 ? "Includes the contingency buffer" : ""
+  );
+  add(
+    "Baseline finish",
+    t.baselineFinish,
+    t.baselineBuffer && t.baselineBuffer.tailDays > 0 ? "Includes the contingency buffer" : ""
+  );
+  if (t.buffer) rows.push({ item: "Contingency buffer", date: null, note: bufferText(t.buffer) });
   return {
     id: "timeline",
     sheet: "Timeline",

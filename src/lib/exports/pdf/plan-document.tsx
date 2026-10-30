@@ -17,6 +17,7 @@ import { stripControl } from "@/lib/exports/sanitize";
 import type { ExportActivity, ExportModel } from "@/lib/exports/model";
 import { predecessorText } from "@/lib/exports/tables";
 import { addCalendarDays, type Day } from "@/lib/scheduler";
+import { bufferText } from "@/lib/progress/buffer";
 
 /**
  * The project plan as a PDF: cover, charter summary, scope, WBS, schedule with a Gantt snapshot, stakeholders,
@@ -230,6 +231,7 @@ function Charter({ model, dir }: { model: ExportModel; dir: Dir }) {
       <Fact k="Requested finish" v={m.requestedFinish ?? ""} />
       <Fact k="Baseline finish" v={m.baselineFinish ?? ""} />
       <Fact k="Forecast finish" v={m.forecastFinish ?? ""} />
+      <Fact k="Contingency buffer" v={bufferText(m.buffer)} />
       <Text style={s.h2}>Purpose</Text>
       <Text style={s.p}>{t(m.description) || "No description."}</Text>
       <Text style={s.h2}>Constraints</Text>
@@ -314,11 +316,24 @@ function Schedule({ model, dir }: { model: ExportModel; dir: Dir }) {
     `${a.percentComplete}%`,
     a.predecessors.map(predecessorText).join(", "),
   ]);
+  // The contingency carried at the end of the project, so the finish quoted everywhere is accounted for.
+  const buf = model.meta.buffer;
+  if (buf && buf.tailDays > 0 && buf.tailStart && buf.tailFinish)
+    rows.push([
+      "",
+      "Project contingency buffer (end of project)",
+      buf.tailDays,
+      buf.tailStart,
+      buf.tailFinish,
+      model.meta.baselineBuffer?.tailFinish ?? "",
+      "",
+      "",
+    ]);
   return (
     <Section title="Schedule" m={model.meta} dir={dir}>
       <Text style={[s.p, s.muted]}>
         Dates are working days on the project calendar. Baseline finish is from baseline version{" "}
-        {model.meta.baselineVersion ?? "(none yet)"}.
+        {model.meta.baselineVersion ?? "(none yet)"}. {bufferText(model.meta.buffer)}
       </Text>
       <Table
         dir={dir}

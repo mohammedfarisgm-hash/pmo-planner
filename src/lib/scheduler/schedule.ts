@@ -77,6 +77,12 @@ export interface SchedActivity {
   /** "Execute Day N": the 1-based day of the event this activity is. `applyEvent` turns it into the pin and fixed day. */
   eventDay?: number | null;
   /**
+   * A level-of-effort activity (Change Control, Status Reporting): it starts when its links allow and runs until THIS
+   * activity (the closure gate) is reached, so its length is whatever the project's length makes it. It never delays
+   * the activity it spans to and is never critical. Ignored when the target depends on it (that would be a cycle).
+   */
+  spanTo?: string | null;
+  /**
    * Facts, not plans: an activity that has already started ignores its incoming links (and any
    * contingency placed before it), so it stays where it really happened.
    */
@@ -333,6 +339,30 @@ export function schedulePlan(
     ES.set(id, es);
     EF.set(id, es + d);
   }
+  // ---- level-of-effort activities run until the activity they span to ---------------------------
+  const hammock = new Set<string>();
+  for (const id of leafIds) {
+    const target = byId.get(id)!.spanTo;
+    if (!target || !ES.has(target) || target === id) continue;
+    // Spanning to something that waits for this very activity would be a loop: leave it as an ordinary activity.
+    const seen = new Set<string>([id]);
+    const queue = [id];
+    while (queue.length) {
+      const x = queue.pop()!;
+      for (const e of outEdges.get(x)!)
+        for (const y of e.succLeaves)
+          if (!seen.has(y)) {
+            seen.add(y);
+            queue.push(y);
+          }
+    }
+    if (seen.has(target)) continue;
+    const start = ES.get(id)!;
+    const end = Math.max(ES.get(target)!, start + 1);
+    EF.set(id, end);
+    dur.set(id, end - start);
+    hammock.add(id);
+  }
   const finishIndex = leafIds.length ? Math.max(...leafIds.map((id) => EF.get(id)!)) : 0;
 
   // ---- backward pass ----------------------------------------------------------------------
@@ -397,7 +427,7 @@ export function schedulePlan(
       lateFinish: late.finish,
       totalFloat,
       deadlineFloat: deadlineIndex === null ? null : totalFloat + (deadlineIndex - finishIndex),
-      isCritical: totalFloat <= 0,
+      isCritical: totalFloat <= 0 && !hammock.has(id),
       bufferBefore: buf.get(id)!,
     });
   }

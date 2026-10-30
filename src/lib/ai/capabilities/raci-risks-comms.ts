@@ -15,6 +15,7 @@ import { generateCommPlanSchema, type GenerateCommPlanOutput } from "../schema/c
 import type { ProjectContext } from "./context";
 import type { CallMeta } from "./wizard";
 import {
+  applyOwnerPolicy,
   completeRaci,
   defaultRaciFor,
   type RaciCell,
@@ -109,6 +110,10 @@ export async function generateRACI(
           "None of the rows referred to activities and stakeholders in the context. Use the keys given."
         );
       const repaired = completeRaci(input.items, input.stakeholders, mapped.cells);
+      // A model that made the Sponsor Responsible for day-to-day work gets the default for that activity.
+      const policed = applyOwnerPolicy(input.items, input.stakeholders, repaired.cells);
+      repaired.cells = policed.cells;
+      repaired.repairs.push(...policed.repairs);
       return { cells: repaired.cells, notes: [...mapped.notes, ...repaired.repairs] };
     },
     template: () => ({ cells: defaultRaciFor(input.items, input.stakeholders), notes: [] }),
