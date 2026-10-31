@@ -425,6 +425,7 @@ describe("impact", () => {
         fitsAfter: true,
         shortfallDaysAfter: 0,
       },
+      event: null,
       criticalPath: { before: 1, after: 1, joined: [], left: [] },
       activities: { before: 1, after: 2, added: 1, removed: 0 },
       governance: {

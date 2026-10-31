@@ -21,6 +21,41 @@ export function contingencyShortText(c: {
   return `Ready in time with ${plural(c.spareDays, "working day")} to spare, but the contingency needs ${c.neededDays}. Short by ${c.shortDays}.`;
 }
 
+/**
+ * What a plan is measured against, in words: the event dates for a fixed-date event (it has no finish target, so a
+ * "requested finish" is never shown), otherwise the requested finish. `fmt` formats a day.
+ */
+export function targetText(
+  t: {
+    event: { start: string; finish: string } | null;
+    requestedFinish: string | null;
+  },
+  fmt: (day: string) => string
+): string {
+  if (t.event)
+    return t.event.start === t.event.finish
+      ? `event ${fmt(t.event.start)}`
+      : `event ${fmt(t.event.start)} to ${fmt(t.event.finish)}`;
+  return `requested ${t.requestedFinish ? fmt(t.requestedFinish) : "-"}`;
+}
+
+/** What is wrong when a fixed date does not fit: the late-preparation sentence or the short-contingency sentence. */
+export function fixedDateProblemText(f: {
+  bareFits: boolean;
+  preparationLateDays: number;
+  spareDays: number;
+  contingencyDays: number;
+  contingencyShortDays: number;
+}): string {
+  return f.bareFits
+    ? contingencyShortText({
+        spareDays: f.spareDays,
+        neededDays: f.contingencyDays,
+        shortDays: f.contingencyShortDays,
+      })
+    : eventAtRiskText(f.preparationLateDays);
+}
+
 export type FeasibilityState = "ok" | "contingency" | "late";
 
 /** Which of the three cases a plan is in, from its feasibility numbers. */

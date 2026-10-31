@@ -9,7 +9,7 @@ import {
   type IntakeInput,
 } from "@/server/wizard";
 import { saveStakeholders } from "@/server/stakeholders";
-import { generateRaci } from "@/server/governance";
+import { generateRaci, generateRiskRegister } from "@/server/governance";
 import {
   TimelineValidationError,
   applyFeasibilityOption,
@@ -607,5 +607,61 @@ describe("a change request can move the event after the baseline", () => {
       approveChangeRequest(admin, id, r.id, { impactHash: view.impactHash })
     ).rejects.toThrow(/acknowledge|reason|finish/i);
     expect(day((await row(id)).eventStartDate)).toBe("2028-03-02");
+  });
+});
+
+// -------------------------------------------------------------------------------------------
+describe("screens for a fixed-date event (history, change impact, risk count)", () => {
+  async function baselinedWithRisks(name: string) {
+    const id = await newProject(name);
+    await saveTimeline(pm, id, timeline(FAR));
+    await generateRaci(pm, id);
+    await generateRiskRegister(pm, id);
+    await commitSchedule(pm, id);
+    await approveAndBaseline(pm, id);
+    return id;
+  }
+
+  it("the baseline history carries the event dates (so no requested finish is shown)", async () => {
+    const id = await baselinedWithRisks("History event dates");
+    const t = await loadTracking(pm, id);
+    expect(t.baselines[0].event).toEqual({
+      start: FAR.eventStartDate,
+      finish: FAR.eventFinishDate,
+    });
+  });
+
+  it("a change impact names the event: the new dates for a move, the current ones for any other change", async () => {
+    const id = await baselinedWithRisks("Impact event dates");
+    const moved = await previewChange(pm, id, [
+      { op: "SET_EVENT_DATES", eventStartDate: "2028-03-16", eventFinishDate: "2028-03-19" },
+    ]);
+    expect(moved.impact.event).toEqual({ start: "2028-03-16", finish: "2028-03-19" });
+    const other = await previewChange(pm, id, [
+      { op: "ADD_STAKEHOLDER", id: "new-caterer", name: "Caterer", power: 2, interest: 3 },
+    ] as unknown as ChangeOp[]);
+    expect(other.impact.event).toEqual({ start: FAR.eventStartDate, finish: FAR.eventFinishDate });
+  });
+
+  it("the dashboard counts every risk, so an empty register is told apart from one with only closed risks", async () => {
+    const id = await baselinedWithRisks("Risk count");
+    const inRegister = await prisma.risk.count({ where: { projectId: id } });
+    expect(inRegister).toBeGreaterThan(0);
+    const open = await loadTracking(pm, id);
+    expect(open.riskCount).toBe(inRegister);
+    expect(open.topRisks.length).toBeGreaterThan(0);
+    await prisma.risk.updateMany({ where: { projectId: id }, data: { status: "CLOSED" } });
+    const closed = await loadTracking(pm, id);
+    expect(closed.topRisks).toEqual([]);
+    expect(closed.riskCount).toBe(inRegister); // not empty: all closed
+    // A project with no risks at all.
+    const bare = await newProject("No risks at all");
+    await saveTimeline(pm, bare, timeline(FAR));
+    await generateRaci(pm, bare);
+    await commitSchedule(pm, bare);
+    await approveAndBaseline(pm, bare);
+    const none = await loadTracking(pm, bare);
+    expect(none.riskCount).toBe(0);
+    expect(none.topRisks).toEqual([]);
   });
 });

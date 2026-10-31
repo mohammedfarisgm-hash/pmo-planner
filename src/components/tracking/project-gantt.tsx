@@ -132,7 +132,9 @@ export function ProjectGantt({ projectId, view }: { projectId: string; view: Tra
             {fmtDay(proposal.view.after.finish)} after this change
             {proposal.view.after.fits
               ? "."
-              : `, which is ${proposal.view.after.shortfallDays} working day${proposal.view.after.shortfallDays === 1 ? "" : "s"} past the requested finish.`}
+              : proposal.view.after.fixedEvent
+                ? `, which leaves the preparation ${proposal.view.after.shortfallDays} working day${proposal.view.after.shortfallDays === 1 ? "" : "s"} short before the event with its contingency.`
+                : `, which is ${proposal.view.after.shortfallDays} working day${proposal.view.after.shortfallDays === 1 ? "" : "s"} past the requested finish.`}
           </p>
           <ConflictList conflicts={proposal.view.conflicts} />
           {proposal.view.applicable ? (

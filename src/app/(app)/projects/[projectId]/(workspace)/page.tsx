@@ -11,6 +11,7 @@ import {
   eventAtRiskText,
   preparationCountText,
 } from "@/lib/progress/feasibility-text";
+import { DUE_WINDOW_EMPTY, DUE_WINDOW_LABEL, noRisksText } from "@/lib/progress/metrics";
 import { PercentBar, RagBadge, StatusBadge, fmtDay } from "@/components/tracking/format";
 import type { TrackedRow, TrackingView } from "@/lib/progress/view-types";
 
@@ -214,11 +215,11 @@ function Dashboard({ view }: { view: TrackingView }) {
         </section>
         <section aria-labelledby="week-h" className="space-y-2">
           <h2 id="week-h" className="text-lg font-semibold">
-            Due this week ({view.dueThisWeek.length})
+            {DUE_WINDOW_LABEL} ({view.dueThisWeek.length})
           </h2>
           <RowList
             rows={view.dueThisWeek}
-            empty="Nothing is due in the next seven days."
+            empty={DUE_WINDOW_EMPTY}
             testId="due-week"
             projectId={view.projectId}
           />
@@ -228,7 +229,9 @@ function Dashboard({ view }: { view: TrackingView }) {
             Top risks
           </h2>
           {view.topRisks.length === 0 ? (
-            <p className="text-muted-foreground text-sm">No open risks.</p>
+            <p className="text-muted-foreground text-sm" data-testid="no-risks">
+              {noRisksText(view.riskCount)}
+            </p>
           ) : (
             <ul className="divide-y rounded-md border text-sm" data-testid="top-risks">
               {view.topRisks.map((r) => (

@@ -8,7 +8,10 @@ import { createProvider } from "@/lib/ai/providers";
 import { rowToTarget } from "@/lib/ai/config";
 import { monthStart } from "@/lib/ai/cost";
 import { CAPABILITIES, PROVIDER_IDS, type Credentials, type ProviderId } from "@/lib/ai/types";
+import { AI_PROVIDER_LABELS, labelOf as enumLabel } from "@/lib/labels";
 import type { Actor } from "@/server/accounts";
+
+const providerName = (id: string) => enumLabel(AI_PROVIDER_LABELS, id);
 
 const nullableText = z
   .string()
@@ -504,11 +507,14 @@ export async function getUsageReport(actor: Actor, month: Date = new Date()) {
     month: from.toISOString().slice(0, 7),
     byProvider: group(
       (l) => l.providerId,
-      (k) => k
+      (k) => providerName(k)
     ),
     byModel: group(
       (l) => `${l.providerId}/${l.modelId}`,
-      (k) => k
+      (k) => {
+        const [provider, ...model] = k.split("/");
+        return `${providerName(provider)} / ${model.join("/")}`;
+      }
     ),
     byUser: group(
       (l) => l.userId ?? "system",

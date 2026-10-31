@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { requireActor } from "@/lib/auth/session";
+import { DUE_WINDOW_LABEL } from "@/lib/progress/metrics";
 import { loadMyTasks, type MyTask } from "@/server/tracking";
 import { StatusBadge, fmtDay } from "@/components/tracking/format";
 
@@ -45,7 +46,7 @@ export default async function MyTasksPage() {
       <h1 className="text-2xl font-semibold">My tasks</h1>
       <p className="text-muted-foreground text-sm">As of {fmtDay(mine.today)}.</p>
       <Group title="Overdue" tasks={mine.overdue} testId="my-overdue" />
-      <Group title="Due this week" tasks={mine.dueThisWeek} testId="my-week" />
+      <Group title={DUE_WINDOW_LABEL} tasks={mine.dueThisWeek} testId="my-week" />
       <Group title="Later" tasks={mine.later} testId="my-later" />
     </section>
   );

@@ -209,7 +209,7 @@ test("Approve & Baseline lists what to fix, then baselines once it is fixed", as
   ).toBeVisible();
   await page.getByRole("button", { name: "Yes, set the baseline" }).click();
   await page.waitForURL(`**/projects/${id}`);
-  await expect(page.getByTestId("project-status")).toHaveText("BASELINED");
+  await expect(page.getByTestId("project-status")).toHaveText("Baselined");
   await expect(page.getByTestId("baseline-finish")).toContainText("version 1");
   expect(await prisma.baseline.count({ where: { projectId: id } })).toBe(1);
 });
@@ -286,7 +286,7 @@ test("tracking: progress, the dashboard, the re-plan diff, drag with confirmatio
   await approveThroughTheUi(page, id);
 
   // ---- Dashboard: "today" is the fixed clock, nothing is done, so the plan is behind.
-  await expect(page.getByTestId("project-status")).toHaveText("BASELINED");
+  await expect(page.getByTestId("project-status")).toHaveText("Baselined");
   await expect(page.getByTestId("rag")).toHaveAttribute("data-rag", "RED");
   await expect(page.getByTestId("stat-complete")).toContainText("0%");
   await expect(page.getByTestId("stat-spi")).toContainText("0.00");

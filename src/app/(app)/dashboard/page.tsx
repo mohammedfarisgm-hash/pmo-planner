@@ -5,6 +5,7 @@ import { getOrgSettings } from "@/server/org-settings";
 import { loadProjectHealth } from "@/server/project-health";
 import { RagBadge } from "@/components/tracking/format";
 import { hasOrgPermission } from "@/lib/auth/permissions";
+import { PROJECT_STATUS_LABELS, labelOf } from "@/lib/labels";
 import { PROJECT_TYPE_LABELS, PROJECT_TYPES } from "@/lib/plan/project-types";
 import { filterProjects, parseProjectFilter, PROJECT_STATUSES } from "@/lib/projects/filter";
 import { Badge } from "@/components/ui/badge";
@@ -50,7 +51,7 @@ export default async function DashboardPage({
           <option value="">All statuses</option>
           {PROJECT_STATUSES.map((s) => (
             <option key={s} value={s}>
-              {s}
+              {labelOf(PROJECT_STATUS_LABELS, s)}
             </option>
           ))}
         </select>
@@ -113,7 +114,7 @@ export default async function DashboardPage({
               </div>
               <div className="flex items-center gap-2">
                 <RagBadge rag={health.get(p.id)?.rag ?? null} reasons={health.get(p.id)?.reasons} />
-                <Badge variant="secondary">{p.status}</Badge>
+                <Badge variant="secondary">{labelOf(PROJECT_STATUS_LABELS, p.status)}</Badge>
               </div>
             </li>
           ))}

@@ -37,6 +37,7 @@ import {
 } from "@/lib/scheduler";
 import { snapshotSchema, type BaselineSnapshot } from "@/lib/baseline/snapshot";
 import {
+  DUE_WINDOW_DAYS,
   dueThisWeek,
   finishVarianceDays,
   overdueActivities,
@@ -336,6 +337,7 @@ function baselineInfo(
       : null,
     projectedFinish: snapshot?.window.projectedFinish ?? "",
     requestedFinish: snapshot?.window.requestedFinish ?? "",
+    event: snapshot?.window.event ?? null,
     activityCount: snapshot?.activities.length ?? 0,
   };
 }
@@ -438,12 +440,14 @@ export async function loadTracking(actor: Actor, projectId: string): Promise<Tra
   const byId = new Map(rows.map((r) => [r.id, r]));
   const pick = (list: TrackedActivity[]) => list.map((t) => byId.get(t.id)!);
 
-  const [risks, members, who] = await Promise.all([
+  const [risks, riskCount, members, who] = await Promise.all([
     prisma.risk.findMany({
       where: { projectId: c.project.id, status: { in: ["OPEN", "MITIGATING", "OCCURRED"] } },
       orderBy: [{ score: "desc" }, { createdAt: "asc" }],
       take: 5,
     }),
+    // Every risk in the register: "no open risks" and "the register is empty" are different things to say.
+    prisma.risk.count({ where: { projectId: c.project.id } }),
     prisma.projectMember.findMany({
       where: { projectId: c.project.id },
       select: { user: { select: { id: true, name: true } } },
@@ -571,6 +575,7 @@ export async function loadTracking(actor: Actor, projectId: string): Promise<Tra
     overdue: pick(overdueActivities(tracked, today)),
     dueThisWeek: pick(dueThisWeek(tracked, today)),
     topRisks,
+    riskCount,
     replan: replanOf(core),
     members: [...people]
       .map(([id, name]) => ({ id, name }))
@@ -855,6 +860,7 @@ async function rescheduleContext(actor: Actor, projectId: string, change: unknow
       finish: proposal.after.projectedFinish,
       fits: proposal.after.feasibility.fits,
       shortfallDays: proposal.after.feasibility.shortfallDays,
+      fixedEvent: proposal.after.feasibility.preparation !== null,
     },
     hash: hashOf({
       patch: proposal.patch,
@@ -983,7 +989,9 @@ export async function loadMyTasks(actor: Actor) {
       plannedFinish: dayOrNull(r.plannedFinish),
       isMilestone: r.isMilestone || r.isGate,
     }));
-  const weekEnd = toDay(new Date(Date.parse(`${today}T00:00:00Z`) + 6 * 86_400_000));
+  const weekEnd = toDay(
+    new Date(Date.parse(`${today}T00:00:00Z`) + (DUE_WINDOW_DAYS - 1) * 86_400_000)
+  );
   return {
     today,
     overdue: tasks.filter((t) => t.plannedFinish && t.plannedFinish < today),

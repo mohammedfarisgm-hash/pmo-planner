@@ -71,6 +71,8 @@ export interface BaselineInfo {
   acknowledgement: { reason: string; shortfallDays: number } | null;
   projectedFinish: Day;
   requestedFinish: Day;
+  /** The fixed event this baseline was made for (null: none). When set, no "requested finish" is shown. */
+  event: { start: Day; finish: Day } | null;
   activityCount: number;
 }
 
@@ -128,6 +130,8 @@ export interface TrackingView {
   overdue: TrackedRow[];
   dueThisWeek: TrackedRow[];
   topRisks: TopRisk[];
+  /** Every risk in the register, open or not (0: the register is empty). */
+  riskCount: number;
   replan: ReplanView | null;
   members: { id: string; name: string }[];
   /** The plan may be rescheduled and re-baselined by this user. */
@@ -181,7 +185,8 @@ export interface RescheduleView {
   /** False when confirming would change nothing, for example a drop the links do not allow. */
   applicable: boolean;
   before: { finish: Day; fits: boolean };
-  after: { finish: Day; fits: boolean; shortfallDays: number };
+  /** `fixedEvent`: the plan is held to event dates, so a miss is "short before the event", not a requested finish. */
+  after: { finish: Day; fits: boolean; shortfallDays: number; fixedEvent: boolean };
   /** Sent back to apply exactly this proposal. */
   hash: string;
 }

@@ -1,6 +1,7 @@
 import { ArrowRight, AlertTriangle, Wand2 } from "lucide-react";
 import type { ChangeImpact } from "@/lib/change/impact";
 import { fmtDay } from "@/components/tracking/format";
+import { targetText } from "@/lib/progress/feasibility-text";
 
 const KIND_TEXT: Record<string, string> = {
   added: "New",
@@ -45,11 +46,17 @@ export function ImpactView({ impact }: { impact: ChangeImpact }) {
           </div>
           <div className="text-muted-foreground">
             {shift(f.shiftWorkingDays)}. Baseline {fmtDay(f.baseline)}
-            {f.requested ? `, requested ${fmtDay(f.requested)}` : ""}.
+            {impact.event || f.requested
+              ? `, ${targetText({ event: impact.event, requestedFinish: f.requested }, fmtDay)}`
+              : ""}
+            .
           </div>
           {!f.fitsAfter && (
             <div className="font-medium text-red-700 dark:text-red-300">
-              Misses the requested finish by {f.shortfallDaysAfter} working day
+              {impact.event
+                ? "Does not fit before the event with its contingency: short by"
+                : "Misses the requested finish by"}{" "}
+              {f.shortfallDaysAfter} working day
               {f.shortfallDaysAfter === 1 ? "" : "s"}.
             </div>
           )}

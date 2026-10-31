@@ -8,6 +8,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { MIN_REASON_LENGTH, type Blocker } from "@/lib/baseline/readiness";
 import type { BaselineDelta } from "@/lib/baseline/snapshot";
 import type { BaselineInfo, ReadinessView } from "@/lib/progress/view-types";
+import { targetText } from "@/lib/progress/feasibility-text";
 import { BlockerList } from "./blocker-list";
 import { fmtDateTime, fmtDay } from "./format";
 
@@ -91,8 +92,8 @@ export function BaselineHistory({
                 </span>
               </div>
               <div>
-                Finish {fmtDay(b.projectedFinish)} (requested {fmtDay(b.requestedFinish)}),{" "}
-                {b.activityCount} activities.
+                Finish {fmtDay(b.projectedFinish)} ({targetText(b, fmtDay)}), {b.activityCount}{" "}
+                activities.
               </div>
               {b.reason ? (
                 <div data-testid="baseline-reason">
@@ -107,8 +108,11 @@ export function BaselineHistory({
                   data-testid="baseline-acknowledgement"
                 >
                   <span className="font-medium">
-                    Approved with the finish date missed by {b.acknowledgement.shortfallDays}{" "}
-                    working day{b.acknowledgement.shortfallDays === 1 ? "" : "s"}:
+                    {b.event
+                      ? "Approved with the preparation short of the event by"
+                      : "Approved with the finish date missed by"}{" "}
+                    {b.acknowledgement.shortfallDays} working day
+                    {b.acknowledgement.shortfallDays === 1 ? "" : "s"}:
                   </span>{" "}
                   {b.acknowledgement.reason}
                 </div>

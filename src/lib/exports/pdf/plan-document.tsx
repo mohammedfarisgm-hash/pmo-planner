@@ -196,7 +196,7 @@ function Cover({ model, dir }: { model: ExportModel; dir: Dir }) {
           v={m.baselineVersion ? `Version ${m.baselineVersion}` : "No baseline yet"}
         />
         <Fact k="Export date" v={m.exportDate} />
-        <Fact k="Project status" v={m.status} />
+        <Fact k="Project status" v={m.statusLabel} />
         <Fact k="Schedule health" v={m.rag ?? "Not tracked yet"} />
         <Fact k="Earliest start" v={m.startDate ?? ""} />
         <EventFact m={m} />

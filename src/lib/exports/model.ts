@@ -7,6 +7,7 @@ import type { BaselineInfo, ReadinessView, TrackingView } from "@/lib/progress/v
 import type { ChangeRequestView, ChangeStatus } from "@/lib/change/view-types";
 import { isEventProjectType } from "@/lib/plan/project-types";
 import { riskLevel, LEVEL_LABELS, type RiskLevel } from "@/lib/risks/model";
+import { PROJECT_STATUS_LABELS, labelOf } from "@/lib/labels";
 
 /**
  * The plain data every export is written from. One model, assembled once from the same loaders the screens
@@ -23,6 +24,8 @@ export interface ExportMeta {
   description: string;
   projectType: string;
   status: TrackingView["projectStatus"];
+  /** The project status in words ("Baselined"): what every file prints. */
+  statusLabel: string;
   organizationName: string;
   /** A validated raster data URL, or null. */
   logoDataUrl: string | null;
@@ -541,6 +544,7 @@ export function assembleExportModel(i: RawExportInputs): ExportModel {
       description: i.project.description,
       projectType: titleCase(i.project.type),
       status: t.projectStatus,
+      statusLabel: labelOf(PROJECT_STATUS_LABELS, t.projectStatus),
       organizationName: i.organization.name,
       logoDataUrl: i.organization.logoUrl,
       exportDate: i.exportDate,

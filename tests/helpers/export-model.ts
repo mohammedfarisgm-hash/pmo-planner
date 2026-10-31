@@ -249,6 +249,7 @@ export function sampleModel(opts: { evil?: boolean } = {}): ExportModel {
       description: "A two-day company conference for 300 employees.",
       projectType: "Event conference",
       status: "EXECUTING",
+      statusLabel: "Executing",
       organizationName: "Acme Events",
       logoDataUrl: null,
       exportDate: "2027-04-12",
@@ -331,6 +332,7 @@ export function sampleModel(opts: { evil?: boolean } = {}): ExportModel {
         acknowledgement: null,
         projectedFinish: tail.finish,
         requestedFinish: tail.finish,
+        event: null,
         activityCount: activities.length + 1,
       },
       {
@@ -341,6 +343,7 @@ export function sampleModel(opts: { evil?: boolean } = {}): ExportModel {
         acknowledgement: null,
         projectedFinish: tail.finish,
         requestedFinish: tail.finish,
+        event: null,
         activityCount: activities.length,
       },
     ],

@@ -3,6 +3,7 @@ import { notFound } from "next/navigation";
 import { requireActor } from "@/lib/auth/session";
 import { ForbiddenError } from "@/lib/auth/permissions";
 import { getProject } from "@/server/projects";
+import { PROJECT_STATUS_LABELS, labelOf } from "@/lib/labels";
 import { Badge } from "@/components/ui/badge";
 import { WorkspaceNav } from "@/components/tracking/workspace-nav";
 
@@ -41,7 +42,7 @@ export default async function WorkspaceLayout({
             </Link>
           )}
           <Badge variant="secondary" data-testid="project-status">
-            {project.status}
+            {labelOf(PROJECT_STATUS_LABELS, project.status)}
           </Badge>
         </div>
       </div>

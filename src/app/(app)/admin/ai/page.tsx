@@ -5,6 +5,7 @@ import { requireActor } from "@/lib/auth/session";
 import { hasOrgPermission } from "@/lib/auth/permissions";
 import { listPricing, listProviderConfigs, listRouting } from "@/server/ai-admin";
 import { CAPABILITIES } from "@/lib/ai/types";
+import { AI_PROVIDER_LABELS, labelOf } from "@/lib/labels";
 import { ProviderCard } from "./provider-card";
 import { ChainForm, PricingForm, PricingRow, RoutingForm } from "./settings-forms";
 
@@ -104,7 +105,12 @@ export default async function AIProvidersPage() {
         </p>
         <PricingForm
           options={
-            options.length ? options : views.map((v) => ({ id: v.providerId, label: v.providerId }))
+            options.length
+              ? options
+              : views.map((v) => ({
+                  id: v.providerId,
+                  label: labelOf(AI_PROVIDER_LABELS, v.providerId),
+                }))
           }
         />
         {pricing.length > 0 && (
@@ -122,7 +128,7 @@ export default async function AIProvidersPage() {
                 <PricingRow
                   key={p.id}
                   id={p.id}
-                  label={`${p.providerId} / ${p.modelId}`}
+                  label={`${labelOf(AI_PROVIDER_LABELS, p.providerId)} / ${p.modelId}`}
                   input={p.inputCostPerM}
                   output={p.outputCostPerM}
                 />

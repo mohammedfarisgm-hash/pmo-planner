@@ -45,7 +45,7 @@ export function statusFacts(m: ExportModel): StatusFacts {
     project: stripControl(m.meta.projectName),
     exportDate: m.meta.exportDate,
     baselineVersion: m.meta.baselineVersion,
-    status: m.meta.status,
+    status: m.meta.statusLabel,
     rag: m.meta.rag,
     ragReasons: m.meta.ragReasons,
     spi: m.meta.spi === null ? null : Number(m.meta.spi.toFixed(2)),

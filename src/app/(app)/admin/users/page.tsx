@@ -1,6 +1,7 @@
 import { notFound } from "next/navigation";
 import { requireActor } from "@/lib/auth/session";
 import { hasOrgPermission } from "@/lib/auth/permissions";
+import { ORG_ROLE_LABELS, labelOf } from "@/lib/labels";
 import { listOrgUsers } from "@/server/accounts";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -34,7 +35,7 @@ export default async function AdminUsersPage() {
                   <select name="role" defaultValue={m.role} className="rounded border px-2 py-1">
                     {ROLES.map((r) => (
                       <option key={r} value={r}>
-                        {r}
+                        {labelOf(ORG_ROLE_LABELS, r)}
                       </option>
                     ))}
                   </select>
@@ -55,7 +56,7 @@ export default async function AdminUsersPage() {
         <select name="role" className="rounded border px-2 py-2" defaultValue="TEAM_MEMBER">
           {ROLES.map((r) => (
             <option key={r} value={r}>
-              {r}
+              {labelOf(ORG_ROLE_LABELS, r)}
             </option>
           ))}
         </select>

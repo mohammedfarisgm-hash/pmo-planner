@@ -3,6 +3,7 @@ import { notFound } from "next/navigation";
 import { requireActor } from "@/lib/auth/session";
 import { ForbiddenError } from "@/lib/auth/permissions";
 import { listTeam, MEMBER_ROLES } from "@/server/team";
+import { PROJECT_ROLE_LABELS, labelOf } from "@/lib/labels";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { addMemberAction, changeMemberRoleAction, removeMemberAction } from "./actions";
@@ -70,7 +71,7 @@ export default async function TeamPage({
                       >
                         {MEMBER_ROLES.map((r) => (
                           <option key={r} value={r}>
-                            {r}
+                            {labelOf(PROJECT_ROLE_LABELS, r)}
                           </option>
                         ))}
                       </select>
@@ -92,7 +93,7 @@ export default async function TeamPage({
                     </form>
                   </div>
                 ) : (
-                  <Badge variant="secondary">{m.role}</Badge>
+                  <Badge variant="secondary">{labelOf(PROJECT_ROLE_LABELS, m.role)}</Badge>
                 )}
               </td>
             </tr>
@@ -118,7 +119,7 @@ export default async function TeamPage({
           >
             {MEMBER_ROLES.map((r) => (
               <option key={r} value={r}>
-                {r}
+                {labelOf(PROJECT_ROLE_LABELS, r)}
               </option>
             ))}
           </select>

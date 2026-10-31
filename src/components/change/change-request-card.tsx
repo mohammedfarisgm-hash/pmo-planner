@@ -177,7 +177,9 @@ export function ChangeRequestCard({
               {needsAck && (
                 <label className="block space-y-1 text-sm">
                   <span className="font-medium">
-                    This plan misses the requested finish date. Write why that is accepted.
+                    {r.impact.event
+                      ? "The preparation is late for the event. Write why that is accepted."
+                      : "This plan misses the requested finish date. Write why that is accepted."}
                   </span>
                   <Textarea
                     value={ack}

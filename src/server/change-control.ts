@@ -493,6 +493,14 @@ async function evaluate(
     },
     baselineFinish: baseline.snapshot.window.projectedFinish,
     requestedFinish: cur.feasibility.requestedFinish,
+    event: eventOp
+      ? { start: eventOp.eventStartDate, finish: eventOp.eventFinishDate }
+      : core.c.project.eventStartDate && core.c.project.eventFinishDate
+        ? {
+            start: core.c.project.eventStartDate.toISOString().slice(0, 10),
+            finish: core.c.project.eventFinishDate.toISOString().slice(0, 10),
+          }
+        : null,
     changes,
     conflicts,
     blockers: readiness.blockers,

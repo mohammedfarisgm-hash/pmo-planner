@@ -6,6 +6,9 @@ const nextConfig: NextConfig = {
   // rendering (no Cache Components / PPR) to avoid the complexity of manual
   // cache boundaries around tenant-scoped data; see CLAUDE.md.
   output: "standalone",
+  // Dev only: opening the app as http://127.0.0.1:3000 (instead of localhost) made the dev server block its own
+  // HMR socket and the Next.js dev overlay showed "1 Issue". Has no effect on production builds.
+  allowedDevOrigins: ["127.0.0.1"],
   turbopack: {
     rules: {
       "*.css": {

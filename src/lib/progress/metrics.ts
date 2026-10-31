@@ -149,9 +149,29 @@ export function overdueActivities(
     );
 }
 
-/** Work planned to finish from today through the next six days (a rolling week). */
+/**
+ * What the dashboard says when it has no risk to list. An empty register must never read as good news ("No open
+ * risks"): it says the register is empty. Only a register whose risks are all closed says "no open risks".
+ */
+export function noRisksText(totalRisks: number): string {
+  return totalRisks === 0
+    ? "Risk register is empty."
+    : `No open risks: ${totalRisks === 1 ? "the only risk" : `all ${totalRisks} risks`} in the register ${totalRisks === 1 ? "is" : "are"} closed.`;
+}
+
+/** Length of the "due soon" window: today and the six days after it. */
+export const DUE_WINDOW_DAYS = 7;
+/** The heading and the empty text for that window. A rolling window, so it is never called "this week". */
+export const DUE_WINDOW_LABEL = `Due in the next ${DUE_WINDOW_DAYS} days`;
+export const DUE_WINDOW_EMPTY = `Nothing is due in the next ${DUE_WINDOW_DAYS} days.`;
+
+/**
+ * Work planned to finish from today through the next six days (seven calendar days). It is a rolling window, not
+ * the organization's working week: a week-based list would be empty on the last working day, exactly when the
+ * next days matter most, and would depend on which days each calendar treats as the weekend.
+ */
 export function dueThisWeek(activities: readonly TrackedActivity[], today: Day): TrackedActivity[] {
-  const end = addCalendarDays(today, 6);
+  const end = addCalendarDays(today, DUE_WINDOW_DAYS - 1);
   return activities
     .filter(
       (a) =>

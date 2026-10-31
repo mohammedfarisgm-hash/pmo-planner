@@ -1,4 +1,5 @@
 import { workingDaysBetween, type Day, type WorkCalendar } from "./calendar";
+import { fixedDateProblemText } from "../progress/feasibility-text";
 import type { Feasibility } from "./fit";
 import type { SchedActivity, ScheduleResult } from "./schedule";
 
@@ -125,7 +126,10 @@ export function detectConflicts(args: {
     out.push({
       kind: "finish_at_risk",
       severity: "error",
-      message: `The plan needs ${f.requiredDays} working days but the window has ${f.windowDays}: it would finish on ${f.projectedFinish}, ${f.shortfallDays} working day${f.shortfallDays === 1 ? "" : "s"} after ${f.requestedFinish}.`,
+      // A fixed event has no finish target: say what is wrong with the event, never a "requested finish".
+      message: f.preparation
+        ? fixedDateProblemText(f)
+        : `The plan needs ${f.requiredDays} working days but the window has ${f.windowDays}: it would finish on ${f.projectedFinish}, ${f.shortfallDays} working day${f.shortfallDays === 1 ? "" : "s"} after ${f.requestedFinish}.`,
       activityIds: [],
     });
   const negative = activities.filter((a) => {
@@ -136,7 +140,7 @@ export function detectConflicts(args: {
     out.push({
       kind: "negative_float",
       severity: "error",
-      message: `${negative.length} activit${negative.length === 1 ? "y has" : "ies have"} negative float: they cannot be finished by the requested finish date.`,
+      message: `${negative.length} activit${negative.length === 1 ? "y has" : "ies have"} negative float: they cannot be finished ${f.preparation ? "in time for the event" : "by the requested finish date"}.`,
       activityIds: negative.map((a) => a.id),
     });
   if (previous) {

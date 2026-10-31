@@ -34,6 +34,11 @@ export const changeImpactSchema = z.object({
     fitsAfter: z.boolean(),
     shortfallDaysAfter: z.number().int(),
   }),
+  /**
+   * The fixed event the plan is measured against (null: none). With an event there is no finish target, so the
+   * screen shows these dates instead of `finish.requested`. Impacts stored before this field read as null.
+   */
+  event: z.object({ start: day, finish: day }).nullable().default(null),
   criticalPath: z.object({
     before: z.number().int(),
     after: z.number().int(),
@@ -107,6 +112,8 @@ export interface ImpactInput {
   after: { schedule: ScheduleResult; projectedFinish: Day; fits: boolean; shortfallDays: number };
   baselineFinish: Day;
   requestedFinish: Day | null;
+  /** The fixed event (both dates set), or null. */
+  event?: { start: Day; finish: Day } | null;
   changes: readonly ScheduleChange[];
   conflicts: readonly ScheduleConflict[];
   blockers: readonly Blocker[];
@@ -165,6 +172,7 @@ export function buildImpact(i: ImpactInput): ChangeImpact {
       fitsAfter: i.after.fits,
       shortfallDaysAfter: i.after.shortfallDays,
     },
+    event: i.event ?? null,
     criticalPath: { before: critBefore.size, after: critAfter.size, joined, left },
     activities: {
       before: i.beforeActivities.length,

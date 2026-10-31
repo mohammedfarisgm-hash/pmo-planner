@@ -2,6 +2,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { requireActor } from "@/lib/auth/session";
 import { hasOrgPermission } from "@/lib/auth/permissions";
+import { AI_PROVIDER_LABELS, labelOf } from "@/lib/labels";
 import { getUsageReport, type UsageRow } from "@/server/ai-admin";
 
 function Table({ title, rows }: { title: string; rows: UsageRow[] }) {
@@ -67,7 +68,8 @@ export default async function AIUsagePage() {
               .filter((c) => c.monthlyCapUsd != null || c.monthlyTokenCap != null)
               .map((c) => (
                 <li key={c.providerId}>
-                  {c.providerId}: {c.monthlyCapUsd != null ? `$${c.monthlyCapUsd}` : "no cost cap"},{" "}
+                  {labelOf(AI_PROVIDER_LABELS, c.providerId)}:{" "}
+                  {c.monthlyCapUsd != null ? `$${c.monthlyCapUsd}` : "no cost cap"},{" "}
                   {c.monthlyTokenCap != null
                     ? `${c.monthlyTokenCap.toLocaleString()} tokens`
                     : "no token cap"}

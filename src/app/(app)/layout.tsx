@@ -7,6 +7,7 @@ import { requireActor } from "@/lib/auth/session";
 import { hasOrgPermission } from "@/lib/auth/permissions";
 import { getOrgSettings } from "@/server/org-settings";
 import { strayFixedClock } from "@/lib/clock";
+import { ORG_ROLE_LABELS, labelOf } from "@/lib/labels";
 
 export default async function AppLayout({ children }: { children: React.ReactNode }) {
   const actor = await requireActor();
@@ -62,7 +63,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
         <form action={logoutAction} className="flex items-center gap-3 text-sm">
           <ThemeToggle />
           <span className="text-muted-foreground">
-            {actor.name} ({actor.role})
+            {actor.name} ({labelOf(ORG_ROLE_LABELS, actor.role)})
           </span>
           <Button type="submit" variant="outline" size="sm">
             Sign out

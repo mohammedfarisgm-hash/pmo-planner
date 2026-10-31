@@ -459,6 +459,13 @@ Detailed history, decisions, known bugs and the next-phase starting point are in
 - **The fixed test clock is test-mode only.** `APP_FIXED_TODAY` works only with `APP_E2E=1` (set only by `playwright.config.ts`) or under Vitest, never in production; outside that it is ignored and a red banner shows (`strayFixedClock`). Never start a dev or production server with it. `fixToday`/`setClock` throw outside test mode.
 - Excel WBS cells are text (`@`). A fixed-date event's Timeline has no "Requested finish" row. `BufferView.of` says what the contingency % is of. An export never carries Mock provider text (`statusSummary` falls back to the template). Re-plan drift in the decisions list is "Re-plan needs confirming". The charter's project manager is the owner's name. PDF RACI headers are never cut: long names use codes with a legend; pages are balanced. See docs/PROGRESS.md section 1p.
 
+## 25b. Screen wording rules (after the screen review)
+
+- **A fixed-date event never shows a requested finish on any screen.** Show the event dates (`targetText`) or the event sentences (`eventAtRiskText`, `contingencyShortText`, `fixedDateProblemText`); a new screen that compares a finish with a target must branch on the event like History, the change impact (`ChangeImpact.event`), the Gantt drag review and `detectConflicts` do.
+- **Never print an enum value.** Use `labelOf(MAP, value)` from `src/lib/labels.ts`; a new Prisma enum needs a typed map there and an entry in `tests/unit/labels.test.ts`. Exports use `ExportMeta.statusLabel` for the project status.
+- **An empty risk register says "Risk register is empty."** (`noRisksText`, `TrackingView.riskCount`); "No open risks" is only for a register whose risks are all closed.
+- The "due soon" list is a rolling window named by `DUE_WINDOW_LABEL` ("Due in the next 7 days"); change `DUE_WINDOW_DAYS`, not a hard-coded number. Never write a raw `<script>` in JSX (use `next/script`) (React 19 logs a console error = dev overlay "1 Issue"): the theme script is a `next/script` in the root layout (`src/lib/theme.ts`), guarded by `tests/unit/theme.test.ts`. Dev only: `allowedDevOrigins` in `next.config.ts` lets the app be opened as `127.0.0.1`. See docs/PROGRESS.md section 1q.
+
 ## 24. Fixed-date feasibility (event projects)
 
 - With fixed event dates there is **no finish target**: the finish is calculated. The derived "requested finish" (F*) is internal only; never show or compare against it (`requestedFinish` is null in tracking/exports for such projects).
