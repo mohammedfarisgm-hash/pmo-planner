@@ -1,6 +1,6 @@
 # PMO Planner: Progress Log
 
-> ## RESUME HERE (updated 2026-11-03, after test run 5)
+> ## RESUME HERE (updated 2026-11-03, Phase 9 started: plan stage)
 >
 > **HEAD and commits since `9efe62b`** (all green, each after a full `npm run ci` with its real exit code read from the log): `63b805d` test-run-3 follow-up (1370 unit, 339 integration, 49 browser); `e8077d9` `AI_DEFAULT_PROVIDER=none` test-only switch (1381 / 341 / 49); `d1fab91` docs, resume note after test run 4; `6826ba7` docs, Phase 10 to-do items; `5720f9e` owner roles match the register, comm plan without its author, default RACI with A/R, tear-down on the last event day (1404 / 359 / 49, `exports/ci-run12.log`); then the slice that makes the Programme Lead Responsible next to the Logistics Lead on Execute Day N, with these notes (see `git log` for its hash).
 >
@@ -8,7 +8,7 @@
 >
 > **Open point (test run 4, Phase 10 to-do):** a start date already in the past is counted from today after the baseline; see the Phase 10 to-do items.
 >
-> **Next: Phase 9 (templates).** NOT started; wait for the user's Phase 9 prompt and give a short plan first. Known issue 13 (one slow, failing browser run, cause unknown) is in section 4.
+> **Now on Phase 9 (templates).** HEAD is `bfb529e` (the Programme Lead slice on top of `5720f9e`; 1405 unit, 359 integration, 49 browser, `exports/ci-run13.log`, exit code 0). The user sent the Phase 9 prompt; a short plan is written and awaiting approval, no Phase 9 code yet. Known issue 13 (one slow, failing browser run, cause unknown) is in section 4.
 >
 > **To restart the machine state:** `npm run db:local` (embedded Postgres on port 54329; stop it cleanly with `node_modules/@embedded-postgres/windows-x64/native/bin/pg_ctl.exe stop -D .local-db/data -m fast`), then `npm run dev` (port 3000). The browser tests start their own server and need port 3000 free. Run the full CI detached, to a log file, with Git Bash first on the path, and read its real exit code from the log. A killed browser run leaves "E2E ..." projects in the demo organization: delete those by id.
 
