@@ -184,6 +184,7 @@ model Organization {
   calendars           Calendar[]
   stakeholderLibrary  StakeholderLibraryEntry[]
   templates           Template[]
+  templateUses        TemplateUse[]
   aiProviderConfigs   AIProviderConfig[]
   aiModelPricing      AIModelPricing[]
   aiCapabilityRouting AICapabilityRouting[]
@@ -700,20 +701,44 @@ model Comment {
 // ---------- Templates ----------
 
 model Template {
-  id               String             @id @default(cuid())
-  organizationId   String? // null = global built-in template
-  organization     Organization?      @relation(fields: [organizationId], references: [id], onDelete: Cascade)
-  name             String
-  projectType      String
-  visibility       TemplateVisibility @default(PRIVATE)
-  structure        Json // workstreams/activities/dependencies (no dates/names of real people)
-  stakeholderRoles Json?
-  risks            Json?
-  createdById      String?
-  createdAt        DateTime           @default(now())
-  updatedAt        DateTime           @updatedAt
+  id             String             @id @default(cuid())
+  organizationId String? // null = global built-in template (built-ins live in code, so no row has null today)
+  organization   Organization?      @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  name           String
+  description    String?            @db.Text
+  projectType    String
+  visibility     TemplateVisibility @default(PRIVATE)
+  /// The whole template (workstreams, activities, stakeholder roles, RACI, risks, comm plan): src/lib/templates/schema.ts.
+  /// Structure only: no dates, no people, no ids of a project. Validated on save and on read.
+  structure      Json
+  schemaVersion  Int                @default(1)
+  /// Set when this is a copy of a built-in template (the project type it came from). Later changes to the built-in do not flow in.
+  sourceBuiltIn  String?
+  archivedAt     DateTime?
+  createdById    String?
+  createdAt      DateTime           @default(now())
+  updatedAt      DateTime           @updatedAt
+
+  uses TemplateUse[]
 
   @@index([organizationId])
+}
+
+/// One project started from a template (a stored template or a built-in one). The usage count is the number of rows.
+model TemplateUse {
+  id             String       @id @default(cuid())
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  templateId     String?
+  template       Template?    @relation(fields: [templateId], references: [id], onDelete: Cascade)
+  /// The project type of the built-in template that was used (when templateId is null).
+  builtIn        String?
+  projectId      String?
+  usedById       String
+  createdAt      DateTime     @default(now())
+
+  @@index([organizationId])
+  @@index([templateId])
 }
 
 // ---------- AI configuration & logging ----------

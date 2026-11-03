@@ -126,7 +126,7 @@ organization boundary.** Two layers of defense:
    (`src/lib/db/tenant.ts`) as defense-in-depth. It auto-injects
    `organizationId` into `where`/`data` for models that carry that column
    directly (`Project`, `Membership`, `Calendar`,
-   `StakeholderLibraryEntry`, `Template`, `AIProviderConfig`,
+   `StakeholderLibraryEntry`, `Template`, `TemplateUse`, `AIProviderConfig`,
    `AIModelPricing`, `AICapabilityRouting`, `AIGenerationLog`, `AuditLog`).
    Use `forOrg(session.organizationId).project.findMany()` instead of the
    raw `prisma` client in application code for these models.
@@ -493,3 +493,10 @@ Detailed history, decisions, known bugs and the next-phase starting point are in
 - **Contingency of a fixed event = buffer % of the preparation critical path** (up to Go-Live Approval, `preparationLength`), not of the whole plan; other types and "no fixed date" (`noPreparationCount`) keep the whole-plan rule; a baselined project's buffer is frozen. GREEN wording is `readyInTimeText` ("Ready in time: N working days spare, M after contingency."), included in `preparationCountText`.
 - `ScheduleView.latestSafeStart` is `{withoutContingency, withContingency}`.
 - Built-in templates keep delivery and post-delivery work after Go-Live Approval (`GO_LIVE_RULES`, test `templates-go-live.test.ts`).
+
+## 26. Phase 9 notes (template library)
+
+- **A template is structure only** (`src/lib/templates/`). `schema.ts` is the strict Zod format (`schemaVersion` 1, every object `strictObject`, rows refer to each other by template-local `key`, never by database id; no field can hold a date; free text is refused if it holds an e-mail address; counts and sizes are capped). `parseTemplateContent` / `parseTemplateFile` check the VERSION first (a newer file gets "Unsupported template version N") and are used on save, on read and on import.
+- **`buildTemplateContent` is a whitelist** (`copy.ts`): every field is written by name, nothing is spread, and the result goes through the strict schema. `TemplateSource` is deliberately wider than a template (it carries linked users and e-mails) so the rules visibly drop them. Dates (not even "start no earlier than"), assignees, progress, baselines, change requests, audit history and intake answers are not in the source at all. A stakeholder tied to a user or with an e-mail is a PERSON: it is described by its role title, and its name (whole, or a single word of it that is not also a role word) is replaced in every free-text field by that role; `peopleNames` (owner, assignees, team) become "[name removed]". E-mail addresses are removed BEFORE names (a name inside an address must not be picked out of it).
+- **`instantiateTemplate` makes every id fresh** (`new-...`), re-validates the content, adds missing PMBOK standard items, derives WBS codes and re-links gate approvers by ROLE name (no match: left empty, so baseline readiness flags it). Dates are never computed there: the scheduler does that for the new calendar and event dates; Execute Day N, tear-down and "as late as possible" re-pin through `applyEvent` and `syncExecutionActivities`.
+- Built-in templates stay in code (`src/lib/plan/templates/`, also the no-AI fallback); `builtInContent(plan)` gives their template content. The `Template` table holds the PM's and the organization's templates (`structure` = the whole content; `TemplateUse` counts uses). `Template` and `TemplateUse` are tenant-scoped in `forOrg`.

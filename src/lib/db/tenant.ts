@@ -14,6 +14,7 @@ const TENANT_SCOPED_MODELS = [
   "Calendar",
   "StakeholderLibraryEntry",
   "Template",
+  "TemplateUse",
   "AIProviderConfig",
   "AIModelPricing",
   "AICapabilityRouting",

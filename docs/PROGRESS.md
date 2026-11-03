@@ -587,3 +587,9 @@ Phase 9 scope (spec): the template library. The 13 built-in templates are in `sr
 9. **Formula injection (Phase 8):** every text cell in CSV and Excel that starts with `=`, `+`, `-`, `@`, a tab or a carriage return is prefixed with a single quote.
 10. **Change log in exports (Phase 8):** the PDF shows approved requests only; the Excel Change Log lists all of them with a Status column, as the audit copy.
 11. **Decisions slide (Phase 8):** built from facts (pending change requests, open baseline blockers, red risks without an owner, overdue gates); the AI may only phrase them.
+
+## 1u. Phase 9, slice 1: template schema and copy rules (pure)
+
+- `src/lib/templates/schema.ts` (strict versioned Zod format), `copy.ts` (`buildTemplateContent`, `instantiateTemplate`, `builtInContent`, `roleNameOf`, `scrubText`); migration `20261103210113_template_library` (Template: description, schemaVersion, archivedAt, sourceBuiltIn, the unused `stakeholderRoles` and `risks` columns dropped; new `TemplateUse`).
+- **A real leak found by the first test:** free text that names a person ("Escalate to <name>") was copied; only e-mails were scrubbed. Names of personal stakeholders and of `peopleNames` are now replaced, and an e-mail is removed before names are looked for (a name inside an address was being picked out of it and left debris).
+- Tests: `tests/unit/templates/copy.test.ts` (38). Mutation-checked once each: `strictObject` -> `object`, the e-mail refine removed, the version check off, `peopleNames` not scrubbed, a personal stakeholder's name kept as its role. Not independently covered: the final `parseTemplateContent` inside `buildTemplateContent` is defense-in-depth (the builder already writes every field by name and clamps lengths).
