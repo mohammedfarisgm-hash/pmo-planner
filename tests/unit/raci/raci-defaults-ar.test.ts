@@ -173,10 +173,12 @@ describe("default RACI: the Project Manager's documents", () => {
 
 describe("default RACI: the days of the event", () => {
   const day = item("e1", "Execute Day 1", { eventDay: 1, ownerRole: "Programme Lead" });
-  it("Logistics Lead R, Facilities C, vendors C, Sponsor / customers / partners I, exactly one A", () => {
-    const r = roles([day], people, "e1");
+  const withProgramme = [...people, st("prog", "Programme Lead")];
+  it("Logistics Lead R and Programme Lead R, Facilities C, vendors C, Sponsor / customers / partners I, exactly one A", () => {
+    const r = roles([day], withProgramme, "e1");
     expect(r).toMatchObject({
       log: "RESPONSIBLE",
+      prog: "RESPONSIBLE",
       fac: "CONSULTED",
       ven: "CONSULTED",
       sp: "INFORMED",
@@ -188,6 +190,12 @@ describe("default RACI: the days of the event", () => {
     );
     expect(accountable).toHaveLength(1);
     expect(r.pm).toBe("ACCOUNTABLE");
+  });
+  it("when the owner is the one who would be Accountable, there is still one A and no second role for the person", () => {
+    const pmOwned = item("e2", "Execute Day 2", { eventDay: 2, ownerRole: "Project Manager" });
+    const cells = defaultRaciFor([pmOwned], withProgramme).filter((c) => c.activityId === "e2");
+    expect(validateRaci([pmOwned], cells)).toEqual([]);
+    expect(new Set(cells.map((c) => c.stakeholderId)).size).toBe(cells.length);
   });
   it("is valid, and an activity that is not an event day does not get the pattern", () => {
     expect(validateRaci([day], defaultRaciFor([day], people))).toEqual([]);

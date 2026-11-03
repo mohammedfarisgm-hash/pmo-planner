@@ -334,6 +334,8 @@ export function defaultRaciFor(
         (s) => s && s.id !== r?.id
       );
       add(a?.id, "ACCOUNTABLE");
+      // The activity's own owner (the Programme Lead) stays Responsible next to logistics (no-op if already placed).
+      add(owner?.id, "RESPONSIBLE");
       add(pick(stakeholders, "Facilities")?.id, "CONSULTED");
       add(pick(stakeholders, "External Vendors / Suppliers")?.id, "CONSULTED");
       add(sponsor?.id, "INFORMED");
