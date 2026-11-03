@@ -2,6 +2,7 @@ import "dotenv/config";
 import { PrismaClient } from "@prisma/client";
 import { expect, test, type Page } from "@playwright/test";
 import { seedPlan as seedPlanInto } from "../helpers/seed-plan";
+import { SERVER_ROUND_TRIP, gotoReady } from "../helpers/e2e-ready";
 
 /**
  * Phase 5 in a real browser: the timeline step, the schedule with its Gantt chart, the
@@ -20,7 +21,7 @@ test.afterAll(async () => {
 });
 
 async function login(page: Page, email: string) {
-  await page.goto("/login");
+  await gotoReady(page, "/login");
   await page.getByLabel("Email").fill(email);
   await page.getByLabel("Password").fill("Demo1234!");
   await page.getByRole("button", { name: "Sign in" }).click();
@@ -99,7 +100,7 @@ test("Step 5: earliest start and event dates, calendar, live working-day count, 
 }) => {
   const { id } = await project("timeline", { dates: null, step: 5 });
   await login(page, "pm@demo.test");
-  await page.goto(`/projects/${id}/wizard/5`);
+  await gotoReady(page, `/projects/${id}/wizard/5`);
   const earliest = page.getByLabel("Earliest day you can start working on the project");
   const eventStart = page.getByLabel("Event start date");
   const eventFinish = page.getByLabel("Event finish date");
@@ -176,7 +177,7 @@ test("Step 5: earliest start and event dates, calendar, live working-day count, 
   expect(saved.finishDate).toBeNull();
 
   await page.getByRole("button", { name: "Next: schedule" }).click();
-  await page.waitForURL("**/wizard/6");
+  await page.waitForURL("**/wizard/6", { timeout: SERVER_ROUND_TRIP });
 });
 
 test("Step 6 with an event: ready in time shows how many working days are spare, and no warning", async ({
@@ -184,7 +185,7 @@ test("Step 6 with an event: ready in time shows how many working days are spare,
 }) => {
   const { id } = await project("event-ok", { event: ["2027-03-07", "2028-03-05", "2028-03-07"] });
   await login(page, "pm@demo.test");
-  await page.goto(`/projects/${id}/wizard/6`);
+  await gotoReady(page, `/projects/${id}/wizard/6`);
   const summary = page.getByTestId("schedule-summary");
   await expect(summary).toContainText("Go-Live Approval");
   await expect(summary).toContainText("Event starts");
@@ -203,7 +204,7 @@ test("Step 6 with an event too soon: the warning names the event, and 'move the 
     flexible: true,
   });
   await login(page, "pm@demo.test");
-  await page.goto(`/projects/${id}/wizard/6`);
+  await gotoReady(page, `/projects/${id}/wizard/6`);
   const warning = page.getByTestId("feasibility-warning");
   await expect(warning).toContainText("not ready in time for the event");
   await expect(warning).toContainText("the event starts on");
@@ -218,7 +219,7 @@ test("Step 6 with an event too soon: the warning names the event, and 'move the 
   await extend.getByRole("button", { name: "Apply this option" }).click();
   await expect(
     page.getByRole("status").filter({ hasText: "Applied: Move the event later" })
-  ).toBeVisible({ timeout: 20_000 });
+  ).toBeVisible({ timeout: SERVER_ROUND_TRIP });
   await expect(page.getByTestId("feasibility-warning")).toHaveCount(0);
   const after = await prisma.project.findUniqueOrThrow({ where: { id } });
   expect(after.eventStartDate! > before.eventStartDate!).toBe(true);
@@ -236,7 +237,7 @@ test("a fixed event date never offers 'Move the event later'; 'Start earlier' re
     event: ["2027-03-07", "2027-03-21", "2027-03-22"],
   });
   await login(page, "pm@demo.test");
-  await page.goto(`/projects/${id}/wizard/6`);
+  await gotoReady(page, `/projects/${id}/wizard/6`);
   await expect(page.getByTestId("feasibility-warning")).toContainText("not ready in time");
   await expect(page.getByTestId("option-extend")).toHaveCount(0);
   await expect(page.getByText("Move the event later")).toHaveCount(0);
@@ -246,7 +247,7 @@ test("a fixed event date never offers 'Move the event later'; 'Start earlier' re
 
   await earlier.getByRole("button", { name: "Apply this option" }).click();
   await expect(page.getByRole("status").filter({ hasText: "Applied: Start earlier" })).toBeVisible({
-    timeout: 20_000,
+    timeout: SERVER_ROUND_TRIP,
   });
   await expect(page.getByTestId("feasibility-warning")).toHaveCount(0);
   const after = await prisma.project.findUniqueOrThrow({ where: { id } });
@@ -262,10 +263,12 @@ test("Step 5: no fixed date, the flexible tick, execution days and the latest sa
     step: 5,
   });
   await login(page, "pm@demo.test");
-  await page.goto(`/projects/${id}/wizard/5`);
+  await gotoReady(page, `/projects/${id}/wizard/5`);
 
   // The latest safe start comes from the plan.
-  await expect(page.getByTestId("latest-safe-start")).toContainText("Latest safe start");
+  await expect(page.getByTestId("latest-safe-start")).toContainText("Latest safe start", {
+    timeout: SERVER_ROUND_TRIP,
+  });
   // A fixed date by default; ticking the box makes it flexible and is saved.
   const flexible = page.getByLabel("Event date is flexible");
   await expect(flexible).not.toBeChecked();
@@ -292,7 +295,7 @@ test("Step 5: no fixed date, the flexible tick, execution days and the latest sa
     .toBe(4); // the plan keeps the days of its event
 
   await page.getByRole("button", { name: "Next: schedule" }).click();
-  await page.waitForURL("**/wizard/6");
+  await page.waitForURL("**/wizard/6", { timeout: SERVER_ROUND_TRIP });
   await expect(page.getByTestId("schedule-summary")).toContainText("Calculated finish");
   await expect(page.getByTestId("feasibility-warning")).toHaveCount(0);
 });
@@ -303,7 +306,7 @@ test("Step 5 asks an older project to set its event dates, and Step 4 offers the
   const { id } = await project("migrated", { step: 5 });
   await login(page, "pm@demo.test");
   // An older project: a finish date and no event dates.
-  await page.goto(`/projects/${id}/wizard/5`);
+  await gotoReady(page, `/projects/${id}/wizard/5`);
   const prompt = page.getByTestId("set-dates-prompt");
   await expect(prompt).toContainText("Set your event dates");
   await expect(prompt).toContainText("old finish date");
@@ -313,12 +316,14 @@ test("Step 5 asks an older project to set its event dates, and Step 4 offers the
   await expect(prompt).toBeVisible();
 
   // Step 4: the plan uses owner roles that are not in the register.
-  await page.goto(`/projects/${id}/wizard/4`);
+  await gotoReady(page, `/projects/${id}/wizard/4`);
   const box = page.getByTestId("missing-owner-roles");
   await expect(box).toContainText("Until they are, the Project Manager");
   const before = await prisma.stakeholder.count({ where: { projectId: id } });
   await box.getByRole("button", { name: "Add missing owner roles as stakeholders" }).click();
-  await expect(page.getByTestId("missing-owner-roles")).toHaveCount(0, { timeout: 20_000 });
+  await expect(page.getByTestId("missing-owner-roles")).toHaveCount(0, {
+    timeout: SERVER_ROUND_TRIP,
+  });
   expect(await prisma.stakeholder.count({ where: { projectId: id } })).toBeGreaterThan(before);
 });
 
@@ -331,7 +336,7 @@ test("Step 5 for a project that is not an event asks for one go-live / deadline 
     step: 5,
   });
   await login(page, "pm@demo.test");
-  await page.goto(`/projects/${id}/wizard/5`);
+  await gotoReady(page, `/projects/${id}/wizard/5`);
   // Two dates only: the earliest start and the single go-live / deadline date.
   await expect(page.locator('input[type="date"]')).toHaveCount(3); // + the blackout date field
   await expect(page.locator('input[type="date"]').nth(1)).toHaveValue("2028-03-02");
@@ -347,7 +352,7 @@ test("Step 6 shows the event on the Gantt chart and the latest safe start", asyn
     event: ["2027-03-07", "2028-03-02", "2028-03-04"],
   });
   await login(page, "pm@demo.test");
-  await page.goto(`/projects/${id}/wizard/6`);
+  await gotoReady(page, `/projects/${id}/wizard/6`);
   await expect(page.getByTestId("schedule-summary")).toContainText("Latest safe start");
   const chart = page.getByTestId("gantt");
   await expect(chart).toHaveAttribute("data-event-days", "3");
@@ -389,7 +394,7 @@ test("a fixed event the preparation cannot be ready for: the conflict is shown, 
     });
   }
   await login(page, "pm@demo.test");
-  await page.goto(`/projects/${id}/wizard/6`);
+  await gotoReady(page, `/projects/${id}/wizard/6`);
   const banner = page.getByTestId("event-at-risk");
   await expect(banner).toContainText("Event at risk: preparation finishes");
   await expect(banner).toContainText(/\d+ working days? after Event Day 1/);
@@ -431,11 +436,13 @@ test("Step 3 offers to clean up duplicate standard items, and does it", async ({
     data: { projectId: id, successorId: dup.id, predecessorId: lessons.id, type: "FS", lagDays: 0 },
   });
   await login(page, "pm@demo.test");
-  await page.goto(`/projects/${id}/wizard/3`);
+  await gotoReady(page, `/projects/${id}/wizard/3`);
   const box = page.getByTestId("cleanup-standard-items");
   await expect(box).toContainText('"Formal Closure/Sign-off" was a second copy');
   await box.getByRole("button", { name: "Clean up standard items" }).click();
-  await expect(page.getByTestId("cleanup-done")).toContainText("Cleaned up", { timeout: 20_000 });
+  await expect(page.getByTestId("cleanup-done")).toContainText("Cleaned up", {
+    timeout: SERVER_ROUND_TRIP,
+  });
   await expect(page.getByTestId("cleanup-standard-items")).toHaveCount(0);
   expect(
     await prisma.activity.count({ where: { projectId: id, name: "Formal Closure/Sign-off" } })
@@ -450,7 +457,7 @@ test("Step 6: the Gantt chart renders, and nothing is on a Friday or Saturday", 
 }) => {
   const { id, activities } = await project("gantt");
   await login(page, "pm@demo.test");
-  await page.goto(`/projects/${id}/wizard/6`);
+  await gotoReady(page, `/projects/${id}/wizard/6`);
 
   await expect(page.getByTestId("schedule-summary")).toBeVisible();
   await expect(page.getByTestId("feasibility-warning")).toHaveCount(0);
@@ -496,7 +503,7 @@ test("Step 6: approval gates get approvers from the stakeholders; saving stores 
 }) => {
   const { id, activities } = await project("approvers");
   await login(page, "pm@demo.test");
-  await page.goto(`/projects/${id}/wizard/6`);
+  await gotoReady(page, `/projects/${id}/wizard/6`);
 
   const gates = page.getByTestId("gate-row");
   await expect(gates).toHaveCount(4);
@@ -521,7 +528,7 @@ test("Step 6: approval gates get approvers from the stakeholders; saving stores 
 
   // Saving writes planned dates onto every activity and moves on to the next step.
   await page.getByTestId("save-schedule").click();
-  await page.waitForURL("**/wizard/7");
+  await page.waitForURL("**/wizard/7", { timeout: SERVER_ROUND_TRIP });
   const rows = await prisma.activity.findMany({ where: { projectId: id } });
   expect(rows).toHaveLength(activities);
   for (const r of rows) {
@@ -547,7 +554,7 @@ test("Step 6: a project blackout date is never used", async ({ page }) => {
     },
   });
   await login(page, "pm@demo.test");
-  await page.goto(`/projects/${id}/wizard/6`);
+  await gotoReady(page, `/projects/${id}/wizard/6`);
   await expect(page.getByTestId("gantt-list-row").first()).toBeVisible();
   const cells = await page
     .getByTestId("gantt-list-row")
@@ -564,7 +571,7 @@ test("Step 6: a window that is too short shows the feasibility warning and every
 }) => {
   const { id } = await project("tight", { dates: ["2027-03-07", "2027-03-25"] });
   await login(page, "pm@demo.test");
-  await page.goto(`/projects/${id}/wizard/6`);
+  await gotoReady(page, `/projects/${id}/wizard/6`);
 
   const warning = page.getByTestId("feasibility-warning");
   await expect(warning).toBeVisible();
@@ -591,7 +598,7 @@ test("Step 6: applying 'extend the finish date' resolves the warning and updates
 }) => {
   const { id } = await project("extend", { dates: ["2027-03-07", "2027-03-25"] });
   await login(page, "pm@demo.test");
-  await page.goto(`/projects/${id}/wizard/6`);
+  await gotoReady(page, `/projects/${id}/wizard/6`);
   await expect(page.getByTestId("feasibility-warning")).toBeVisible();
   await page
     .getByTestId("option-extend")
@@ -599,7 +606,7 @@ test("Step 6: applying 'extend the finish date' resolves the warning and updates
     .click();
   await expect(
     page.getByRole("status").filter({ hasText: "Applied: Extend the finish date" })
-  ).toBeVisible({ timeout: 20_000 });
+  ).toBeVisible({ timeout: SERVER_ROUND_TRIP });
   await expect(page.getByTestId("feasibility-warning")).toHaveCount(0);
   await expect(page.getByTestId("schedule-summary")).toContainText("Slack");
   const finish = (await prisma.project.findUniqueOrThrow({ where: { id } }))
@@ -617,7 +624,7 @@ test("Step 6: 'add resources' and 'increase parallelization' change the plan by 
 }) => {
   const { id } = await project("resources", { dates: ["2027-03-07", "2027-03-25"] });
   await login(page, "pm@demo.test");
-  await page.goto(`/projects/${id}/wizard/6`);
+  await gotoReady(page, `/projects/${id}/wizard/6`);
   const before = await prisma.activity.findMany({ where: { projectId: id } });
   const opt = page.getByTestId("option-resources");
   const checks = opt.getByRole("checkbox");
@@ -627,7 +634,7 @@ test("Step 6: 'add resources' and 'increase parallelization' change the plan by 
   for (let i = 1; i < n; i++) await checks.nth(i).uncheck();
   await opt.getByRole("button", { name: /^Apply 1 selected change$/ }).click();
   await expect(page.getByRole("status").filter({ hasText: "Applied: Add resources" })).toBeVisible({
-    timeout: 20_000,
+    timeout: SERVER_ROUND_TRIP,
   });
   const after = await prisma.activity.findMany({ where: { projectId: id } });
   const shorter = after.filter(
@@ -641,7 +648,7 @@ test("Step 6: 'add resources' and 'increase parallelization' change the plan by 
     .click();
   await expect(
     page.getByRole("status").filter({ hasText: "Applied: Increase parallelization" })
-  ).toBeVisible({ timeout: 20_000 });
+  ).toBeVisible({ timeout: SERVER_ROUND_TRIP });
   expect(await prisma.dependency.count({ where: { projectId: id, type: "SS" } })).toBeGreaterThan(
     0
   );
@@ -652,7 +659,7 @@ test("Step 6: reducing scope needs a confirmation and never removes a PMBOK item
 }) => {
   const { id, activities } = await project("defer", { dates: ["2027-03-07", "2027-03-25"] });
   await login(page, "pm@demo.test");
-  await page.goto(`/projects/${id}/wizard/6`);
+  await gotoReady(page, `/projects/${id}/wizard/6`);
   const opt = page.getByTestId("option-defer");
   if ((await opt.count()) === 0)
     test.skip(true, "this plan's critical path has nothing deferrable");
@@ -670,7 +677,7 @@ test("Step 6: reducing scope needs a confirmation and never removes a PMBOK item
   await opt.getByRole("button", { name: "Apply this option" }).click();
   await confirm.click();
   await expect(page.getByRole("status").filter({ hasText: "Applied: Reduce scope" })).toBeVisible({
-    timeout: 20_000,
+    timeout: SERVER_ROUND_TRIP,
   });
   expect(await prisma.activity.count({ where: { projectId: id } })).toBeLessThan(activities);
   expect(
@@ -683,10 +690,10 @@ test("Step 6 without dates explains what is missing and links to the timeline", 
 }) => {
   const { id } = await project("nodates", { dates: null });
   await login(page, "pm@demo.test");
-  await page.goto(`/projects/${id}/wizard/6`);
+  await gotoReady(page, `/projects/${id}/wizard/6`);
   await expect(page.getByTestId("schedule-not-ready")).toContainText("earliest start");
   await page.getByText("Go to the timeline").click();
-  await page.waitForURL("**/wizard/5");
+  await page.waitForURL("**/wizard/5", { timeout: SERVER_ROUND_TRIP });
 });
 
 test("a baselined project's schedule is read-only", async ({ page }) => {
@@ -695,11 +702,11 @@ test("a baselined project's schedule is read-only", async ({ page }) => {
     status: "BASELINED",
   });
   await login(page, "pm@demo.test");
-  await page.goto(`/projects/${id}/wizard/6`);
+  await gotoReady(page, `/projects/${id}/wizard/6`);
   await expect(page.getByTestId("feasibility-warning")).toBeVisible();
   await expect(page.getByRole("button", { name: "Apply this option" })).toHaveCount(0);
   await expect(page.getByTestId("save-schedule")).toBeDisabled();
   await expect(page.getByLabel("Approver for Go-Live Approval")).toBeDisabled();
-  await page.goto(`/projects/${id}/wizard/5`);
+  await gotoReady(page, `/projects/${id}/wizard/5`);
   await expect(page.getByLabel("Earliest day you can start working on the project")).toBeDisabled();
 });

@@ -409,32 +409,153 @@ const SPECIFIC: { when: RegExp; risks: Draft[] }[] = [
   },
 ];
 
-const GENERIC_THIRD: Draft = {
-  title: "The scope of this work is not clear",
-  description: "People disagree about what is included, causing rework or gaps.",
-  category: "SCOPE",
-  cause: "Requirements not written down and agreed.",
-  likelihood: 3,
-  impact: 3,
-  strategy: "MITIGATE",
-  mitigationActions: "Write down the deliverables and agree them with the sponsor before starting.",
-  trigger: "Two people describe the deliverable differently.",
-};
+export const PROJECT_MANAGER_ROLE = "Project Manager";
 
-/** 2 to 4 risks for each workstream: two universal ones plus up to two that fit its name. */
-export function templateRisks(
-  workstreams: readonly { id: string; name: string }[]
-): RiskRowInput[] {
+const normTitle = (t: string) => t.trim().toLowerCase().replace(/\s+/g, " ");
+
+/**
+ * The role that owns the most of a workstream's activities, by workstream id: who is really on the hook for a risk in
+ * that workstream (Finance Partner for finance, Logistics Lead for the venue). The Project Manager is only named when
+ * nobody else owns any of its work. A workstream with no owner roles is left out.
+ */
+export function workstreamOwnerRoles(
+  activities: readonly { workstreamId: string; ownerRole?: string | null }[]
+): Map<string, string> {
+  const counts = new Map<string, Map<string, number>>();
+  for (const a of activities) {
+    const role = (a.ownerRole ?? "").trim();
+    if (!a.workstreamId || !role) continue;
+    const m = counts.get(a.workstreamId) ?? new Map<string, number>();
+    m.set(role, (m.get(role) ?? 0) + 1);
+    counts.set(a.workstreamId, m);
+  }
+  const out = new Map<string, string>();
+  for (const [ws, m] of counts) {
+    const ranked = [...m.entries()].sort((x, y) => y[1] - x[1]);
+    const other = ranked.find(([r]) => r.toLowerCase() !== PROJECT_MANAGER_ROLE.toLowerCase());
+    out.set(ws, (other ?? ranked[0])[0]);
+  }
+  return out;
+}
+
+/** One risk per title in a register: the first one stays, a repeat (any case or spacing) is dropped. */
+export function dedupeRisksByTitle<T extends { title: string }>(rows: readonly T[]): T[] {
+  const seen = new Set<string>();
+  return rows.filter((r) => {
+    const k = normTitle(r.title);
+    if (seen.has(k)) return false;
+    seen.add(k);
+    return true;
+  });
+}
+
+/**
+ * The open risks with the highest scores, at most `n`, and never the same title twice (an older register may repeat
+ * one): used by the dashboard, the status deck and the status facts. Closed risks are left out.
+ */
+export function topOpenRisks<T extends { title: string; score: number; status: string }>(
+  rows: readonly T[],
+  n: number
+): T[] {
+  const open = rows
+    .filter((r) => r.status.toLowerCase() !== "closed")
+    .map((r, i) => ({ r, i }))
+    .sort((a, b) => b.r.score - a.r.score || a.i - b.i)
+    .map((x) => x.r);
+  return dedupeRisksByTitle(open).slice(0, n);
+}
+
+/** Two risks that belong to any one workstream, named after it, so no title repeats across the project. */
+function workstreamRisks(name: string): Draft[] {
+  return [
+    {
+      title: `${name}: the scope of this work is not clear`,
+      description: "People disagree about what is included, causing rework or gaps.",
+      category: "SCOPE",
+      cause: "Requirements not written down and agreed.",
+      likelihood: 3,
+      impact: 3,
+      strategy: "MITIGATE",
+      mitigationActions:
+        "Write down the deliverables and agree them with the sponsor before starting.",
+      trigger: "Two people describe the deliverable differently.",
+    },
+    {
+      title: `${name}: decisions or inputs from others arrive late`,
+      description: "The work waits for approvals, information or deliveries from other people.",
+      category: "SCHEDULE",
+      cause: "Dependencies on people outside the workstream.",
+      likelihood: 3,
+      impact: 3,
+      strategy: "MITIGATE",
+      mitigationActions: "List what the work needs from others, agree dates and chase weekly.",
+      trigger: "An input is more than two working days late.",
+    },
+  ];
+}
+
+/**
+ * Risks for one workstream that no other risk in `used` already has: up to two that fit its name, topped up to
+ * `want` with the workstream-named ones. Adds what it returns to `used`.
+ */
+export function workstreamRiskDrafts(
+  w: { name: string },
+  used: Set<string>,
+  want = 2,
+  have = 0
+): Draft[] {
+  const name = w.name.toLowerCase();
+  const specific = SPECIFIC.filter((s) => s.when.test(name))
+    .flatMap((s) => s.risks)
+    .filter((d) => !used.has(normTitle(d.title)));
+  const picks: Draft[] = sortByScore(specific.map((d) => ({ ...d }))).slice(0, 2);
+  const out: Draft[] = [];
+  for (const d of [...picks, ...workstreamRisks(w.name)]) {
+    if (have + out.length >= want && !picks.includes(d)) break;
+    if (used.has(normTitle(d.title))) continue;
+    used.add(normTitle(d.title));
+    out.push(d);
+  }
+  return out;
+}
+
+/** The universal risks (overrun, people availability), as project-level rows, for those the register does not have yet. */
+export function projectLevelRisks(used: Set<string>): RiskRowInput[] {
   const out: RiskRowInput[] = [];
+  for (const d of BASE) {
+    if (used.has(normTitle(d.title))) continue;
+    used.add(normTitle(d.title));
+    out.push({
+      ...d,
+      ownerRole: d.ownerRole ?? PROJECT_MANAGER_ROLE,
+      id: newRiskId(),
+      workstreamId: null,
+      status: "OPEN",
+      activityIds: [],
+    });
+  }
+  return out;
+}
+
+/**
+ * The no-AI register. The universal risks appear ONCE, at project level (no workstream); each workstream then gets up
+ * to two that fit its name, topped up to two with ones named after it, so no title appears twice in the project. A risk
+ * is owned by the role that owns most of its workstream's work (`ownerRoles`), and by the Project Manager only when
+ * there is nobody else.
+ */
+export function templateRisks(
+  workstreams: readonly { id: string; name: string }[],
+  ownerRoles: ReadonlyMap<string, string> = new Map()
+): RiskRowInput[] {
+  if (workstreams.length === 0) return [];
+  const used = new Set<string>();
+  const out: RiskRowInput[] = projectLevelRisks(used);
   for (const w of workstreams) {
-    const name = w.name.toLowerCase();
-    const specific = SPECIFIC.filter((s) => s.when.test(name)).flatMap((s) => s.risks);
-    const extra = sortByScore(specific.map((d) => ({ ...d }))).slice(0, 2);
-    const drafts = [...BASE, ...(extra.length ? extra : [GENERIC_THIRD])];
-    for (const d of drafts)
+    const owner = ownerRoles.get(w.id) ?? PROJECT_MANAGER_ROLE;
+    for (const d of workstreamRiskDrafts(w, used))
       out.push({
         ...d,
-        ownerRole: d.ownerRole ?? "Project Manager",
+        ownerRole: d.ownerRole ?? owner,
         id: newRiskId(),
         workstreamId: w.id,
         status: "OPEN",

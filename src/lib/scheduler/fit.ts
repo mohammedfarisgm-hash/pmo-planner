@@ -260,7 +260,9 @@ export function bufferDaysFor(lengthDays: number, pct: number): number {
 
 /** The activities the event holds back, and everything that follows them. */
 function heldByEvent(activities: readonly SchedActivity[]): Set<string> {
-  const held = new Set(activities.filter((a) => a.eventPin).map((a) => a.id));
+  // Work held back by the event, or placed as late as possible before it: the gates after it carry no contingency (the
+  // slack is the idle time in front of that work, so adding lead-in there would push the event's own day).
+  const held = new Set(activities.filter((a) => a.eventPin || a.finishBefore).map((a) => a.id));
   if (held.size === 0) return held;
   for (let grew = true; grew;) {
     grew = false;
@@ -284,7 +286,7 @@ export function fitToWindow(input: FitInput): FitResult {
     basis: input.basis,
     ignoreEventPins: true,
   });
-  const pinned = input.activities.some((a) => a.eventPin);
+  const pinned = input.activities.some((a) => a.eventPin || a.finishBefore);
   const criticalPathDays = base.finishIndex;
   // A fixed event: the contingency is a share of the PREPARATION (the work up to Go-Live Approval), so work after the
   // event cannot change it. Everything else: a share of the whole critical path.

@@ -440,6 +440,8 @@ model Activity {
   startNoEarlierThan    DateTime?
   // "Execute Day N": this activity is the Nth day of the event (1-based), pinned to that day. Never a date.
   eventDay              Int?
+  // "As late as possible": the work finishes just before Event Day 1 (set-up, rehearsal, final readiness review).
+  finishBeforeEvent     Boolean      @default(false)
 
   plannedStart    DateTime?
   plannedFinish   DateTime?

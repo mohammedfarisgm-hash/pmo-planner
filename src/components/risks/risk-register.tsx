@@ -277,7 +277,7 @@ export function RiskRegister({
                     {r.title || <span className="text-muted-foreground">(untitled risk)</span>}
                   </button>
                   <span className="text-muted-foreground text-xs">
-                    {wsName.get(r.workstreamId ?? "") ?? "No workstream"} ·{" "}
+                    {wsName.get(r.workstreamId ?? "") ?? "Project-wide"} ·{" "}
                     {CATEGORY_LABELS[r.category]} · {STATUS_LABELS[r.status]}
                   </span>
                   {canEdit && (

@@ -109,7 +109,7 @@ function scheduleTable(m: ExportModel): ExportTable {
         code: a.code,
         name: a.name,
         workstream: a.workstreamName,
-        type: KIND_LABEL[a.kind],
+        type: a.levelOfEffort ? "Level of effort" : KIND_LABEL[a.kind],
         status: STATUS_LABEL[a.status] ?? a.status,
         percent: a.percentComplete,
         duration: a.durationDays,
@@ -299,7 +299,7 @@ function milestonesTable(m: ExportModel): ExportTable {
       return {
         code: a.code,
         name: a.name,
-        type: KIND_LABEL[a.kind],
+        type: a.levelOfEffort ? "Level of effort" : KIND_LABEL[a.kind],
         workstream: a.workstreamName,
         planned: day(a.plannedFinish),
         baseline: day(a.baselineFinish),

@@ -1,5 +1,12 @@
 import type { GenerateRisksOutput } from "@/lib/ai/schema/risks";
-import { newRiskId, riskScore, templateRisks, type RiskRowInput } from "./model";
+import {
+  PROJECT_MANAGER_ROLE,
+  newRiskId,
+  projectLevelRisks,
+  riskScore,
+  workstreamRiskDrafts,
+  type RiskRowInput,
+} from "./model";
 
 export const MIN_RISKS_PER_WORKSTREAM = 2;
 export const MAX_RISKS_PER_WORKSTREAM = 4;
@@ -16,13 +23,16 @@ const clamp = (n: number) => Math.min(5, Math.max(1, Math.round(n)));
  * unknown activity keys are dropped, scores are clamped, the model's score (if it had one) is not
  * used, near-duplicate titles within a workstream are merged, at most four risks per workstream are
  * kept (the highest scores), and a workstream left with fewer than two is topped up from the built-in
- * risk templates, so every workstream ends with two to four.
+ * risk templates, so every workstream ends with two to four. No title appears twice in the register: a repeat in
+ * another workstream is dropped, and the universal risks (overrun, people availability) are added ONCE at project
+ * level when the model did not give them. A top-up risk is owned by the role that owns most of the workstream's work.
  */
 export function risksFromAI(
   output: GenerateRisksOutput,
   workstreamKeys: ReadonlyMap<string, string>,
   activityKeys: ReadonlyMap<string, string>,
-  workstreams: readonly { id: string; name: string }[]
+  workstreams: readonly { id: string; name: string }[],
+  ownerRoles: ReadonlyMap<string, string> = new Map()
 ): MappedRisks {
   const notes: string[] = [];
   const byWs = new Map<string, RiskRowInput[]>();
@@ -64,8 +74,19 @@ export function risksFromAI(
   const rows: RiskRowInput[] = [];
   let toppedUp = 0;
   let trimmed = 0;
+  let repeated = 0;
+  // Titles already in the register: a title appears once in the whole project.
+  const used = new Set<string>();
+  const norm = (t: string) => t.trim().toLowerCase().replace(/\s+/g, " ");
   for (const w of workstreams) {
-    let list = byWs.get(w.id) ?? [];
+    let list = (byWs.get(w.id) ?? []).filter((r) => {
+      if (used.has(norm(r.title))) {
+        repeated++;
+        return false;
+      }
+      used.add(norm(r.title));
+      return true;
+    });
     if (list.length > MAX_RISKS_PER_WORKSTREAM) {
       list = [...list]
         .map((r, i) => ({ r, i }))
@@ -80,15 +101,32 @@ export function risksFromAI(
       trimmed++;
     }
     if (list.length < MIN_RISKS_PER_WORKSTREAM) {
-      const have = new Set(list.map((r) => r.title.trim().toLowerCase()));
-      const extra = templateRisks([w]).filter((t) => !have.has(t.title.trim().toLowerCase()));
+      const extra = workstreamRiskDrafts(w, used, MIN_RISKS_PER_WORKSTREAM, list.length);
       while (list.length < MIN_RISKS_PER_WORKSTREAM && extra.length) {
-        list = [...list, extra.shift()!];
+        const d = extra.shift()!;
+        list = [
+          ...list,
+          {
+            ...d,
+            ownerRole: d.ownerRole ?? ownerRoles.get(w.id) ?? PROJECT_MANAGER_ROLE,
+            id: newRiskId(),
+            workstreamId: w.id,
+            status: "OPEN",
+            activityIds: [],
+          },
+        ];
         toppedUp++;
       }
     }
     rows.push(...list);
   }
+  // The universal risks belong to the project, once.
+  const projectLevel = projectLevelRisks(used);
+  rows.unshift(...projectLevel);
+  if (repeated)
+    notes.push(
+      `Left out ${repeated} risk${repeated === 1 ? "" : "s"} whose title was already in the register.`
+    );
   if (trimmed)
     notes.push(
       `Kept the ${MAX_RISKS_PER_WORKSTREAM} highest-scoring risks in ${trimmed} workstream${trimmed === 1 ? "" : "s"}.`

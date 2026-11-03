@@ -113,6 +113,7 @@ export function applyProgress(
           ...a,
           ignoreLinks: true,
           eventPin: null,
+          finishBefore: null,
           fixedDay: null,
           startNoEarlierThan: dayAfter(cal, on),
         };
@@ -124,6 +125,7 @@ export function applyProgress(
         ...a,
         ignoreLinks: true,
         eventPin: null,
+        finishBefore: null,
         fixedDay: null,
         // What is done happened when it happened: it no longer runs on to the end of the project.
         spanTo: null,
@@ -145,6 +147,7 @@ export function applyProgress(
       ...a,
       ignoreLinks: true,
       eventPin: null,
+      finishBefore: null,
       fixedDay: null,
       startNoEarlierThan: start,
       ...flat(elapsed + left),
@@ -199,7 +202,7 @@ export function computePlanSchedule(input: PlanScheduleInput): PlanSchedule {
   });
   // With the event's pins in the schedule the difference above also contains the wait for the event, so the contingency is
   // what the baseline set aside.
-  const bufferDays = adjusted.some((a) => a.eventPin)
+  const bufferDays = adjusted.some((a) => a.eventPin || a.finishBefore)
     ? Object.values(frozen.bufferBefore).reduce((a, b) => a + b, 0) + frozen.tailBuffer
     : requiredDays - base.finishIndex;
   return {

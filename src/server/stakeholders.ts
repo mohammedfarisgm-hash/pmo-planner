@@ -26,6 +26,7 @@ import {
 import { onlyNewRoles } from "@/lib/stakeholders/suggest";
 import { PROJECT_MANAGER_NAME } from "@/lib/raci/model";
 import { roleKey, newStakeholderId } from "@/lib/stakeholders/model";
+import { findRegisterRole, profileForOwnerRole, sameRole } from "@/lib/stakeholders/roles";
 import type { Actor } from "@/server/accounts";
 
 /**
@@ -113,13 +114,14 @@ export async function missingOwnerRoles(
     where: { projectId, ownerRole: { not: null } },
     select: { ownerRole: true },
   });
-  const have = new Set(register.map((r) => roleKey(r.name)));
   const count = new Map<string, { role: string; n: number }>();
   for (const a of acts) {
     const role = (a.ownerRole ?? "").trim();
     const k = roleKey(role);
-    if (!k || k === roleKey(PROJECT_MANAGER_NAME) || have.has(k)) continue;
-    const seen = count.get(k);
+    // A role the register already has under another name (Marketing Lead = Marketing & Communications) is not missing.
+    if (!k || k === roleKey(PROJECT_MANAGER_NAME) || findRegisterRole(role, register)) continue;
+    // Two plan roles that are one function (Marketing Lead, Digital Marketing Lead) become one register entry.
+    const seen = count.get(k) ?? [...count.values()].find((c) => sameRole(c.role, role));
     if (seen) seen.n++;
     else count.set(k, { role, n: 1 });
   }
@@ -139,19 +141,22 @@ export async function addMissingOwnerRoles(actor: Actor, projectId: string) {
   if (missing.length === 0) return { added: [] as string[] };
   const threshold = await thresholdOf(actor.organizationId);
   const existing = rows.map((r) => toRow(r, threshold));
-  const fresh = missing.map((role) => ({
-    id: newStakeholderId(),
-    name: role,
-    roleTitle: role,
-    isExternal: false,
-    power: 3,
-    interest: 4,
-    attitude: "NEUTRAL" as const,
-    concerns: "",
-    engagementStrategy: "",
-    linkedUserId: null,
-    contactEmail: null,
-  }));
+  const fresh = missing.map((role) => {
+    const p = profileForOwnerRole(role);
+    return {
+      id: newStakeholderId(),
+      name: role,
+      roleTitle: p.roleTitle,
+      isExternal: false,
+      power: 3,
+      interest: 4,
+      attitude: "NEUTRAL" as const,
+      concerns: p.concerns,
+      engagementStrategy: p.engagementStrategy,
+      linkedUserId: null,
+      contactEmail: null,
+    };
+  });
   await syncRegister(
     actor,
     project.id,

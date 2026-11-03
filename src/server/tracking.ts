@@ -1,3 +1,4 @@
+import { topOpenRisks } from "@/lib/risks/model";
 import "server-only";
 import { createHash } from "node:crypto";
 import { z } from "zod";
@@ -444,7 +445,7 @@ export async function loadTracking(actor: Actor, projectId: string): Promise<Tra
     prisma.risk.findMany({
       where: { projectId: c.project.id, status: { in: ["OPEN", "MITIGATING", "OCCURRED"] } },
       orderBy: [{ score: "desc" }, { createdAt: "asc" }],
-      take: 5,
+      take: 30, // a few extra: a register may repeat a title, and the top list shows each title once
     }),
     // Every risk in the register: "no open risks" and "the register is empty" are different things to say.
     prisma.risk.count({ where: { projectId: c.project.id } }),
@@ -480,7 +481,7 @@ export async function loadTracking(actor: Actor, projectId: string): Promise<Tra
     baselineInfo(b, snapshots.get(b.version) ?? null, names)
   );
 
-  const topRisks: TopRisk[] = risks.map((r) => ({
+  const topRisks: TopRisk[] = topOpenRisks(risks, 5).map((r) => ({
     id: r.id,
     title: r.title,
     score: r.score,

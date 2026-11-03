@@ -28,6 +28,7 @@ import {
 } from "@/lib/raci/model";
 import {
   MAX_RISKS,
+  dedupeRisksByTitle,
   isNewRiskId,
   riskListSchema,
   withScore,
@@ -334,7 +335,7 @@ export async function loadRisks(actor: Actor, projectId: string) {
     prisma.activity.findMany({
       where: { projectId: project.id },
       orderBy: [{ order: "asc" }, { createdAt: "asc" }],
-      select: { id: true, wbsCode: true, name: true, workstreamId: true },
+      select: { id: true, wbsCode: true, name: true, workstreamId: true, ownerRole: true },
     }),
   ]);
   const rows: RiskRow[] = risks.map((r) =>
@@ -363,6 +364,7 @@ export async function loadRisks(actor: Actor, projectId: string) {
       wbsCode: a.wbsCode,
       name: a.name,
       workstreamId: a.workstreamId ?? "",
+      ownerRole: a.ownerRole,
     })),
     canEdit,
   };
@@ -499,9 +501,11 @@ export async function generateRiskRegister(
             k.workstreamId === n.workstreamId && k.title.toLowerCase() === n.title.toLowerCase()
         )
     ),
-  ].slice(0, MAX_RISKS);
+  ];
+  // One risk per title in the project (a re-run must not add the universal risks again).
+  const unique = dedupeRisksByTitle(merged).slice(0, MAX_RISKS);
   opts.onProgress?.("Saving the register...");
-  await syncRisks(actor, project.id, merged, "ai-generation");
+  await syncRisks(actor, project.id, unique, "ai-generation");
   return {
     added: res.data.length,
     source: res.source,

@@ -23,7 +23,7 @@ import {
   type RaciWorkItem,
 } from "@/lib/raci/model";
 import { raciFromAI } from "@/lib/raci/from-ai";
-import { templateRisks, type RiskRowInput } from "@/lib/risks/model";
+import { templateRisks, workstreamOwnerRoles, type RiskRowInput } from "@/lib/risks/model";
 import { risksFromAI } from "@/lib/risks/from-ai";
 import { templateComms, type CommRowInput, type CommStakeholder } from "@/lib/comms/model";
 import { commsFromAI } from "@/lib/comms/from-ai";
@@ -132,10 +132,17 @@ export async function generateRisks(
   ctx: ProjectContext,
   input: {
     workstreams: { id: string; name: string }[];
-    activities: { id: string; wbsCode: string; name: string; workstreamId: string }[];
+    activities: {
+      id: string;
+      wbsCode: string;
+      name: string;
+      workstreamId: string;
+      ownerRole?: string | null;
+    }[];
   },
   meta: CallMeta
 ): Promise<GovernanceResult<RiskRowInput[]>> {
+  const ownerRoles = workstreamOwnerRoles(input.activities);
   const ws = keyed(input.workstreams, "w");
   const acts = keyed(input.activities, "a");
   const workstreamKeys = new Map(ws.map((w) => [w.key, w.item.id]));
@@ -160,14 +167,14 @@ export async function generateRisks(
     schema: generateRisksSchema,
     schemaName: "risks",
     finalize: (out) => {
-      const mapped = risksFromAI(out, workstreamKeys, activityKeys, input.workstreams);
+      const mapped = risksFromAI(out, workstreamKeys, activityKeys, input.workstreams, ownerRoles);
       if (mapped.rows.length === 0)
         throw new Error(
           "No risk referred to a workstream in the context. Use the workstream keys given."
         );
       return mapped;
     },
-    template: () => ({ rows: templateRisks(input.workstreams), notes: [] }),
+    template: () => ({ rows: templateRisks(input.workstreams, ownerRoles), notes: [] }),
   });
   return r.source === "ai"
     ? { data: r.data.rows, notes: r.data.notes, source: "ai", provider: r.providerId }

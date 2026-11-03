@@ -147,7 +147,8 @@ export const IT_IMPLEMENTATION: TemplateDef = {
             "Performance and security testing",
             "Deliver end-user training",
             "Plan cutover and rollback",
-          ]
+          ],
+          { justInTime: true }
         ),
         t("Cutover and go-live", G.E, [1, 2, 4], "Delivery Lead", "System live", [
           "Go/no-go readiness review",

@@ -1,6 +1,7 @@
 import type { ExportModel } from "@/lib/exports/model";
 import type { Day } from "@/lib/scheduler";
 import { stripControl } from "@/lib/exports/sanitize";
+import { topOpenRisks } from "@/lib/risks/model";
 
 /**
  * The facts a status report is written from, and the no-AI wording of it. Pure.
@@ -60,10 +61,12 @@ export function statusFacts(m: ExportModel): StatusFacts {
       .slice(0, 5)
       .map((x) => ({ code: x.code, name: x.name, date: x.date })),
     riskRegister: { total: m.risks.length, open: open.length },
-    topRisks: [...open]
-      .sort((a, b) => b.score - a.score)
-      .slice(0, 5)
-      .map((r) => ({ title: r.title, score: r.score, level: r.levelLabel, owner: r.ownerRole })),
+    topRisks: topOpenRisks(open, 5).map((r) => ({
+      title: r.title,
+      score: r.score,
+      level: r.levelLabel,
+      owner: r.ownerRole,
+    })),
     changeRequests: {
       approved: count("APPROVED"),
       pending: count("PENDING"),

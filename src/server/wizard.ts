@@ -304,6 +304,7 @@ export function planFromRows(
         ? a.startNoEarlierThan.toISOString().slice(0, 10)
         : null,
       eventDay: a.eventDay,
+      finishBeforeEvent: a.finishBeforeEvent,
       dependencies: a.predecessors.map((d) => ({
         predecessorId: d.predecessorId,
         type: d.type,
@@ -432,6 +433,8 @@ export async function savePlan(
         isGate: a.isGate,
         order: i,
         ...(opts.trustEventDays ? { eventDay: a.eventDay ?? null } : {}),
+        // A plan decision ("as late as possible"): a payload that leaves it out leaves the stored value alone.
+        ...(a.finishBeforeEvent !== undefined ? { finishBeforeEvent: a.finishBeforeEvent } : {}),
         // Left out of the payload = leave the stored constraint alone; null = remove it.
         ...(a.startNoEarlierThan !== undefined
           ? {
@@ -588,6 +591,7 @@ async function savePlanTrusted(actor: Actor, projectId: string, plan: Plan) {
           isGate: a.isGate,
           standardKey: a.standardKey,
           eventDay: a.eventDay ?? null,
+          finishBeforeEvent: !!a.finishBeforeEvent,
           order: i,
         },
       });

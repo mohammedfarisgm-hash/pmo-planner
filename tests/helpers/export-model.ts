@@ -1,3 +1,4 @@
+import { isLevelOfEffort } from "@/lib/plan/standard";
 import { templatePlan } from "@/lib/plan/templates";
 import type { Plan } from "@/lib/plan/types";
 import {
@@ -97,6 +98,7 @@ export function sampleModel(opts: { evil?: boolean } = {}): ExportModel {
       description: a.description,
       deliverable: a.deliverable,
       kind,
+      levelOfEffort: isLevelOfEffort(a),
       isLeaf: !parents.has(a.id),
       status: i % 7 === 0 ? "DONE" : "NOT_STARTED",
       percentComplete: i % 7 === 0 ? 100 : 0,

@@ -5,7 +5,7 @@ import type { Plan, PlanActivity, ProcessGroup } from "../types";
 /**
  * Compact authoring format for built-in templates.
  *   t(name, group, [O, M, P], ownerRole, deliverable, deps?)
- * `deps` lists predecessor names within the same template (finish-to-start).
+ * `deps` lists predecessor names within the same template (finish-to-start; "Name|FF" gives another link type).
  * "^" means "the previous task in this workstream". `{ ms: true }` marks a milestone.
  */
 export type TaskDef = {
@@ -19,6 +19,8 @@ export type TaskDef = {
   desc?: string;
   /** "Execute Day N": this task is the Nth day of the event (stored by number, never by date). */
   eventDay?: number;
+  /** "As late as possible": the work finishes on the working day before Event Day 1 (set-up, rehearsal, readiness review). */
+  justInTime?: boolean;
 };
 
 export const G = {
@@ -36,7 +38,7 @@ export function t(
   owner: string,
   deliverable: string,
   deps: string[] = ["^"],
-  extra: { ms?: boolean; desc?: string; eventDay?: number } = {}
+  extra: { ms?: boolean; desc?: string; eventDay?: number; justInTime?: boolean } = {}
 ): TaskDef {
   return { name, group, d, owner, deliverable, deps, ...extra };
 }
@@ -106,6 +108,7 @@ export function buildTemplatePlan(
         standardKey: null,
         dependencies: [],
         ...(task.eventDay ? { eventDay: task.eventDay } : {}),
+        ...(task.justInTime ? { finishBeforeEvent: true } : {}),
       };
       if (byName.has(task.name)) throw new Error(`Template task name repeated: ${task.name}`);
       byName.set(task.name, a);
@@ -117,12 +120,15 @@ export function buildTemplatePlan(
   });
   for (const a of activities) {
     const meta = a as PlanActivity & { _deps?: string[]; _prev?: PlanActivity | null };
-    for (const dn of meta._deps ?? []) {
+    for (const raw of meta._deps ?? []) {
+      // "Name|FF": a link type other than finish-to-start ("|SS", "|FF", "|SF").
+      const [dn, kind] = raw.split("|");
+      const type = (kind ?? "FS") as PlanActivity["dependencies"][number]["type"];
       const pred = dn === "^" ? meta._prev : byName.get(dn);
       if (dn !== "^" && !pred)
         throw new Error(`Template dependency not found: "${dn}" (for "${a.name}")`);
       if (pred && !a.dependencies.some((x) => x.predecessorId === pred.id)) {
-        a.dependencies.push({ predecessorId: pred.id, type: "FS", lagDays: 0 });
+        a.dependencies.push({ predecessorId: pred.id, type, lagDays: 0 });
       }
     }
     delete meta._deps;

@@ -1054,6 +1054,7 @@ export async function approveChangeRequest(
               standardKey: null,
               approverStakeholderId: approver,
               eventDay: a.eventDay ?? null,
+              finishBeforeEvent: !!a.finishBeforeEvent,
             },
           });
       }

@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { roleKey } from "@/lib/stakeholders/model";
+import { findRegisterRole } from "@/lib/stakeholders/roles";
 
 /**
  * RACI matrix: activities down the side, stakeholders across the top. Pure and shared by the
@@ -165,8 +166,9 @@ export interface RaciWorkItem extends RaciActivity {
 export const PROJECT_MANAGER_NAME = "Project Manager";
 const SPONSOR_NAME = "Project Sponsor";
 
+/** The stakeholder that is this role: the exact name, or the same function under another name (Marketing Lead = Marketing & Communications). */
 function pick(list: readonly RaciStakeholder[], name: string) {
-  return list.find((s) => roleKey(s.name) === roleKey(name));
+  return findRegisterRole(name, list);
 }
 
 /** Gates and the charter are approvals the Sponsor stands behind: the only places the Sponsor is Accountable by default. */
@@ -197,6 +199,44 @@ export function accountableCandidates(stakeholders: readonly RaciStakeholder[]):
     ...(sponsor ? [sponsor] : []),
   ];
 }
+
+/** At most this many Consulted/Informed cells added for the subject of an activity. */
+const MAX_TOPIC_CELLS = 3;
+
+/** Which function is consulted or informed about work on a subject, by the activity's name. */
+export const TOPIC_INTEREST: { who: string; role: RaciRole; test: RegExp }[] = [
+  {
+    who: "Legal & Compliance",
+    role: "CONSULTED",
+    test: /contract|legal|compliance|regulat|permit|licen[cs]e|terms|insurance|signature/i,
+  },
+  {
+    who: "CFO / Finance",
+    role: "CONSULTED",
+    test: /budget|payment|spend|invoice|\bcosts?\b|sponsorship|financ|settle|accounts|pricing/i,
+  },
+  {
+    who: "Facilities",
+    role: "CONSULTED",
+    test: /venue|\bsite\b|set-up|setup|rehears|fit-out|premises|tear-down/i,
+  },
+  {
+    who: "External Vendors / Suppliers",
+    role: "CONSULTED",
+    test: /supplier|vendor|catering|equipment|\bAV\b|contractor/i,
+  },
+  {
+    who: "IT / Security",
+    role: "CONSULTED",
+    test: /system|platform|technical|\bAV\b|security|integration|\bdata\b|ticketing/i,
+  },
+  { who: "Procurement", role: "CONSULTED", test: /contract|supplier|vendor|tender|\bbook\b/i },
+  {
+    who: "Marketing & Communications",
+    role: "INFORMED",
+    test: /registration|promotion|messag|agenda|attendee|speaker|survey/i,
+  },
+];
 
 /**
  * Who is Responsible, Accountable, Consulted and Informed by default.
@@ -252,6 +292,17 @@ export function defaultRaciFor(
         .filter((s) => s.quadrant === "KEEP_INFORMED" && !used.has(s.id))
         .slice(0, 3)
         .forEach((s) => add(s.id, "INFORMED"));
+    // The functions the work touches are consulted or informed: Legal on contracts, Finance on budget and payments,
+    // Facilities on the venue, vendors on supplier work.
+    if (!item.isGate) {
+      let extra = 0;
+      for (const rule of TOPIC_INTEREST) {
+        if (extra >= MAX_TOPIC_CELLS) break;
+        if (!rule.test.test(item.name)) continue;
+        const who = pick(stakeholders, rule.who);
+        if (who && add(who.id, rule.role)) extra++;
+      }
+    }
   }
   return out;
 }

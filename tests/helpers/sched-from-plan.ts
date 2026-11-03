@@ -19,6 +19,7 @@ export function schedFromPlan(plan: Plan): SchedActivity[] {
     closing: a.processGroup === "CLOSING",
     startNoEarlierThan: a.startNoEarlierThan ?? null,
     eventDay: a.eventDay ?? null,
+    finishBeforeEvent: !!a.finishBeforeEvent,
     spanTo:
       a.standardKey && RUN_UNTIL_CLOSURE_KEYS.includes(a.standardKey)
         ? (plan.activities.find((x) => x.standardKey === GATE_KEYS.closure)?.id ?? null)

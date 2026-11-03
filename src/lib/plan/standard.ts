@@ -183,6 +183,9 @@ export const STANDARD_KEYS = STANDARD_ITEMS.map((s) => s.key);
 
 /** Control activities that run for the whole delivery: from their start until the closure gate (level of effort). */
 export const RUN_UNTIL_CLOSURE_KEYS: readonly string[] = ["CHANGE_CONTROL", "STATUS_REPORTING"];
+/** Change Control and Status Reporting: level-of-effort work. It spans from Plan Approval to Closure Sign-off and is never critical. */
+export const isLevelOfEffort = (a: { standardKey?: string | null } | undefined | null): boolean =>
+  !!a?.standardKey && RUN_UNTIL_CLOSURE_KEYS.includes(a.standardKey);
 export const MANAGEMENT_WORKSTREAM_NAME = "Project Management";
 
 /**

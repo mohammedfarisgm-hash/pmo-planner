@@ -83,7 +83,14 @@ export function applyEvent(input: {
   let pinned = 0;
   const pinnedActivities = activities.map((a): SchedActivity => {
     const leaf = !groups.has(a.id);
-    if (!leaf || a.isGate || !reach.has(a.id)) return { ...a, eventPin: null, fixedDay: null };
+    if (!leaf || a.isGate || !reach.has(a.id))
+      // Preparation the plan wants as late as possible finishes just before the event.
+      return {
+        ...a,
+        eventPin: null,
+        fixedDay: null,
+        finishBefore: leaf && !a.isGate && a.finishBeforeEvent ? event.start : null,
+      };
     pinned++;
     // An execution day ("Execute Day N") is held to its own day of the event, even a Friday, a Saturday or a
     // holiday. Other delivery work starts with the event; the closing items (standard items) start once it is over.

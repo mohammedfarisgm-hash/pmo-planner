@@ -15,6 +15,8 @@ export default defineConfig({
   },
   test: {
     environment: "node",
+    // Some scheduler property tests loop over hundreds of schedules and take several seconds when the suite runs in parallel.
+    testTimeout: 30_000,
     include: ["tests/unit/**/*.test.ts", "tests/unit/**/*.test.tsx"],
     coverage: {
       provider: "v8",

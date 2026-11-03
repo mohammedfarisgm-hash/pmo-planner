@@ -1,5 +1,6 @@
 import { readyInTimeText } from "@/lib/progress/feasibility-text";
 import PptxGenJS from "pptxgenjs";
+import { topOpenRisks } from "@/lib/risks/model";
 import { stripControl } from "@/lib/exports/sanitize";
 import type { ExportModel } from "@/lib/exports/model";
 import type { DeckDecision, DeckText } from "@/lib/exports/status-facts";
@@ -443,10 +444,7 @@ export async function buildStatusDeck(input: DeckInput): Promise<Buffer> {
   // 6. Top risks.
   {
     const s = slide("Top risks", 6);
-    const open = m.risks
-      .filter((r) => r.status.toLowerCase() !== "closed")
-      .sort((a, b) => b.score - a.score)
-      .slice(0, 6);
+    const open = topOpenRisks(m.risks, 6);
     if (open.length === 0) {
       // An empty register says so: "no open risks" would read as good news about a register nobody has filled in.
       const total = m.risks.length;

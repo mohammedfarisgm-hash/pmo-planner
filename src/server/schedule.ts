@@ -11,7 +11,7 @@ import { loadProjectAccess } from "@/server/projects";
 import { loadEditable, loadPlan, savePlan } from "@/server/wizard";
 import type { Actor } from "@/server/accounts";
 import { renumber } from "@/lib/plan/ops";
-import { GATE_KEYS, RUN_UNTIL_CLOSURE_KEYS } from "@/lib/plan/standard";
+import { GATE_KEYS, isLevelOfEffort } from "@/lib/plan/standard";
 import { isEventProjectType } from "@/lib/plan/project-types";
 import {
   MAX_EVENT_DAYS,
@@ -498,12 +498,12 @@ export function prepare(c: PrepareInput): Prepared {
       protected: !!a.standardKey,
       closing: a.processGroup === "CLOSING",
       // Change control and status reporting run until the project is closed.
-      spanTo:
-        a.standardKey && RUN_UNTIL_CLOSURE_KEYS.includes(a.standardKey)
-          ? (plan.activities.find((x) => x.standardKey === GATE_KEYS.closure)?.id ?? null)
-          : null,
+      spanTo: isLevelOfEffort(a)
+        ? (plan.activities.find((x) => x.standardKey === GATE_KEYS.closure)?.id ?? null)
+        : null,
       startNoEarlierThan: a.startNoEarlierThan ?? null,
       eventDay: a.eventDay ?? null,
+      finishBeforeEvent: !!a.finishBeforeEvent,
       dependencies: a.dependencies.map((d) => ({ ...d })),
     }));
     const startDay = toDay(project.startDate);

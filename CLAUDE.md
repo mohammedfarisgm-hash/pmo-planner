@@ -466,6 +466,14 @@ Detailed history, decisions, known bugs and the next-phase starting point are in
 - **An empty risk register says "Risk register is empty."** (`noRisksText`, `TrackingView.riskCount`); "No open risks" is only for a register whose risks are all closed.
 - The "due soon" list is a rolling window named by `DUE_WINDOW_LABEL` ("Due in the next 7 days"); change `DUE_WINDOW_DAYS`, not a hard-coded number. Never write a raw `<script>` in JSX (use `next/script`) (React 19 logs a console error = dev overlay "1 Issue"): the theme script is a `next/script` in the root layout (`src/lib/theme.ts`), guarded by `tests/unit/theme.test.ts`. Dev only: `allowedDevOrigins` in `next.config.ts` lets the app be opened as `127.0.0.1`. See docs/PROGRESS.md section 1q.
 
+## 25c. Event-relative work, risks, owner roles, level of effort
+
+- **"As late as possible" before the event** is `PlanActivity.finishBeforeEvent` (a plan decision, saved by `savePlan`; templates set it with `{ justInTime: true }`). The scheduler treats it like an event pin (`SchedActivity.finishBefore`, set by `applyEvent`, ignored by `ignoreEventPins`), so the preparation count and the contingency never change; gates downstream of such work get no contingency lead-in. A new template task that belongs just before the event or go-live gets the flag.
+- **A level-of-effort activity (Change Control, Status Reporting; `isLevelOfEffort`) never constrains its predecessors** in the backward pass and is never critical; keep it that way.
+- **Built-in risks:** universal risks once at project level (`workstreamId: null`), titles unique in a project (`dedupeRisksByTitle`), owner = the workstream's owner role (`workstreamOwnerRoles`), the Project Manager last; lists of top risks use `topOpenRisks`.
+- **Owner roles are matched by function** (`sameRole` in `src/lib/stakeholders/roles.ts`), in "add missing owner roles" and in the default RACI; a role added gets `profileForOwnerRole`. The default RACI also consults the functions a topic touches (`TOPIC_INTEREST`). Details: docs/PROGRESS.md section 1r.
+- **Regexes written through `node -e` or a shell lose backslashes (`\b` becomes a backspace character):** write them with the editor tool.
+
 ## 24. Fixed-date feasibility (event projects)
 
 - With fixed event dates there is **no finish target**: the finish is calculated. The derived "requested finish" (F*) is internal only; never show or compare against it (`requestedFinish` is null in tracking/exports for such projects).

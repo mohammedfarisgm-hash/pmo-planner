@@ -181,12 +181,10 @@ describe("templateRisks (the no-AI register)", () => {
     expect(titles("w4")).toMatch(/Technical/);
     expect(titles("w6")).toMatch(/Scope grows/);
   });
-  it("an unrecognised workstream still gets the two universal risks plus a scope risk", () => {
-    expect(out.filter((r) => r.workstreamId === "w8").map((r) => r.category)).toEqual([
-      "SCHEDULE",
-      "RESOURCE",
-      "SCOPE",
-    ]);
+  it("an unrecognised workstream gets two risks named after it (the universal ones are project-level)", () => {
+    const mine = out.filter((r) => r.workstreamId === "w8");
+    expect(mine.map((r) => r.category)).toEqual(["SCOPE", "SCHEDULE"]);
+    expect(mine.every((r) => r.title.startsWith("Zzzz: "))).toBe(true);
   });
   it("nothing is invented: it works from the names it is given, and an empty plan has no risks", () => {
     expect(templateRisks([])).toEqual([]);

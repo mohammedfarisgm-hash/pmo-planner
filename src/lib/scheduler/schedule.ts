@@ -79,6 +79,14 @@ export interface SchedActivity {
   /** "Execute Day N": the 1-based day of the event this activity is. `applyEvent` turns it into the pin and fixed day. */
   eventDay?: number | null;
   /**
+   * "As late as possible" before the event: set (by `applyEvent`) to Event Day 1 for an activity that must finish on the
+   * working day before it. The activity then starts no earlier than that finish minus its own length, and links can only
+   * push it later. Like `eventPin` it is the event's doing, not a plan decision: `ignoreEventPins` leaves it out.
+   */
+  finishBefore?: Day | null;
+  /** The plan's own choice: this activity finishes just before Event Day 1 (`applyEvent` turns it into `finishBefore`). */
+  finishBeforeEvent?: boolean;
+  /**
    * A level-of-effort activity (Change Control, Status Reporting): it starts when its links allow and runs until THIS
    * activity (the closure gate) is reached, so its length is whatever the project's length makes it. It never delays
    * the activity it spans to and is never critical. Ignored when the target depends on it (that would be a cycle).
@@ -316,6 +324,15 @@ export function schedulePlan(
     }
   }
 
+  // As late as possible before the event: not before the working day that lets the activity finish just before it.
+  if (!opts.ignoreEventPins)
+    for (const id of leafIds) {
+      const day = byId.get(id)!.finishBefore;
+      if (!day) continue;
+      const at = axis.indexOnOrAfter(day) - dur.get(id)!;
+      if (at > (notBefore.get(id) ?? 0)) notBefore.set(id, at);
+    }
+
   // ---- forward pass ----------------------------------------------------------------------
   const ES = new Map<string, number>();
   const EF = new Map<string, number>();
@@ -376,6 +393,8 @@ export function schedulePlan(
     for (const e of outEdges.get(id)!)
       for (const x of e.succLeaves) {
         if (byId.get(x)!.ignoreLinks) continue;
+        // A level-of-effort activity runs on to the end of the project: it never holds back what it follows.
+        if (hammock.has(x)) continue;
         const b = buf.get(x)!;
         const succStart = LS.get(x)! - e.lag - b;
         const succFinish = LF.get(x)! - e.lag - b;

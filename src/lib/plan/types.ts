@@ -65,6 +65,12 @@ export interface PlanActivity {
    * comes from the database, never from an editor payload.
    */
   eventDay?: number | null;
+  /**
+   * "As late as possible": with an event, the work is scheduled so that it finishes on the working day before Event
+   * Day 1 (set-up, rehearsal, final readiness review) instead of as early as its links allow. A plan decision, saved
+   * with the plan; no effect without event dates.
+   */
+  finishBeforeEvent?: boolean;
 }
 
 export interface PlanWorkstream {
@@ -113,6 +119,7 @@ export const planActivitySchema = z.object({
     .nullable()
     .optional(),
   eventDay: z.number().int().min(1).max(60).nullable().optional(),
+  finishBeforeEvent: z.boolean().optional(),
 });
 
 export const planWorkstreamSchema = z.object({

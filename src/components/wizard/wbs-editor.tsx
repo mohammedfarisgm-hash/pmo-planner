@@ -345,6 +345,15 @@ function Row({ plan, a, canEdit, expanded, issues, onToggle, onChange, onOp }: R
               />
               Approval gate
             </label>
+            <label className="flex items-center gap-2">
+              <input
+                type="checkbox"
+                checked={!!a.finishBeforeEvent}
+                disabled={!canEdit || a.isGate}
+                onChange={(e) => onChange(a.id, { finishBeforeEvent: e.target.checked })}
+              />
+              As late as possible (finish just before Event Day 1)
+            </label>
           </div>
           <div className="space-y-2 sm:col-span-2">
             <div className="text-sm font-medium">Predecessors</div>

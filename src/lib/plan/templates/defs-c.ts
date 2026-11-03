@@ -471,7 +471,8 @@ export const TRAINING_PROGRAM: TemplateDef = {
           [2, 3, 5],
           "Learning Lead",
           "Prepared trainers",
-          ["Pilot session and content review"]
+          ["Pilot session and content review"],
+          { justInTime: true }
         ),
       ],
     },

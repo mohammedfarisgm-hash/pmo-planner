@@ -71,10 +71,16 @@ export const EVENT_CONFERENCE: TemplateDef = {
           "Logistics plan",
           ["Negotiate and sign venue contract"]
         ),
-        t("Venue set-up and technical rehearsal", G.E, [2, 3, 4], "Logistics Lead", "Venue ready", [
-          "Book catering, AV and equipment suppliers",
-          "Finalise agenda and run-of-show",
-        ]),
+        // As late as possible: the venue is set up and rehearsed in the working days just before the event, not weeks ahead.
+        t(
+          "Venue set-up and technical rehearsal",
+          G.E,
+          [2, 3, 4],
+          "Logistics Lead",
+          "Venue ready",
+          ["Book catering, AV and equipment suppliers", "Finalise agenda and run-of-show"],
+          { justInTime: true }
+        ),
       ],
     },
     {
@@ -141,10 +147,16 @@ export const EVENT_CONFERENCE: TemplateDef = {
     {
       name: "Event Delivery",
       tasks: [
-        t("Final readiness review", G.E, [1, 2, 2], "Project Manager", "Readiness checklist", [
-          "Venue set-up and technical rehearsal",
-          "Registration closes",
-        ]),
+        // Finishes with the rehearsal, just before the event (it reviews the last rehearsal day), not weeks before.
+        t(
+          "Final readiness review",
+          G.E,
+          [1, 2, 2],
+          "Project Manager",
+          "Readiness checklist",
+          ["Venue set-up and technical rehearsal|FF", "Registration closes"],
+          { justInTime: true }
+        ),
         // The event itself: one activity for each day it runs, held to that day (the timeline step adds or removes days to
         // match the event's dates). They come after Go-Live Approval.
         t("Execute Day 1", G.E, [1, 1, 1], "Programme Lead", "Event day 1 delivered", [], {
@@ -167,6 +179,15 @@ export const EVENT_CONFERENCE: TemplateDef = {
           [3, 5, 8],
           "Finance Partner",
           "Final accounts"
+        ),
+        // After the last event day: the venue is cleared and the hired equipment goes back.
+        t(
+          "Venue tear-down and equipment return",
+          G.C,
+          [1, 1, 2],
+          "Logistics Lead",
+          "Venue handed back and equipment returned",
+          ["Execute Day 2"]
         ),
       ],
     },
@@ -249,7 +270,9 @@ export const PRODUCT_LAUNCH: TemplateDef = {
           G.E,
           [5, 8, 12],
           "Marketing Lead",
-          "Teaser campaign delivered"
+          "Teaser campaign delivered",
+          ["^"],
+          { justInTime: true }
         ),
         t(
           "Launch day campaign execution",
@@ -293,13 +316,21 @@ export const PRODUCT_LAUNCH: TemplateDef = {
     {
       name: "Launch Control",
       tasks: [
-        t("Launch readiness review", G.M, [1, 2, 3], "Project Manager", "Go/no-go decision pack", [
-          "Complete quality assurance and acceptance testing",
-          "Regulatory and compliance checks",
-          "Build sales enablement materials and train sales",
-          "Prepare customer support playbooks and training",
-          "Set up order, billing and fulfilment processes",
-        ]),
+        t(
+          "Launch readiness review",
+          G.M,
+          [1, 2, 3],
+          "Project Manager",
+          "Go/no-go decision pack",
+          [
+            "Complete quality assurance and acceptance testing",
+            "Regulatory and compliance checks",
+            "Build sales enablement materials and train sales",
+            "Prepare customer support playbooks and training",
+            "Set up order, billing and fulfilment processes",
+          ],
+          { justInTime: true }
+        ),
         ms("Launch", G.E, "Project Sponsor", [
           "Launch readiness review",
           "Launch day campaign execution",
@@ -415,7 +446,8 @@ export const MARKETING_CAMPAIGN: TemplateDef = {
           [1, 2, 3],
           "Digital Marketing Lead",
           "Verified launch",
-          ["Localise and adapt assets by channel", "Set up channels, tracking and analytics"]
+          ["Localise and adapt assets by channel", "Set up channels, tracking and analytics"],
+          { justInTime: true }
         ),
         t(
           "Campaign live: run and optimise",

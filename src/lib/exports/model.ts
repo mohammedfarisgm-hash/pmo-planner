@@ -8,6 +8,7 @@ import type { ChangeRequestView, ChangeStatus } from "@/lib/change/view-types";
 import { isEventProjectType } from "@/lib/plan/project-types";
 import { riskLevel, LEVEL_LABELS, type RiskLevel } from "@/lib/risks/model";
 import { PROJECT_STATUS_LABELS, labelOf } from "@/lib/labels";
+import { isLevelOfEffort } from "@/lib/plan/standard";
 
 /**
  * The plain data every export is written from. One model, assembled once from the same loaders the screens
@@ -95,6 +96,8 @@ export interface ExportActivity {
   description: string;
   deliverable: string;
   kind: "summary" | "task" | "milestone" | "gate";
+  /** Change Control, Status Reporting: a level-of-effort task that runs from its start until the closure gate. */
+  levelOfEffort: boolean;
   isLeaf: boolean;
   status: string;
   percentComplete: number;
@@ -437,6 +440,7 @@ export function assembleExportModel(i: RawExportInputs): ExportModel {
       description: planOf.get(r.id)?.description ?? "",
       deliverable: planOf.get(r.id)?.deliverable ?? "",
       kind: r.kind,
+      levelOfEffort: isLevelOfEffort(planOf.get(r.id)),
       isLeaf: r.isLeaf,
       status: r.status,
       percentComplete: r.percentComplete,
