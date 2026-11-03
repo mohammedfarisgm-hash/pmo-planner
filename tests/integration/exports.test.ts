@@ -1,4 +1,4 @@
-import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import ExcelJS from "exceljs";
 import { parse } from "csv-parse/sync";
 import { prisma } from "@/lib/db/prisma";
@@ -18,6 +18,7 @@ import {
 import { ExportError, createExport, loadExportModel } from "@/server/exports";
 import { ForbiddenError } from "@/lib/auth/permissions";
 import { resetRateLimits } from "@/lib/ai/rate-limit";
+import { AIConfigError } from "@/lib/ai/errors";
 import { fixToday, resetClock } from "@/lib/clock";
 import { FORMULA_START } from "@/lib/exports/sanitize";
 import type { ChangeOp } from "@/lib/change/ops";
@@ -521,6 +522,24 @@ describe("PDF plan from a real project", () => {
   it("is refused to people without access", async () => {
     await expect(createExport(stranger, projectId, "pdf")).rejects.toBeInstanceOf(ForbiddenError);
     await expect(createExport(B, projectId, "pdf")).rejects.toBeInstanceOf(ForbiddenError);
+  });
+});
+
+describe("the deck and a misconfigured AI switch", () => {
+  it("AI_DEFAULT_PROVIDER=none in test mode gives the no-AI deck; outside test mode the export is refused, not quietly downgraded", async () => {
+    vi.stubEnv("AI_DEFAULT_PROVIDER", "none");
+    try {
+      const ok = await createExport(admin, projectId, "pptx");
+      expect(ok.body.length).toBeGreaterThan(1000);
+      // Outside test mode the same switch is an error that the export does not hide.
+      vi.stubEnv("VITEST", "");
+      vi.stubEnv("APP_E2E", "");
+      await expect(createExport(admin, projectId, "pptx")).rejects.toBeInstanceOf(AIConfigError);
+      // Formats with no AI part are not affected.
+      expect((await createExport(admin, projectId, "excel")).body.length).toBeGreaterThan(1000);
+    } finally {
+      vi.unstubAllEnvs();
+    }
   });
 });
 

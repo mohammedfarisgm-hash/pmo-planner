@@ -19,6 +19,7 @@ import { buildWorkbook } from "@/lib/exports/excel/excel";
 import { buildStatusDeck } from "@/lib/exports/pptx/status-deck";
 import { applyDecisionPhrasing, statusFacts, templateStatusText } from "@/lib/exports/status-facts";
 import { statusSummary, type StatusSummaryResult } from "@/lib/ai/capabilities/status-summary";
+import { AIConfigError } from "@/lib/ai/errors";
 import { buildPlanPdf } from "@/lib/exports/pdf/plan-document";
 import { buildMsProjectXml } from "@/lib/exports/msproject-xml/msproject";
 
@@ -130,6 +131,8 @@ async function deckSummary(
       projectId,
     });
   } catch (e) {
+    // A misconfigured AI setting (a test-only switch outside test mode) is not a failure to work around: say so.
+    if (e instanceof AIConfigError) throw e;
     console.error(
       "status summary failed, using the no-AI text:",
       e instanceof Error ? e.message : e

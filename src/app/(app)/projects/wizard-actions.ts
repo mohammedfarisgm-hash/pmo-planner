@@ -3,7 +3,7 @@
 import { redirect } from "next/navigation";
 import { requireActor } from "@/lib/auth/session";
 import { ForbiddenError } from "@/lib/auth/permissions";
-import { RateLimitError } from "@/lib/ai/errors";
+import { AIConfigError, RateLimitError } from "@/lib/ai/errors";
 import type { Plan } from "@/lib/plan/types";
 import type { StakeholderRow } from "@/lib/stakeholders/model";
 import {
@@ -40,6 +40,11 @@ function toError(e: unknown): ActionResult<never> {
       error: e.message === "Forbidden" ? "You do not have permission to do that." : e.message,
     };
   if (e instanceof RateLimitError) return { ok: false, error: e.message };
+  // A misconfigured AI setting is reported as it is (it has no secret in it), never as a generic failure.
+  if (e instanceof AIConfigError) {
+    console.error("AI configuration refused:", e.message);
+    return { ok: false, error: e.message };
+  }
   if (e instanceof StakeholderValidationError) return { ok: false, error: e.message };
   if (e instanceof PlanValidationError)
     return {

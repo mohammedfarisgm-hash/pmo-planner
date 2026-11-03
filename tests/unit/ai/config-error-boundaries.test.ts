@@ -1,0 +1,65 @@
+import { describe, expect, it, vi } from "vitest";
+import { AIConfigError } from "@/lib/ai/errors";
+
+// An AIConfigError (a test-only switch outside test mode) must reach the person as what it is. Every place that catches
+// errors around an AI call is either checked here or has no catch at all (docs/PROGRESS.md section 1s lists them).
+const MESSAGE = "AI_DEFAULT_PROVIDER=none is a test-only switch and is refused outside test mode.";
+
+vi.mock("@/lib/auth/auth", () => ({
+  auth: async () => ({ user: { id: "u1", organizationId: "o1", role: "ORG_ADMIN" } }),
+}));
+vi.mock("@/lib/auth/session", () => ({
+  requireActor: async () => ({ userId: "u1", organizationId: "o1", role: "ORG_ADMIN" }),
+}));
+vi.mock("@/server/wizard", async (original) => ({
+  ...(await original<typeof import("@/server/wizard")>()),
+  generateQuestions: vi.fn(async () => {
+    throw new AIConfigError(MESSAGE);
+  }),
+}));
+vi.mock("@/server/exports", async (original) => ({
+  ...(await original<typeof import("@/server/exports")>()),
+  createExport: vi.fn(async () => {
+    throw new AIConfigError(MESSAGE);
+  }),
+}));
+
+describe("the generation route", () => {
+  it("sends the refusal to the browser, not 'Generation failed. Please try again.'", async () => {
+    const { POST } = await import("@/app/api/wizard/generate/route");
+    const res = await POST(
+      new Request("http://localhost/api/wizard/generate", {
+        method: "POST",
+        body: JSON.stringify({ task: "questions", projectId: "p1" }),
+      })
+    );
+    const lines = (await res.text())
+      .trim()
+      .split("\n")
+      .map((l) => JSON.parse(l));
+    const last = lines.at(-1);
+    expect(last).toEqual({ type: "error", error: MESSAGE });
+  });
+});
+
+describe("the export download route", () => {
+  it("answers 503 with the refusal, not a generic 500", async () => {
+    const { GET } = await import("@/app/api/projects/[projectId]/export/[format]/route");
+    const res = await GET(
+      Object.assign(new Request("http://localhost/api/projects/p1/export/pptx"), {
+        nextUrl: new URL("http://localhost/api/projects/p1/export/pptx"),
+      }) as never,
+      { params: Promise.resolve({ projectId: "p1", format: "pptx" }) }
+    );
+    expect(res.status).toBe(503);
+    expect(await res.text()).toBe(MESSAGE);
+  });
+});
+
+describe("the wizard server action", () => {
+  it("returns the refusal as the error, not 'Something went wrong'", async () => {
+    const { generateQuestionsAction } = await import("@/app/(app)/projects/wizard-actions");
+    const r = await generateQuestionsAction("p1");
+    expect(r).toEqual({ ok: false, error: MESSAGE });
+  });
+});

@@ -474,6 +474,10 @@ Detailed history, decisions, known bugs and the next-phase starting point are in
 - **Owner roles are matched by function** (`sameRole` in `src/lib/stakeholders/roles.ts`), in "add missing owner roles" and in the default RACI; a role added gets `profileForOwnerRole`. The default RACI also consults the functions a topic touches (`TOPIC_INTEREST`). Details: docs/PROGRESS.md section 1r.
 - **Regexes written through `node -e` or a shell lose backslashes (`\b` becomes a backspace character):** write them with the editor tool.
 
+## 25d. Test-only switches
+
+- A switch that exists only for tests (`APP_FIXED_TODAY`, `AI_DEFAULT_PROVIDER=none`) takes effect only when `isTestMode()` (`src/lib/test-mode.ts`: Vitest or `APP_E2E=1`, never in production), and is REFUSED loudly outside it: an error on first use, plus a red banner in the app layout. `AI_DEFAULT_PROVIDER=none` gives the built-in templates in tests without touching `NODE_ENV`. `AIConfigError` must never be caught and turned into a template or a generic message (`runCapability`, `deckSummary` and the generation route let it through). Details: docs/PROGRESS.md section 1s.
+
 ## 24. Fixed-date feasibility (event projects)
 
 - With fixed event dates there is **no finish target**: the finish is calculated. The derived "requested finish" (F*) is internal only; never show or compare against it (`requestedFinish` is null in tracking/exports for such projects).

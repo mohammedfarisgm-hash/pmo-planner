@@ -7,12 +7,14 @@ import { requireActor } from "@/lib/auth/session";
 import { hasOrgPermission } from "@/lib/auth/permissions";
 import { getOrgSettings } from "@/server/org-settings";
 import { strayFixedClock } from "@/lib/clock";
+import { strayAiSwitch } from "@/lib/ai/config";
 import { ORG_ROLE_LABELS, labelOf } from "@/lib/labels";
 
 export default async function AppLayout({ children }: { children: React.ReactNode }) {
   const actor = await requireActor();
   const org = await getOrgSettings(actor);
   const stray = strayFixedClock();
+  const strayAi = strayAiSwitch();
   return (
     <div className="min-h-screen">
       {stray && (
@@ -23,6 +25,16 @@ export default async function AppLayout({ children }: { children: React.ReactNod
         >
           Warning: APP_FIXED_TODAY={stray} is set but is ignored (it only works in test mode). This
           server uses the real date. Remove it from the environment.
+        </div>
+      )}
+      {strayAi && (
+        <div
+          role="alert"
+          data-testid="test-ai-warning"
+          className="bg-red-700 px-6 py-2 text-sm font-semibold text-white"
+        >
+          Error: AI_DEFAULT_PROVIDER={strayAi} is a test-only switch and is refused here: every AI
+          feature will fail until it is removed from the environment or replaced by a real provider.
         </div>
       )}
       <header className="flex items-center justify-between border-b px-6 py-3">

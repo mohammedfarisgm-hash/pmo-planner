@@ -14,6 +14,8 @@
  * A fixed date must never reach a developer's or a customer's server: a stray `APP_FIXED_TODAY` is IGNORED outside test
  * mode (`strayFixedClock()` reports it so the app can show a warning), and `fixToday`/`setClock` throw outside it.
  */
+import { isTestMode } from "./test-mode";
+
 export type Day = string;
 
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
@@ -22,8 +24,7 @@ let override: (() => Date) | null = null;
 
 /** True only in test runs: under Vitest, or on the Playwright dev server (`APP_E2E=1`); never in production. */
 export function testClockAllowed(): boolean {
-  if (process.env.NODE_ENV === "production") return false;
-  return !!process.env.VITEST || process.env.APP_E2E === "1";
+  return isTestMode();
 }
 
 /** A fixed date is configured but test mode is off: it is ignored, and the app says so in a banner. */

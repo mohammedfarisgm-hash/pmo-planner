@@ -6,17 +6,21 @@ import { addMissingOwnerRoles, generateStakeholders } from "@/server/stakeholder
 import { generateRaci, generateRiskRegister, loadRaci, loadRisks } from "@/server/governance";
 import { commitSchedule, saveTimeline } from "@/server/schedule";
 import { resetRateLimits } from "@/lib/ai/rate-limit";
+import { testClockAllowed, fixToday, resetClock, todayDay } from "@/lib/clock";
+import { isTestMode } from "@/lib/test-mode";
 
 const tag = `tf${Date.now()}`;
 let orgId = "";
 let pm: Actor;
 let id = "";
 
-const originalEnv = process.env.NODE_ENV;
+const originalProvider = process.env.AI_DEFAULT_PROVIDER;
 
 beforeAll(async () => {
-  // Nothing configured in production: the built-in templates answer, never the Mock provider.
-  (process.env as Record<string, string>).NODE_ENV = "production";
+  // The test-only "no AI" switch: every capability answers with its built-in template, never the Mock provider. NODE_ENV
+  // is left alone, so this file is still in test mode and the fixed clock still works.
+  process.env.AI_DEFAULT_PROVIDER = "none";
+  fixToday("2026-10-31");
   const { organization, user } = await signupOrganization({
     name: "tfpm",
     email: `tfpm-${tag}@example.test`,
@@ -41,7 +45,9 @@ beforeAll(async () => {
 });
 
 afterAll(async () => {
-  (process.env as Record<string, string>).NODE_ENV = originalEnv as string;
+  if (originalProvider === undefined) delete process.env.AI_DEFAULT_PROVIDER;
+  else process.env.AI_DEFAULT_PROVIDER = originalProvider;
+  resetClock();
   await prisma.project.deleteMany({ where: { organizationId: orgId } });
   await prisma.organization.delete({ where: { id: orgId } }).catch(() => {});
   await prisma.$disconnect();
@@ -49,6 +55,21 @@ afterAll(async () => {
 
 const act = (name: string) => prisma.activity.findFirstOrThrow({ where: { projectId: id, name } });
 const SETUP = "Venue set-up and technical rehearsal";
+
+describe("this file's mode", () => {
+  it("is test mode with the template switch on: the clock guard still allows a fixed clock, and the plan is a template", async () => {
+    expect(process.env.NODE_ENV).not.toBe("production");
+    expect(isTestMode()).toBe(true);
+    expect(testClockAllowed()).toBe(true);
+    expect(todayDay()).toBe("2026-10-31"); // fixToday worked (it throws outside test mode)
+    expect(process.env.AI_DEFAULT_PROVIDER).toBe("none");
+    // The plan came from the built-in template, not from the Mock provider.
+    expect(await prisma.activity.count({ where: { projectId: id, name: SETUP } })).toBe(1);
+    expect(
+      await prisma.aIGenerationLog.count({ where: { organizationId: orgId, providerId: "MOCK" } })
+    ).toBe(0);
+  });
+});
 
 describe("as late as possible, stored with the plan", () => {
   it("the event template flags set-up and the readiness review, and nothing else", async () => {

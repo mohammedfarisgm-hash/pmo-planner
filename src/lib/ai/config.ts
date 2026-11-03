@@ -1,6 +1,8 @@
 import "server-only";
 import { prisma } from "@/lib/db/prisma";
 import { decryptJson } from "@/lib/crypto/encryption";
+import { isTestMode } from "@/lib/test-mode";
+import { AIConfigError } from "./errors";
 import type { AICapability } from "@prisma/client";
 import type { CapabilityId, Credentials, ProviderId, ProviderTarget } from "./types";
 
@@ -21,6 +23,30 @@ const DEFAULT_TIMEOUT_MS = 60_000;
 function env(name: string): string | undefined {
   const v = process.env[name];
   return v && v.trim() ? v.trim() : undefined;
+}
+
+/** The value of `AI_DEFAULT_PROVIDER` that means "no AI provider": test mode only. */
+export const AI_SWITCHED_OFF = "none";
+
+/**
+ * `AI_DEFAULT_PROVIDER=none` makes every capability use its built-in template, so a test gets the real template path
+ * without faking NODE_ENV. It is a TEST-ONLY switch, like `APP_FIXED_TODAY`: outside test mode (Vitest, or `APP_E2E=1`;
+ * never in production) it is REFUSED with an `AIConfigError` on the first AI use (not ignored, not turned into a
+ * template), and `strayAiSwitch()` lets the app show a red banner. Returns true when the switch is on and allowed.
+ */
+export function aiSwitchedOff(): boolean {
+  if (env("AI_DEFAULT_PROVIDER")?.toLowerCase() !== AI_SWITCHED_OFF) return false;
+  if (!isTestMode())
+    throw new AIConfigError(
+      "AI_DEFAULT_PROVIDER=none is a test-only switch (it turns the AI off) and is refused outside test mode. Remove it from the environment, or set a real provider (for example AI_DEFAULT_PROVIDER=ANTHROPIC with its key and model)."
+    );
+  return true;
+}
+
+/** The switch's value when it is set outside test mode (the warning banner), else null. */
+export function strayAiSwitch(): string | null {
+  const v = env("AI_DEFAULT_PROVIDER");
+  return v?.toLowerCase() === AI_SWITCHED_OFF && !isTestMode() ? v : null;
 }
 
 /** Providers configured purely through environment variables (self-hosting bootstrap). */
@@ -134,6 +160,8 @@ export interface ChainOptions {
  * An empty result means "no provider": callers fall back to built-in templates.
  */
 export async function resolveChain(opts: ChainOptions): Promise<ResolvedTarget[]> {
+  // The test-only "no AI" switch: no provider at all, so every capability answers with its built-in template.
+  if (aiSwitchedOff()) return [];
   const rows = await prisma.aIProviderConfig.findMany({
     where: { organizationId: opts.organizationId, enabled: true },
   });

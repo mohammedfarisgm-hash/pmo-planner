@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { auth } from "@/lib/auth/auth";
 import { ForbiddenError } from "@/lib/auth/permissions";
-import { RateLimitError } from "@/lib/ai/errors";
+import { AIConfigError, RateLimitError } from "@/lib/ai/errors";
 import { PROVIDER_IDS } from "@/lib/ai/types";
 import {
   generatePlan,
@@ -150,7 +150,11 @@ export async function POST(request: Request) {
         if (e instanceof ForbiddenError)
           send({ type: "error", error: "You do not have permission to do that." });
         else if (e instanceof RateLimitError) send({ type: "error", error: e.message });
-        else if (
+        // A misconfigured AI setting (a test-only switch outside test mode) says what is wrong, loudly, in the UI too.
+        else if (e instanceof AIConfigError) {
+          console.error("AI configuration refused:", e.message);
+          send({ type: "error", error: e.message });
+        } else if (
           e instanceof PlanValidationError ||
           e instanceof StakeholderValidationError ||
           e instanceof GovernanceError

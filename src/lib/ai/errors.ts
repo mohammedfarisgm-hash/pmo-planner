@@ -29,6 +29,18 @@ export class AIValidationError extends Error {
   }
 }
 
+/**
+ * The AI configuration is not acceptable (a test-only switch outside test mode). It is thrown from `resolveChain`, before
+ * any provider is tried, and nothing catches it: `runCapability` does NOT turn it into the built-in template, so a
+ * server started with the switch fails loudly on the first AI call instead of quietly running without AI.
+ */
+export class AIConfigError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "AIConfigError";
+  }
+}
+
 export class RateLimitError extends Error {
   constructor(
     public readonly scope: "user" | "org",

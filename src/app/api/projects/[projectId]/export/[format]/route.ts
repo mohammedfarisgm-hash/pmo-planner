@@ -1,6 +1,7 @@
 import type { NextRequest } from "next/server";
 import { auth } from "@/lib/auth/auth";
 import { ForbiddenError } from "@/lib/auth/permissions";
+import { AIConfigError } from "@/lib/ai/errors";
 import { contentDisposition } from "@/lib/exports/sanitize";
 import { ExportError, createExport, isExportFormat } from "@/server/exports";
 import type { Actor } from "@/server/accounts";
@@ -40,6 +41,11 @@ export async function GET(
   } catch (e) {
     if (e instanceof ForbiddenError) return new Response("Not found", { status: 404 });
     if (e instanceof ExportError) return new Response(e.message, { status: 400 });
+    // A misconfigured AI setting is a server problem that must be visible, not a generic failure.
+    if (e instanceof AIConfigError) {
+      console.error("AI configuration refused:", e.message);
+      return new Response(e.message, { status: 503 });
+    }
     console.error("export failed:", e);
     return new Response("The export could not be created.", { status: 500 });
   }
