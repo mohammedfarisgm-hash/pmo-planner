@@ -10,10 +10,17 @@ const select = "border-input bg-background h-9 w-full rounded-md border px-2 tex
 const ROLES = [
   ["RESPONSIBLE", "Responsible"],
   ["ACCOUNTABLE", "Accountable"],
+  ["ACCOUNTABLE_RESPONSIBLE", "Accountable and Responsible"],
   ["CONSULTED", "Consulted"],
   ["INFORMED", "Informed"],
 ] as const;
-const LETTER = { RESPONSIBLE: "R", ACCOUNTABLE: "A", CONSULTED: "C", INFORMED: "I" } as const;
+const LETTER = {
+  RESPONSIBLE: "R",
+  ACCOUNTABLE: "A",
+  ACCOUNTABLE_RESPONSIBLE: "A/R",
+  CONSULTED: "C",
+  INFORMED: "I",
+} as const;
 type Form = ChangeControlView["form"];
 export type GovernanceKind = "st-add" | "st-edit" | "st-remove" | "raci" | "approver";
 
@@ -343,7 +350,11 @@ function RemoveStakeholder({
   const [id, setId] = useState("");
   const gatesOf = (sid: string) => form.activities.filter((a) => a.approverStakeholderId === sid);
   const accountableOf = (sid: string) =>
-    form.raci.filter((c) => c.stakeholderId === sid && c.role === "ACCOUNTABLE").length;
+    form.raci.filter(
+      (c) =>
+        c.stakeholderId === sid &&
+        (c.role === "ACCOUNTABLE" || c.role === "ACCOUNTABLE_RESPONSIBLE")
+    ).length;
   return (
     <div className="space-y-2">
       <div className="flex flex-wrap items-end gap-2">

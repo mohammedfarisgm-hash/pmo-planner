@@ -325,17 +325,36 @@ describe("the real templates: all 13 project types", () => {
       });
 });
 
-describe("the one exception: execution days (Execute Day N) sit on their own day of the event", () => {
-  const plan = syncExecutionActivities(ensureStandardItems(templatePlan("CUSTOM")), 7).plan;
+describe("the one exception: pinned event-day activities (Execute Day N, and a tear-down held to the last day) sit on their own day of the event", () => {
+  const base = syncExecutionActivities(ensureStandardItems(templatePlan("CUSTOM")), 7).plan;
+  // The generic template's last closing activity is held to the last day of the event, like a tear-down.
+  const heldName = "Post-delivery review";
+  const plan = {
+    ...base,
+    activities: base.activities.map((x) =>
+      x.name === heldName ? { ...x, heldToLastEventDay: true } : x
+    ),
+  };
   const goLive = plan.activities.find((x) => x.standardKey === GATE_KEYS.golive)!.id;
   const exec = new Map(plan.activities.filter((x) => x.eventDay).map((x) => [x.id, x.eventDay!]));
+  const held = new Set(plan.activities.filter((x) => x.heldToLastEventDay).map((x) => x.id));
 
-  /** The ORACLE: only an execution activity may be on a non-working day, and then exactly on its event day. */
-  function assertOnlyExecutionDaysAreOffCalendar(r: ScheduleResult, spec: Spec, eventStart: Day) {
+  /**
+   * The ORACLE: only a pinned event-day activity may be on a non-working day, and then exactly on its day: an execution
+   * day on its own day of the event, a held activity on the last day.
+   */
+  function assertOnlyPinnedEventDaysAreOffCalendar(
+    r: ScheduleResult,
+    spec: Spec,
+    eventStart: Day,
+    eventFinish: Day
+  ) {
+    expect(held.size).toBe(1);
     for (const x of r.activities) {
       const n = exec.get(x.id);
       for (const d of [x.start, x.finish, x.lateStart, x.lateFinish]) {
-        if (n === undefined)
+        if (held.has(x.id)) expect(d, "the held activity").toBe(eventFinish);
+        else if (n === undefined)
           expect(oracleWorking(spec, d), `${x.id} is off the calendar on ${d}`).toBe(true);
         else expect(d, `execution day ${n}`).toBe(addCalendarDays(eventStart, n - 1));
       }
@@ -370,7 +389,7 @@ describe("the one exception: execution days (Execute Day N) sit on their own day
         bufferPct: 10,
         basis: "MOST_LIKELY",
       });
-      assertOnlyExecutionDaysAreOffCalendar(fit.schedule, spec, event.start);
+      assertOnlyPinnedEventDaysAreOffCalendar(fit.schedule, spec, event.start, event.finish);
       // The closing items still follow the working calendar, after the event.
       const closer = plan.activities.find((x) => x.standardKey === "FORMAL_CLOSURE")!;
       expect(fit.schedule.byId[closer.id].start > event.finish).toBe(true);

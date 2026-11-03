@@ -3,7 +3,14 @@ import { prisma } from "@/lib/db/prisma";
 import { signupOrganization, type Actor } from "@/server/accounts";
 import { createProjectFromIntake, generatePlan, loadPlan, savePlan } from "@/server/wizard";
 import { addMissingOwnerRoles, generateStakeholders } from "@/server/stakeholders";
-import { generateRaci, generateRiskRegister, loadRaci, loadRisks } from "@/server/governance";
+import {
+  generateCommsPlan,
+  generateRaci,
+  generateRiskRegister,
+  loadComms,
+  loadRaci,
+  loadRisks,
+} from "@/server/governance";
 import { commitSchedule, saveTimeline } from "@/server/schedule";
 import { resetRateLimits } from "@/lib/ai/rate-limit";
 import { testClockAllowed, fixToday, resetClock, todayDay } from "@/lib/clock";
@@ -183,7 +190,8 @@ describe("the built-in registers for the event template", () => {
     const owners = (name: string) => [
       ...new Set(rows.filter((r) => r.workstreamId === ws(name)).map((r) => r.ownerRole)),
     ];
-    expect(owners("Finance & Procurement")).toEqual(["Finance Partner"]);
+    // The register calls it "CFO / Finance": the risk owner takes the register's name.
+    expect(owners("Finance & Procurement")).toEqual(["CFO / Finance"]);
     expect(owners("Venue & Logistics")).toEqual(["Logistics Lead"]);
     // Topping up one emptied workstream must not add the project-level risks a second time.
     await prisma.risk.deleteMany({
@@ -200,5 +208,72 @@ describe("the built-in registers for the event template", () => {
     await generateRiskRegister(pm, id, { replace: true });
     const again = (await loadRisks(pm, id)).rows.map((r) => r.title.trim().toLowerCase());
     expect(new Set(again).size).toBe(again.length);
+  });
+});
+
+describe("default RACI, communication plan and tear-down for the event template", () => {
+  const rolesOn = async (activityName: string) => {
+    const a = await act(activityName);
+    const raci = await loadRaci(pm, id);
+    const name = new Map(
+      raci.stakeholders.map((s: { id: string; name: string }) => [s.id, s.name])
+    );
+    return Object.fromEntries(
+      raci.cells
+        .filter((c: { activityId: string }) => c.activityId === a.id)
+        .map((c: { stakeholderId: string; role: string }) => [name.get(c.stakeholderId), c.role])
+    ) as Record<string, string>;
+  };
+
+  it("an Execute Day: Logistics Lead R, Facilities C, vendors C, Sponsor / customers / partners I, one A", async () => {
+    const r = await rolesOn("Execute Day 1");
+    expect(r).toMatchObject({
+      "Logistics Lead": "RESPONSIBLE",
+      Facilities: "CONSULTED",
+      "External Vendors / Suppliers": "CONSULTED",
+      "Project Sponsor": "INFORMED",
+      "Customers / End Users": "INFORMED",
+      Partners: "INFORMED",
+    });
+    expect(
+      Object.values(r).filter((x) => x === "ACCOUNTABLE" || x === "ACCOUNTABLE_RESPONSIBLE")
+    ).toHaveLength(1);
+  });
+
+  it("the PM's documents: the PM is A/R and the Sponsor is Consulted; gates keep their approver as A; nothing is invalid", async () => {
+    for (const doc of [
+      "Stakeholder Register",
+      "Scope Statement",
+      "Work Breakdown Structure",
+      "Schedule & Budget Baseline",
+      "Risk Register",
+      "Communication Plan",
+      "Lessons Learned",
+    ]) {
+      const r = await rolesOn(doc);
+      expect(r["Project Manager"], doc).toBe("ACCOUNTABLE_RESPONSIBLE");
+      expect(r["Project Sponsor"], doc).toBe("CONSULTED");
+    }
+    const gate = await rolesOn("Plan Approval");
+    expect(Object.values(gate).filter((x) => x === "ACCOUNTABLE")).toHaveLength(1);
+    expect(gate["Steering Committee"]).toBe("ACCOUNTABLE");
+    expect((await loadRaci(pm, id)).violations).toEqual([]);
+  });
+
+  it("the communication plan has no row for the Project Manager", async () => {
+    await generateCommsPlan(pm, id);
+    const comms = await loadComms(pm, id);
+    const pmRow = comms.stakeholders.find((s: { name: string }) => s.name === "Project Manager");
+    expect(pmRow).toBeTruthy(); // the PM is in the register ...
+    expect(comms.rows.some((r) => r.stakeholderId === pmRow!.id)).toBe(false); // ... but not an audience
+    expect(comms.rows.some((r) => /project manager/i.test(r.audienceLabel))).toBe(false);
+    expect(comms.rows.length).toBeGreaterThan(8);
+  });
+
+  it("the tear-down is held to the last event day: Friday 5 Feb, a weekend day in this calendar", async () => {
+    const tear = await act("Venue tear-down and equipment return");
+    expect(tear.heldToLastEventDay).toBe(true);
+    expect(tear.plannedStart?.toISOString().slice(0, 10)).toBe("2027-02-05");
+    expect(tear.plannedFinish?.toISOString().slice(0, 10)).toBe("2027-02-05");
   });
 });

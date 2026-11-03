@@ -21,6 +21,8 @@ export type TaskDef = {
   eventDay?: number;
   /** "As late as possible": the work finishes on the working day before Event Day 1 (set-up, rehearsal, readiness review). */
   justInTime?: boolean;
+  /** Held to the last day of the event (tear-down): pinned like an "Execute Day N" activity. */
+  lastEventDay?: boolean;
 };
 
 export const G = {
@@ -38,7 +40,13 @@ export function t(
   owner: string,
   deliverable: string,
   deps: string[] = ["^"],
-  extra: { ms?: boolean; desc?: string; eventDay?: number; justInTime?: boolean } = {}
+  extra: {
+    ms?: boolean;
+    desc?: string;
+    eventDay?: number;
+    justInTime?: boolean;
+    lastEventDay?: boolean;
+  } = {}
 ): TaskDef {
   return { name, group, d, owner, deliverable, deps, ...extra };
 }
@@ -109,6 +117,7 @@ export function buildTemplatePlan(
         dependencies: [],
         ...(task.eventDay ? { eventDay: task.eventDay } : {}),
         ...(task.justInTime ? { finishBeforeEvent: true } : {}),
+        ...(task.lastEventDay ? { heldToLastEventDay: true } : {}),
       };
       if (byName.has(task.name)) throw new Error(`Template task name repeated: ${task.name}`);
       byName.set(task.name, a);

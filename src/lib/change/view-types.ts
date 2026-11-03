@@ -95,7 +95,7 @@ export interface ChangeControlView {
     raci: {
       activityId: string;
       stakeholderId: string;
-      role: "RESPONSIBLE" | "ACCOUNTABLE" | "CONSULTED" | "INFORMED";
+      role: "RESPONSIBLE" | "ACCOUNTABLE" | "ACCOUNTABLE_RESPONSIBLE" | "CONSULTED" | "INFORMED";
     }[];
     /** People a stakeholder can be linked to (only for those who can raise a request). */
     users: { id: string; name: string; email: string }[];

@@ -325,11 +325,16 @@ describe("risk register", () => {
 
 // -------------------------------------------------------------------------------------------
 describe("communication plan", () => {
-  it("generates an item for every stakeholder and for the project team", async () => {
+  it("generates an item for every stakeholder except the Project Manager, and for the project team", async () => {
     const r = await generateCommsPlan(pmA, projectId);
     expect(r.added).toBeGreaterThan(0);
     const c = await loadComms(pmA, projectId);
-    for (const s of c.stakeholders) expect(c.rows.some((x) => x.stakeholderId === s.id)).toBe(true);
+    // The Project Manager writes the plan: not an audience of it.
+    for (const s of c.stakeholders)
+      expect(
+        c.rows.some((x) => x.stakeholderId === s.id),
+        s.name
+      ).toBe(s.name !== "Project Manager");
     expect(c.rows.some((x) => x.stakeholderId === null && /team/i.test(x.audienceLabel))).toBe(
       true
     );

@@ -478,6 +478,13 @@ Detailed history, decisions, known bugs and the next-phase starting point are in
 
 - A switch that exists only for tests (`APP_FIXED_TODAY`, `AI_DEFAULT_PROVIDER=none`) takes effect only when `isTestMode()` (`src/lib/test-mode.ts`: Vitest or `APP_E2E=1`, never in production), and is REFUSED loudly outside it: an error on first use, plus a red banner in the app layout. `AI_DEFAULT_PROVIDER=none` gives the built-in templates in tests without touching `NODE_ENV`. `AIConfigError` must never be caught and turned into a template or a generic message (`runCapability`, `deckSummary` and the generation route let it through). Details: docs/PROGRESS.md section 1s.
 
+## 25e. Owner roles, RACI "A/R", communication audience, tear-down
+
+- **Owner role text must be a register name.** `alignOwnerRoles` (`src/server/owner-roles.ts`) renames activity and risk owner roles to the register entry that is the same function (`registerNameFor`, `sameRole`); call it after anything that changes the register or generates risks. A new generator that writes an owner role must be covered by `tests/integration/owner-roles.test.ts` (every owner role of every project type is a stakeholder).
+- **RACI has five roles.** `ACCOUNTABLE_RESPONSIBLE` ("A/R") is one person who does the work and answers for it. Never compare `role === "ACCOUNTABLE"` or `"RESPONSIBLE"` in rules: use `isAccountableRole` / `isResponsibleRole`. Default rules: the PM's documents (`isPmDocument`) are A/R for the PM; Execute Day N has its own pattern; gates keep their approver as A.
+- **The Project Manager is never an audience of the communication plan** (`isProjectManagerName`).
+- **`heldToLastEventDay`** pins an activity to the event's last day like an execution day (`applyEvent`); weekend tests allow "pinned event-day activities" only. Details: docs/PROGRESS.md section 1t.
+
 ## 24. Fixed-date feasibility (event projects)
 
 - With fixed event dates there is **no finish target**: the finish is calculated. The derived "requested finish" (F*) is internal only; never show or compare against it (`requestedFinish` is null in tracking/exports for such projects).

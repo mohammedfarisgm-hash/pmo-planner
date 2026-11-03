@@ -18,6 +18,7 @@ import {
 import type { CallMeta } from "@/lib/ai/capabilities/wizard";
 import type { ProviderId } from "@/lib/ai/types";
 import { quadrantFor, roleKey } from "@/lib/stakeholders/model";
+import { alignOwnerRoles } from "@/server/owner-roles";
 import {
   PROJECT_MANAGER_NAME,
   dedupeCells,
@@ -146,6 +147,7 @@ async function raciItems(projectId: string) {
       isGate: a.isGate,
       standardKey: a.standardKey,
       approverStakeholderId: a.approverStakeholderId,
+      eventDay: a.eventDay,
       workstreamId: a.workstreamId ?? "",
       workstreamName: wsName.get(a.workstreamId ?? "") ?? "",
       _w: wsOrder.get(a.workstreamId ?? "") ?? 9999,
@@ -506,6 +508,8 @@ export async function generateRiskRegister(
   const unique = dedupeRisksByTitle(merged).slice(0, MAX_RISKS);
   opts.onProgress?.("Saving the register...");
   await syncRisks(actor, project.id, unique, "ai-generation");
+  // A model's risk owners ("Finance Partner") take the register's names too.
+  await alignOwnerRoles(actor, project.id);
   return {
     added: res.data.length,
     source: res.source,

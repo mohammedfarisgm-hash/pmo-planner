@@ -95,12 +95,14 @@ test("RACI: generate, violations are highlighted live, click-to-cycle, persists"
   ).toBeVisible();
   await expect(page.locator('[data-testid="raci-row"][data-invalid="true"]')).toHaveCount(0);
 
-  // Cycling the Accountable cell away (A -> C -> I -> empty) leaves the row with no Accountable.
+  // Cycling the Accountable cell away (A -> A/R -> C -> I -> empty) leaves the row with no Accountable.
   const row = page.getByTestId("raci-row").first();
   const a = row.getByRole("button", { name: /: Accountable/ });
   const label = (await a.getAttribute("aria-label"))!.split(": Accountable")[0];
   const cell = row.locator(`button[aria-label^="${label}: "]`);
-  for (let i = 0; i < 3; i++) await cell.click();
+  // Click until the cell is empty (the cycle is A, A/R, C, I, empty): the condition, not a count.
+  for (let i = 0; i < 6 && !/no role/.test((await cell.getAttribute("aria-label")) ?? ""); i++)
+    await cell.click();
   await expect(cell).toHaveAttribute("aria-label", /no role/);
   await expect(row).toHaveAttribute("data-invalid", "true");
   await expect(row).toContainText("needs one Accountable person");
@@ -178,7 +180,10 @@ test("Communication plan: every stakeholder is covered and meetings sit on worki
   await page.getByRole("button", { name: "Generate communication plan" }).click();
   await expect(page.getByTestId("comm-row").first()).toBeVisible({ timeout: 60_000 });
 
-  const stakeholders = await prisma.stakeholder.count({ where: { projectId: id } });
+  // Everyone but the Project Manager (who writes the plan) is an audience, plus the project team.
+  const stakeholders = await prisma.stakeholder.count({
+    where: { projectId: id, NOT: { name: "Project Manager" } },
+  });
   expect(await page.getByTestId("comm-row").count()).toBeGreaterThanOrEqual(stakeholders + 1); // + project team
 
   await expect(page.getByTestId("meeting-timeline")).toBeVisible();

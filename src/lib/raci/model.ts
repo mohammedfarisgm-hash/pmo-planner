@@ -7,16 +7,24 @@ import { findRegisterRole } from "@/lib/stakeholders/roles";
  * editor, the server and the AI mapping. Rules from the spec: EXACTLY ONE Accountable and AT
  * LEAST ONE Responsible per activity, with violations flagged.
  *
- * A stakeholder holds ONE role per activity (the database enforces it), so the person who is
- * Accountable cannot also be listed as Responsible for the same activity.
+ * A stakeholder holds ONE role per activity (the database enforces it). A person who both does the work and answers
+ * for it holds the combined role ACCOUNTABLE_RESPONSIBLE ("A/R"), which counts as the one Accountable AND as a
+ * Responsible person. Two different people on an activity are plain ACCOUNTABLE and RESPONSIBLE.
  */
 
-export const RACI_ROLES = ["RESPONSIBLE", "ACCOUNTABLE", "CONSULTED", "INFORMED"] as const;
+export const RACI_ROLES = [
+  "RESPONSIBLE",
+  "ACCOUNTABLE",
+  "ACCOUNTABLE_RESPONSIBLE",
+  "CONSULTED",
+  "INFORMED",
+] as const;
 export type RaciRole = (typeof RACI_ROLES)[number];
 
-export const RACI_LETTER: Record<RaciRole, "R" | "A" | "C" | "I"> = {
+export const RACI_LETTER: Record<RaciRole, "R" | "A" | "A/R" | "C" | "I"> = {
   RESPONSIBLE: "R",
   ACCOUNTABLE: "A",
+  ACCOUNTABLE_RESPONSIBLE: "A/R",
   CONSULTED: "C",
   INFORMED: "I",
 };
@@ -24,13 +32,28 @@ export const RACI_LETTER: Record<RaciRole, "R" | "A" | "C" | "I"> = {
 export const RACI_LABEL: Record<RaciRole, string> = {
   RESPONSIBLE: "Responsible",
   ACCOUNTABLE: "Accountable",
+  ACCOUNTABLE_RESPONSIBLE: "Accountable and Responsible",
   CONSULTED: "Consulted",
   INFORMED: "Informed",
 };
 
-const CYCLE: (RaciRole | null)[] = [null, "RESPONSIBLE", "ACCOUNTABLE", "CONSULTED", "INFORMED"];
+/** The role counts as THE Accountable person of the activity (A, or A/R). */
+export const isAccountableRole = (r: RaciRole | null | undefined): boolean =>
+  r === "ACCOUNTABLE" || r === "ACCOUNTABLE_RESPONSIBLE";
+/** The role counts as a Responsible person (R, or A/R). */
+export const isResponsibleRole = (r: RaciRole | null | undefined): boolean =>
+  r === "RESPONSIBLE" || r === "ACCOUNTABLE_RESPONSIBLE";
 
-/** Click-to-cycle: empty, R, A, C, I, then back to empty. */
+const CYCLE: (RaciRole | null)[] = [
+  null,
+  "RESPONSIBLE",
+  "ACCOUNTABLE",
+  "ACCOUNTABLE_RESPONSIBLE",
+  "CONSULTED",
+  "INFORMED",
+];
+
+/** Click-to-cycle: empty, R, A, A/R, C, I, then back to empty. */
 export function nextRole(current: RaciRole | null): RaciRole | null {
   return CYCLE[(CYCLE.indexOf(current) + 1) % CYCLE.length];
 }
@@ -86,8 +109,8 @@ export function validateRaci(
   const out: RaciViolation[] = [];
   for (const a of activities) {
     const mine = byActivity.get(a.id) ?? [];
-    const accountable = mine.filter((c) => c.role === "ACCOUNTABLE").length;
-    const responsible = mine.filter((c) => c.role === "RESPONSIBLE").length;
+    const accountable = mine.filter((c) => isAccountableRole(c.role)).length;
+    const responsible = mine.filter((c) => isResponsibleRole(c.role)).length;
     const label = `${a.wbsCode} ${a.name}`.trim();
     if (accountable === 0)
       out.push({
@@ -133,10 +156,10 @@ export function setRole(
   let next = cells.filter(
     (c) => !(c.activityId === activityId && c.stakeholderId === stakeholderId)
   );
-  if (role === "ACCOUNTABLE")
+  if (isAccountableRole(role))
     // The previous Accountable person becomes Responsible rather than silently losing their part.
     next = next.map((c) =>
-      c.activityId === activityId && c.role === "ACCOUNTABLE"
+      c.activityId === activityId && isAccountableRole(c.role)
         ? { ...c, role: "RESPONSIBLE" as const }
         : c
     );
@@ -161,7 +184,25 @@ export interface RaciWorkItem extends RaciActivity {
   standardKey: string | null;
   /** Gate approver chosen in the schedule step, if any. */
   approverStakeholderId: string | null;
+  /** "Execute Day N": this activity is a day of the event. */
+  eventDay?: number | null;
 }
+
+/**
+ * The Project Manager's own documents: the PM is both Accountable and Responsible (A/R), the Sponsor (or, without one,
+ * the Steering Committee) is Consulted. Gates keep their approver as Accountable.
+ */
+const PM_DOCUMENT_KEYS: readonly string[] = [
+  "STAKEHOLDER_REGISTER",
+  "SCOPE_STATEMENT",
+  "WBS",
+  "BASELINES",
+  "RISK_REGISTER",
+  "COMM_PLAN",
+  "LESSONS_LEARNED",
+];
+export const isPmDocument = (item: Pick<RaciWorkItem, "isGate" | "standardKey">) =>
+  !item.isGate && !!item.standardKey && PM_DOCUMENT_KEYS.includes(item.standardKey);
 
 export const PROJECT_MANAGER_NAME = "Project Manager";
 const SPONSOR_NAME = "Project Sponsor";
@@ -263,7 +304,44 @@ export function defaultRaciFor(
       out.push({ activityId: item.id, stakeholderId, role });
       return true;
     };
+    // The functions the work touches are consulted or informed: Legal on contracts, Finance on budget and payments,
+    // Facilities on the venue, vendors on supplier work.
+    const addTopics = () => {
+      let extra = 0;
+      for (const rule of TOPIC_INTEREST) {
+        if (extra >= MAX_TOPIC_CELLS) break;
+        if (!rule.test.test(item.name)) continue;
+        const who = pick(stakeholders, rule.who);
+        if (who && add(who.id, rule.role)) extra++;
+      }
+    };
+
+    // The Project Manager's documents: A/R for the PM, the Sponsor (or Steering Committee) Consulted.
+    if (pm && isPmDocument(item)) {
+      add(pm.id, "ACCOUNTABLE_RESPONSIBLE");
+      add((sponsor ?? pick(stakeholders, "Steering Committee"))?.id, "CONSULTED");
+      addTopics();
+      continue;
+    }
+
     const owner = item.ownerRole.trim() ? pick(stakeholders, item.ownerRole) : undefined;
+
+    // A day of the event: logistics does it, the PM answers for it, and everyone it touches is consulted or informed.
+    if (item.eventDay && !item.isGate) {
+      const r = pick(stakeholders, "Logistics Lead") ?? owner ?? pm ?? stakeholders[0];
+      add(r?.id, "RESPONSIBLE");
+      const a = [...accountableCandidates(stakeholders), ...stakeholders].find(
+        (s) => s && s.id !== r?.id
+      );
+      add(a?.id, "ACCOUNTABLE");
+      add(pick(stakeholders, "Facilities")?.id, "CONSULTED");
+      add(pick(stakeholders, "External Vendors / Suppliers")?.id, "CONSULTED");
+      add(sponsor?.id, "INFORMED");
+      add(pick(stakeholders, "Customers / End Users")?.id, "INFORMED");
+      add(pick(stakeholders, "Partners")?.id, "INFORMED");
+      continue;
+    }
+
     const responsible = item.isGate ? (pm ?? owner) : (owner ?? pm);
     const approver = item.approverStakeholderId
       ? stakeholders.find((s) => s.id === item.approverStakeholderId)
@@ -292,17 +370,7 @@ export function defaultRaciFor(
         .filter((s) => s.quadrant === "KEEP_INFORMED" && !used.has(s.id))
         .slice(0, 3)
         .forEach((s) => add(s.id, "INFORMED"));
-    // The functions the work touches are consulted or informed: Legal on contracts, Finance on budget and payments,
-    // Facilities on the venue, vendors on supplier work.
-    if (!item.isGate) {
-      let extra = 0;
-      for (const rule of TOPIC_INTEREST) {
-        if (extra >= MAX_TOPIC_CELLS) break;
-        if (!rule.test.test(item.name)) continue;
-        const who = pick(stakeholders, rule.who);
-        if (who && add(who.id, rule.role)) extra++;
-      }
-    }
+    if (!item.isGate) addTopics();
   }
   return out;
 }
@@ -328,17 +396,20 @@ export function completeRaci(
   for (const item of items) {
     const label = `${item.wbsCode} ${item.name}`.trim();
     const def = fallback.filter((c) => c.activityId === item.id);
-    const defId = (role: RaciRole) => def.find((c) => c.role === role)?.stakeholderId;
+    const defId = (role: "RESPONSIBLE" | "ACCOUNTABLE") =>
+      def.find((c) =>
+        role === "RESPONSIBLE" ? isResponsibleRole(c.role) : isAccountableRole(c.role)
+      )?.stakeholderId;
 
-    const accountable = mineOf(item.id).filter((c) => c.role === "ACCOUNTABLE");
+    const accountable = mineOf(item.id).filter((c) => isAccountableRole(c.role));
     if (accountable.length > 1) {
       // Keep the first Accountable; the others were doing the work too, so they become Responsible.
       for (const extra of accountable.slice(1))
         next = setRole(next, item.id, extra.stakeholderId, "RESPONSIBLE");
       repairs.push(`${label}: kept one Accountable person.`);
     }
-    if (!mineOf(item.id).some((c) => c.role === "RESPONSIBLE")) {
-      const a = mineOf(item.id).find((c) => c.role === "ACCOUNTABLE")?.stakeholderId;
+    if (!mineOf(item.id).some((c) => isResponsibleRole(c.role))) {
+      const a = mineOf(item.id).find((c) => isAccountableRole(c.role))?.stakeholderId;
       // Never the Sponsor for ordinary work unless nobody else is left.
       const who = [
         defId("RESPONSIBLE"),
@@ -351,10 +422,10 @@ export function completeRaci(
         repairs.push(`${label}: added a Responsible person.`);
       }
     }
-    if (!mineOf(item.id).some((c) => c.role === "ACCOUNTABLE")) {
+    if (!mineOf(item.id).some((c) => isAccountableRole(c.role))) {
       const responsible = new Set(
         mineOf(item.id)
-          .filter((c) => c.role === "RESPONSIBLE")
+          .filter((c) => isResponsibleRole(c.role))
           .map((c) => c.stakeholderId)
       );
       const who = [
@@ -403,7 +474,7 @@ export function applyOwnerPolicy(
     if (isApprovalLevel(item)) {
       // A gate or the charter: the Sponsor (or the chosen approver) stands behind it and the Project Manager prepares it.
       // The Sponsor is not the one doing the work, so a Responsible Sponsor here is put right too.
-      if (sponsorRole !== "RESPONSIBLE") continue;
+      if (!isResponsibleRole(sponsorRole)) continue;
       reset.add(item.id);
       repairs.push(
         `${`${item.wbsCode} ${item.name}`.trim()}: the Sponsor approves, the Project Manager prepares.`
@@ -412,10 +483,10 @@ export function applyOwnerPolicy(
     }
     // Work the plan gives to the Sponsor is the Sponsor's to do.
     if (roleKey(item.ownerRole) === roleKey(SPONSOR_NAME)) continue;
-    if (sponsorRole !== "RESPONSIBLE" && sponsorRole !== "ACCOUNTABLE") continue;
+    if (!isResponsibleRole(sponsorRole) && !isAccountableRole(sponsorRole)) continue;
     const better = defaults
       .filter((c) => c.activityId === item.id)
-      .some((c) => c.role === "ACCOUNTABLE" && c.stakeholderId !== sponsor.id);
+      .some((c) => isAccountableRole(c.role) && c.stakeholderId !== sponsor.id);
     // Accountable is fine when there is nobody better; Responsible never is.
     if (sponsorRole === "ACCOUNTABLE" && !better) continue;
     reset.add(item.id);

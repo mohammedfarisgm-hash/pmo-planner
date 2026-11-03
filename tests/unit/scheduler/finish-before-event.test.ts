@@ -144,7 +144,7 @@ describe("as late as possible before the event", () => {
   it("nothing lands on a weekend day because of it", () => {
     const { fit } = run();
     for (const a of plan.activities) {
-      if (a.eventDay) continue; // execution days are the one exception
+      if (a.eventDay || a.heldToLastEventDay) continue; // pinned event-day activities are the one exception
       const s = fit.schedule.byId[a.id];
       for (const d of [s.start, s.finish])
         expect([5, 6]).not.toContain(new Date(`${d}T00:00:00Z`).getUTCDay());
@@ -213,9 +213,11 @@ describe("other templates: event-relative work", () => {
   }
 });
 
-describe("tear-down after the last event day", () => {
+describe("tear-down on the last event day", () => {
   const TEAR = "Venue tear-down and equipment return";
-  it("the event template has it, after every execution day, for any length of event", () => {
+  const lastDayOf = (event: { start: string; finish: string }) => event.finish;
+
+  it("the event template holds it to the last event day, for any length of event, with no link to the programme days", () => {
     for (const days of [1, 2, 5]) {
       const p = syncExecutionActivities(
         ensureStandardItems(templatePlan("EVENT_CONFERENCE")),
@@ -223,17 +225,36 @@ describe("tear-down after the last event day", () => {
       ).plan;
       const tear = p.activities.find((a) => a.name === TEAR)!;
       expect(tear, `${days} days`).toBeTruthy();
+      expect(tear.heldToLastEventDay).toBe(true);
       const exec = p.activities.filter((a) => a.eventDay).map((a) => a.id);
       expect(exec).toHaveLength(days);
-      for (const id of exec) expect(tear.dependencies.map((d) => d.predecessorId)).toContain(id);
+      // It happens ON the last day: it does not wait for the execution days through a link (that pushed it past the weekend).
+      for (const id of exec)
+        expect(tear.dependencies.map((d) => d.predecessorId)).not.toContain(id);
     }
   });
 
-  it("it is scheduled after the last event day, and is not critical", () => {
-    const { fit } = run();
+  it("it is dated on the last event day (a Friday, a weekend day here), not pushed to the next working day", () => {
+    const { fit } = run(); // Thursday 4 and Friday 5 Feb; the weekend is Friday and Saturday
     const tear = fit.schedule.byId[idOf(TEAR)];
-    expect(tear.start > "2027-02-05").toBe(true);
-    expect(tear.isCritical).toBe(false);
+    expect(tear.start).toBe(lastDayOf(THU_EVENT));
+    expect(tear.finish).toBe(lastDayOf(THU_EVENT));
+  });
+
+  it("with a longer or a one-day event it follows the new last day", () => {
+    for (const ev of [
+      { start: "2027-02-04", finish: "2027-02-04" }, // Thursday only: a working day
+      { start: "2027-02-04", finish: "2027-02-07" }, // Thursday to Sunday
+    ]) {
+      const { fit } = run(ev);
+      expect(fit.schedule.byId[idOf(TEAR)].start, JSON.stringify(ev)).toBe(ev.finish);
+    }
+  });
+
+  it("it is after the programme: the closing items still follow the working calendar, after the event", () => {
+    const { fit } = run();
+    const survey = fit.schedule.byId[idOf("Post-event survey and report")];
+    expect(survey.start > "2027-02-05").toBe(true);
   });
 
   it("the closure sign-off waits for it", () => {

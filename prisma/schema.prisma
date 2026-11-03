@@ -70,6 +70,8 @@ enum ActivityStatus {
 enum RaciRole {
   RESPONSIBLE
   ACCOUNTABLE
+  // The same person does the work and answers for it (shown "A/R"); counts as the one Accountable and as a Responsible.
+  ACCOUNTABLE_RESPONSIBLE
   CONSULTED
   INFORMED
 }
@@ -442,6 +444,8 @@ model Activity {
   eventDay              Int?
   // "As late as possible": the work finishes just before Event Day 1 (set-up, rehearsal, final readiness review).
   finishBeforeEvent     Boolean      @default(false)
+  // Held to the LAST day of the event, like an "Execute Day N" activity (tear-down), so a weekend does not push it later.
+  heldToLastEventDay    Boolean      @default(false)
 
   plannedStart    DateTime?
   plannedFinish   DateTime?

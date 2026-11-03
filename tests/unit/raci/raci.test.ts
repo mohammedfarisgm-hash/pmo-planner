@@ -54,16 +54,17 @@ const cell = (activityId: string, stakeholderId: string, role: RaciRole): RaciCe
 });
 
 describe("click to cycle", () => {
-  it("goes empty, R, A, C, I and back to empty", () => {
+  it("goes empty, R, A, A/R, C, I and back to empty", () => {
     const seq: (RaciRole | null)[] = [];
     let cur: RaciRole | null = null;
-    for (let i = 0; i < 6; i++) {
+    for (let i = 0; i < 7; i++) {
       cur = nextRole(cur);
       seq.push(cur);
     }
     expect(seq).toEqual([
       "RESPONSIBLE",
       "ACCOUNTABLE",
+      "ACCOUNTABLE_RESPONSIBLE",
       "CONSULTED",
       "INFORMED",
       null,

@@ -371,6 +371,7 @@ async function evaluate(
     isGate: a.isGate,
     standardKey: a.standardKey,
     approverStakeholderId: approvers.get(a.id) ?? null,
+    eventDay: a.eventDay ?? null,
   }));
   const cells0 = gov.cells;
   const filled = completeRaci(items, raciStakeholders, cells0);
@@ -384,7 +385,7 @@ async function evaluate(
         .map((c) => stName.get(c.stakeholderId) ?? "?")
         .join(", ");
     repairs.push(
-      `${label(it)}: Responsible ${who("RESPONSIBLE") || "nobody"}, Accountable ${who("ACCOUNTABLE") || "nobody"} (filled in from the default RACI).`
+      `${label(it)}: Responsible ${[who("RESPONSIBLE"), who("ACCOUNTABLE_RESPONSIBLE")].filter(Boolean).join(", ") || "nobody"}, Accountable ${[who("ACCOUNTABLE"), who("ACCOUNTABLE_RESPONSIBLE")].filter(Boolean).join(", ") || "nobody"} (filled in from the default RACI).`
     );
   }
   const violations = validateRaci(items, filled.cells);
@@ -1055,6 +1056,7 @@ export async function approveChangeRequest(
               approverStakeholderId: approver,
               eventDay: a.eventDay ?? null,
               finishBeforeEvent: !!a.finishBeforeEvent,
+              heldToLastEventDay: !!a.heldToLastEventDay,
             },
           });
       }

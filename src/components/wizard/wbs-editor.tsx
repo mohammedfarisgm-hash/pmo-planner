@@ -354,6 +354,15 @@ function Row({ plan, a, canEdit, expanded, issues, onToggle, onChange, onOp }: R
               />
               As late as possible (finish just before Event Day 1)
             </label>
+            <label className="flex items-center gap-2">
+              <input
+                type="checkbox"
+                checked={!!a.heldToLastEventDay}
+                disabled={!canEdit || a.isGate}
+                onChange={(e) => onChange(a.id, { heldToLastEventDay: e.target.checked })}
+              />
+              On the last event day (like an Execute Day)
+            </label>
           </div>
           <div className="space-y-2 sm:col-span-2">
             <div className="text-sm font-medium">Predecessors</div>

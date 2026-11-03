@@ -2,6 +2,7 @@ import type { GenerateCommPlanOutput } from "@/lib/ai/schema/comms";
 import {
   MEETING_FREQUENCIES,
   PROJECT_TEAM_ITEM,
+  isProjectManagerName,
   newCommId,
   templateCommFor,
   type CommRowInput,
@@ -29,8 +30,17 @@ export function commsFromAI(
   const rows: CommRowInput[] = [];
   const seen = new Set<string>();
   let unknown = 0;
+  let leftOut = 0;
   for (const i of output.items) {
     const stakeholderId = i.stakeholder ? (stakeholderKeys.get(i.stakeholder) ?? null) : null;
+    // The Project Manager is not an audience of their own plan.
+    if (
+      isProjectManagerName(i.audience) ||
+      stakeholders.some((s) => s.id === stakeholderId && isProjectManagerName(s.name))
+    ) {
+      leftOut++;
+      continue;
+    }
     if (i.stakeholder && !stakeholderId) unknown++;
     const key = `${stakeholderId ?? i.audience.toLowerCase()}|${i.format.toLowerCase()}|${i.frequency}`;
     if (seen.has(key)) continue;
@@ -54,7 +64,8 @@ export function commsFromAI(
     );
 
   const covered = new Set(rows.map((r) => r.stakeholderId).filter((v): v is string => !!v));
-  const missing = stakeholders.filter((s) => !covered.has(s.id));
+  if (leftOut) notes.push("Left out the Project Manager: the plan is theirs, not an audience.");
+  const missing = stakeholders.filter((s) => !covered.has(s.id) && !isProjectManagerName(s.name));
   for (const s of missing) rows.push(templateCommFor(s));
   if (missing.length)
     notes.push(

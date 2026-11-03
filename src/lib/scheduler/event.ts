@@ -98,6 +98,9 @@ export function applyEvent(input: {
       const day = addCalendarDays(event.start, a.eventDay - 1);
       return { ...a, eventPin: day, fixedDay: day };
     }
+    // Held to the last day of the event (tear-down): on that day, even a Friday, a Saturday or a holiday.
+    if (a.heldToLastEventDay && !a.protected)
+      return { ...a, eventPin: event.finish, fixedDay: event.finish };
     return {
       ...a,
       eventPin: a.protected || a.closing ? afterEvent : hasExecutionDays ? null : event.start,

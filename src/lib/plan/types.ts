@@ -71,6 +71,11 @@ export interface PlanActivity {
    * with the plan; no effect without event dates.
    */
   finishBeforeEvent?: boolean;
+  /**
+   * Held to the LAST day of the event, like an "Execute Day N" activity (tear-down): it happens on that day, after the
+   * programme, even when it is a weekend day, instead of being pushed to the next working day.
+   */
+  heldToLastEventDay?: boolean;
 }
 
 export interface PlanWorkstream {
@@ -120,6 +125,7 @@ export const planActivitySchema = z.object({
     .optional(),
   eventDay: z.number().int().min(1).max(60).nullable().optional(),
   finishBeforeEvent: z.boolean().optional(),
+  heldToLastEventDay: z.boolean().optional(),
 });
 
 export const planWorkstreamSchema = z.object({

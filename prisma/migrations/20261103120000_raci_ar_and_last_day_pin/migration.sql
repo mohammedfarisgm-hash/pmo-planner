@@ -1,0 +1,5 @@
+-- AlterEnum
+ALTER TYPE "RaciRole" ADD VALUE 'ACCOUNTABLE_RESPONSIBLE';
+
+-- AlterTable
+ALTER TABLE "Activity" ADD COLUMN     "heldToLastEventDay" BOOLEAN NOT NULL DEFAULT false;

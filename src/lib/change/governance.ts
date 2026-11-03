@@ -1,6 +1,6 @@
 import type { Plan } from "@/lib/plan/types";
 import { isNewId } from "@/lib/plan/ops";
-import { RACI_LETTER, setRole, type RaciCell } from "@/lib/raci/model";
+import { RACI_LETTER, isAccountableRole, setRole, type RaciCell } from "@/lib/raci/model";
 import {
   MAX_STAKEHOLDERS,
   roleKey,
@@ -191,7 +191,8 @@ export function applyGovernanceOps(
             `Change ${n}: only stakeholders that are already in the register can be removed.`
           );
         for (const c of cells)
-          if (c.stakeholderId === id && c.role === "ACCOUNTABLE") lostAccountable.add(c.activityId);
+          if (c.stakeholderId === id && isAccountableRole(c.role))
+            lostAccountable.add(c.activityId);
         removed.push({ id, name: nameOf(id) });
         summary.push(`Remove stakeholder "${nameOf(id)}"`);
         sts = sts.filter((s) => s.id !== id);
@@ -240,7 +241,7 @@ export function applyGovernanceOps(
     if (
       actById.has(actId) &&
       !parents.has(actId) &&
-      !cells.some((c) => c.activityId === actId && c.role === "ACCOUNTABLE")
+      !cells.some((c) => c.activityId === actId && isAccountableRole(c.role))
     )
       accountableProblems.push(label(actId));
   const few = (list: string[]) =>

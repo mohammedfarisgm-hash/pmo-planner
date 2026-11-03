@@ -305,6 +305,7 @@ export function planFromRows(
         : null,
       eventDay: a.eventDay,
       finishBeforeEvent: a.finishBeforeEvent,
+      heldToLastEventDay: a.heldToLastEventDay,
       dependencies: a.predecessors.map((d) => ({
         predecessorId: d.predecessorId,
         type: d.type,
@@ -435,6 +436,7 @@ export async function savePlan(
         ...(opts.trustEventDays ? { eventDay: a.eventDay ?? null } : {}),
         // A plan decision ("as late as possible"): a payload that leaves it out leaves the stored value alone.
         ...(a.finishBeforeEvent !== undefined ? { finishBeforeEvent: a.finishBeforeEvent } : {}),
+        ...(a.heldToLastEventDay !== undefined ? { heldToLastEventDay: a.heldToLastEventDay } : {}),
         // Left out of the payload = leave the stored constraint alone; null = remove it.
         ...(a.startNoEarlierThan !== undefined
           ? {
@@ -592,6 +594,7 @@ async function savePlanTrusted(actor: Actor, projectId: string, plan: Plan) {
           standardKey: a.standardKey,
           eventDay: a.eventDay ?? null,
           finishBeforeEvent: !!a.finishBeforeEvent,
+          heldToLastEventDay: !!a.heldToLastEventDay,
           order: i,
         },
       });

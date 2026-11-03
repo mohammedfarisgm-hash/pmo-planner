@@ -27,6 +27,7 @@ import { onlyNewRoles } from "@/lib/stakeholders/suggest";
 import { PROJECT_MANAGER_NAME } from "@/lib/raci/model";
 import { roleKey, newStakeholderId } from "@/lib/stakeholders/model";
 import { findRegisterRole, profileForOwnerRole, sameRole } from "@/lib/stakeholders/roles";
+import { alignOwnerRoles } from "@/server/owner-roles";
 import type { Actor } from "@/server/accounts";
 
 /**
@@ -138,7 +139,11 @@ export async function addMissingOwnerRoles(actor: Actor, projectId: string) {
     orderBy: [...ORDER],
   });
   const missing = await missingOwnerRoles(project.id, rows);
-  if (missing.length === 0) return { added: [] as string[] };
+  if (missing.length === 0) {
+    // Nothing to add, but a role the register has under another name still takes the register's name.
+    await alignOwnerRoles(actor, project.id);
+    return { added: [] as string[] };
+  }
   const threshold = await thresholdOf(actor.organizationId);
   const existing = rows.map((r) => toRow(r, threshold));
   const fresh = missing.map((role) => {
@@ -170,6 +175,8 @@ export async function addMissingOwnerRoles(actor: Actor, projectId: string) {
     ],
     { auditAction: "add missing owner roles" }
   );
+  // The plan's owner roles take the register's names, so the plan and the register agree.
+  await alignOwnerRoles(actor, project.id);
   return { added: missing };
 }
 
@@ -314,6 +321,7 @@ export async function generateStakeholders(
   );
   opts.onProgress?.("Saving the register...");
   await syncRegister(actor, projectId, [...current, ...fresh], { auditAction: "ai-suggestion" });
+  await alignOwnerRoles(actor, projectId);
   return {
     source: res.source,
     notice: res.notice ?? null,

@@ -7,7 +7,7 @@ import {
   type Day,
   type WorkCalendar,
 } from "@/lib/scheduler/calendar";
-import type { Quadrant } from "@/lib/stakeholders/model";
+import { roleKey, type Quadrant } from "@/lib/stakeholders/model";
 
 /**
  * Communication plan: what each stakeholder or group needs to hear, in what form, how often, over
@@ -118,6 +118,13 @@ export function meetingDates(
 // Template fallback, generated from the stakeholder quadrants
 // ---------------------------------------------------------------------------------------------
 
+/**
+ * The Project Manager writes and runs the communication plan, so the PM is never an audience of it. (The project team,
+ * which the PM leads, has its own weekly meeting.)
+ */
+export const isProjectManagerName = (name: string): boolean =>
+  roleKey(name) === roleKey("Project Manager");
+
 export interface CommStakeholder {
   id: string;
   name: string;
@@ -219,7 +226,10 @@ export const PROJECT_TEAM_ITEM: Omit<CommRowInput, "id"> = {
  * milestone; the Sponsor and Steering Committee get their own meetings; the team meets weekly.
  */
 export function templateComms(stakeholders: readonly CommStakeholder[]): CommRowInput[] {
-  const items = [PROJECT_TEAM_ITEM, ...stakeholders.map(forStakeholder)];
+  const items = [
+    PROJECT_TEAM_ITEM,
+    ...stakeholders.filter((s) => !isProjectManagerName(s.name)).map(forStakeholder),
+  ];
   return items.slice(0, MAX_COMM_ITEMS).map((i) => ({ ...i, id: newCommId() }));
 }
 

@@ -180,14 +180,16 @@ export const EVENT_CONFERENCE: TemplateDef = {
           "Finance Partner",
           "Final accounts"
         ),
-        // After the last event day: the venue is cleared and the hired equipment goes back.
+        // On the last event day, after the programme: the venue is cleared and the hired equipment goes back. Held to
+        // that day like an "Execute Day N" activity, so a weekend does not push it to the next working day.
         t(
           "Venue tear-down and equipment return",
           G.C,
           [1, 1, 2],
           "Logistics Lead",
           "Venue handed back and equipment returned",
-          ["Execute Day 2"]
+          [],
+          { lastEventDay: true }
         ),
       ],
     },

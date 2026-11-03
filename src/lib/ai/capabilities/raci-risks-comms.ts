@@ -25,7 +25,12 @@ import {
 import { raciFromAI } from "@/lib/raci/from-ai";
 import { templateRisks, workstreamOwnerRoles, type RiskRowInput } from "@/lib/risks/model";
 import { risksFromAI } from "@/lib/risks/from-ai";
-import { templateComms, type CommRowInput, type CommStakeholder } from "@/lib/comms/model";
+import {
+  isProjectManagerName,
+  templateComms,
+  type CommRowInput,
+  type CommStakeholder,
+} from "@/lib/comms/model";
 import { commsFromAI } from "@/lib/comms/from-ai";
 
 /**
@@ -197,7 +202,9 @@ export async function generateCommPlan(
   input: { stakeholders: CommStakeholderInput[] },
   meta: CallMeta
 ): Promise<GovernanceResult<CommRowInput[]>> {
-  const sts = keyed(input.stakeholders, "s");
+  // The Project Manager runs the plan: not an audience of it.
+  const audience = input.stakeholders.filter((s) => !isProjectManagerName(s.name));
+  const sts = keyed(audience, "s");
   const stakeholderKeys = new Map(sts.map((s) => [s.key, s.item.id]));
   const message = json({
     project: brief(ctx),
@@ -221,8 +228,8 @@ export async function generateCommPlan(
     messages: [{ role: "user", content: message }],
     schema: generateCommPlanSchema,
     schemaName: "comm_plan",
-    finalize: (out) => commsFromAI(out, stakeholderKeys, input.stakeholders),
-    template: () => ({ rows: templateComms(input.stakeholders), notes: [] }),
+    finalize: (out) => commsFromAI(out, stakeholderKeys, audience),
+    template: () => ({ rows: templateComms(audience), notes: [] }),
   });
   return r.source === "ai"
     ? { data: r.data.rows, notes: r.data.notes, source: "ai", provider: r.providerId }

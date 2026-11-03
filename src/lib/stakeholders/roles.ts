@@ -51,6 +51,14 @@ export function findRegisterRole<T extends { name: string }>(
   );
 }
 
+/** The register's own name for a plan's owner role (the exact entry, else the same function), or null if it has none. */
+export function registerNameFor(
+  role: string,
+  register: readonly { name: string }[]
+): string | null {
+  return findRegisterRole(role, register)?.name ?? null;
+}
+
 /** What a new register entry for a plan's owner role says about itself: a real description, concerns and how to engage. */
 export interface RoleProfile {
   roleTitle: string;

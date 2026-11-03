@@ -504,6 +504,7 @@ export function prepare(c: PrepareInput): Prepared {
       startNoEarlierThan: a.startNoEarlierThan ?? null,
       eventDay: a.eventDay ?? null,
       finishBeforeEvent: !!a.finishBeforeEvent,
+      heldToLastEventDay: !!a.heldToLastEventDay,
       dependencies: a.dependencies.map((d) => ({ ...d })),
     }));
     const startDay = toDay(project.startDate);

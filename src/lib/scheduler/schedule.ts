@@ -86,6 +86,8 @@ export interface SchedActivity {
   finishBefore?: Day | null;
   /** The plan's own choice: this activity finishes just before Event Day 1 (`applyEvent` turns it into `finishBefore`). */
   finishBeforeEvent?: boolean;
+  /** The plan's own choice: this activity is held to the last day of the event (`applyEvent` pins it like an execution day). */
+  heldToLastEventDay?: boolean;
   /**
    * A level-of-effort activity (Change Control, Status Reporting): it starts when its links allow and runs until THIS
    * activity (the closure gate) is reached, so its length is whatever the project's length makes it. It never delays

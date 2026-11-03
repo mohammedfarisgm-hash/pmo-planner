@@ -74,7 +74,13 @@ export const snapshotSchema = z.object({
     z.object({
       activityId: z.string(),
       stakeholderId: z.string(),
-      role: z.enum(["RESPONSIBLE", "ACCOUNTABLE", "CONSULTED", "INFORMED"]),
+      role: z.enum([
+        "RESPONSIBLE",
+        "ACCOUNTABLE",
+        "ACCOUNTABLE_RESPONSIBLE",
+        "CONSULTED",
+        "INFORMED",
+      ]),
     })
   ),
   risks: z.array(

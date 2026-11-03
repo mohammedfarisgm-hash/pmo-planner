@@ -150,7 +150,7 @@ export interface ExportRaci {
   activities: { id: string; code: string; name: string; isGate: boolean }[];
   stakeholders: { id: string; name: string }[];
   /** R, A, C or I, by `${activityId}|${stakeholderId}`. */
-  letters: Record<string, "R" | "A" | "C" | "I">;
+  letters: Record<string, "R" | "A" | "A/R" | "C" | "I">;
 }
 
 export interface ExportRisk {
@@ -326,9 +326,10 @@ export interface RawExportInputs {
   readiness: Pick<ReadinessView, "blockers"> | null;
 }
 
-const LETTER: Record<string, "R" | "A" | "C" | "I"> = {
+const LETTER: Record<string, "R" | "A" | "A/R" | "C" | "I"> = {
   RESPONSIBLE: "R",
   ACCOUNTABLE: "A",
+  ACCOUNTABLE_RESPONSIBLE: "A/R",
   CONSULTED: "C",
   INFORMED: "I",
 };
@@ -445,7 +446,7 @@ export function assembleExportModel(i: RawExportInputs): ExportModel {
       status: r.status,
       percentComplete: r.percentComplete,
       // An execution day is one day on its own day, even when the working calendar has no such day.
-      durationDays: planOf.get(r.id)?.eventDay ? 1 : days,
+      durationDays: planOf.get(r.id)?.eventDay || planOf.get(r.id)?.heldToLastEventDay ? 1 : days,
       plannedStart: r.plannedStart,
       plannedFinish: r.plannedFinish,
       forecastStart: r.forecastStart,
@@ -458,7 +459,8 @@ export function assembleExportModel(i: RawExportInputs): ExportModel {
       startNoEarlierThan: r.startNoEarlierThan,
       eventDay: planOf.get(r.id)?.eventDay ?? null,
       // An execution day happens ON its day, even a weekend day or a holiday: its planned dates are that day.
-      fixedDate: planOf.get(r.id)?.eventDay ? r.plannedStart : null,
+      fixedDate:
+        planOf.get(r.id)?.eventDay || planOf.get(r.id)?.heldToLastEventDay ? r.plannedStart : null,
       ownerRole: r.ownerRole,
       assignee: r.assigneeName ?? "",
       approver: r.approverName ?? "",

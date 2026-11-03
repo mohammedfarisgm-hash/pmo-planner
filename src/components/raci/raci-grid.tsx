@@ -36,6 +36,7 @@ export interface RaciStakeholderCol {
 const STYLE: Record<RaciRole, string> = {
   RESPONSIBLE: "bg-blue-100 text-blue-900 border-blue-300",
   ACCOUNTABLE: "bg-emerald-100 text-emerald-900 border-emerald-400 font-bold",
+  ACCOUNTABLE_RESPONSIBLE: "bg-teal-100 text-teal-900 border-teal-500 font-bold",
   CONSULTED: "bg-amber-100 text-amber-900 border-amber-300",
   INFORMED: "bg-slate-100 text-slate-700 border-slate-300",
 };
@@ -104,7 +105,15 @@ export function RaciGrid({
         flush={autosave.flush}
       />
       <ul className="flex flex-wrap gap-2 text-xs" aria-label="Legend">
-        {(["RESPONSIBLE", "ACCOUNTABLE", "CONSULTED", "INFORMED"] as const).map((r) => (
+        {(
+          [
+            "RESPONSIBLE",
+            "ACCOUNTABLE",
+            "ACCOUNTABLE_RESPONSIBLE",
+            "CONSULTED",
+            "INFORMED",
+          ] as const
+        ).map((r) => (
           <li key={r} className={`rounded border px-2 py-0.5 ${STYLE[r]}`}>
             {RACI_LETTER[r]} = {RACI_LABEL[r]}
           </li>
@@ -206,7 +215,7 @@ export function RaciGrid({
                                 disabled={!canEdit}
                                 onClick={() => cycle(a.id, s.id)}
                                 aria-label={`${a.wbsCode} ${a.name}, ${s.name}: ${role ? RACI_LABEL[role] : "no role"}${canEdit ? ". Activate to change." : ""}`}
-                                className={`h-8 w-10 rounded border text-sm focus-visible:ring-2 focus-visible:ring-offset-1 ${
+                                className={`h-8 w-12 rounded border text-sm focus-visible:ring-2 focus-visible:ring-offset-1 ${
                                   role
                                     ? STYLE[role]
                                     : "border-dashed border-slate-300 text-transparent hover:border-slate-500"
