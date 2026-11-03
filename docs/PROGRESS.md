@@ -493,6 +493,9 @@ Items 1, 2, 7, 8, 9, 13 from the earlier list are fixed (see section 1a). What r
 - Reset demo data command that rebuilds the demo projects clean without wiping other orgs/projects.
 - Remaining React 'script tag' console warnings on the Playwright server (6), not reproducible in the browser.
 - Run E2E against a production build (next build + next start) instead of next dev, to remove on-demand route compilation from test timing.
+- If the earliest start is in the past, Step 5, Step 6 and baseline readiness must count from today (with a visible note), so they agree with the dashboard. Test run 4 was GREEN at baseline but RED on the dashboard the same day.
+- Batch the schedule write (fewer statements per transaction) so transactions stay short on large projects; then reconsider the 30 s Prisma transaction timeout.
+- Optional default RACI: external audiences (customers, partners) get 'I' on event-day activities.
 
 **Phase 7 follow-ups**
 - (Done: change control and the projects-list RAG, section 1g.)
