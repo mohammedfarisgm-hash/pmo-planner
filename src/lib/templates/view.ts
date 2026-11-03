@@ -1,0 +1,137 @@
+import type { TemplateContent } from "./schema";
+
+/** How a template is listed: built-in (code, read-only), the PM's own (private) or shared with the organization. */
+export type TemplateKind = "BUILT_IN" | "PRIVATE" | "ORG_SHARED";
+
+export interface TemplateCounts {
+  workstreams: number;
+  activities: number;
+  gates: number;
+  stakeholders: number;
+  raciCells: number;
+  risks: number;
+  comms: number;
+  /** The number of event days the template has ("Execute Day N" activities); 0 for a project that is not an event. */
+  eventDays: number;
+}
+
+export const EMPTY_COUNTS: TemplateCounts = {
+  workstreams: 0,
+  activities: 0,
+  gates: 0,
+  stakeholders: 0,
+  raciCells: 0,
+  risks: 0,
+  comms: 0,
+  eventDays: 0,
+};
+
+/** What a library row shows, and nothing that could carry a person. */
+export interface TemplateSummary {
+  /** `builtin:<PROJECT_TYPE>` for a built-in template, the template id otherwise. */
+  ref: string;
+  name: string;
+  description: string;
+  projectType: string;
+  kind: TemplateKind;
+  archived: boolean;
+  /** How many projects were started from it in this organization. */
+  usageCount: number;
+  /** The creator's name for a stored template (an Org Admin and the creator see it); null for a built-in. */
+  ownerName: string | null;
+  isMine: boolean;
+  /** The project type of the built-in template this is a copy of. */
+  sourceBuiltIn: string | null;
+  /** The caller may rename, archive or duplicate-over it (the owner or an Org Admin); a built-in never. */
+  canManage: boolean;
+  /** Only an Org Admin can publish; false for a built-in. */
+  canPublish: boolean;
+  /** The stored content did not pass validation on read (counts are zero; it cannot be used). */
+  invalid: boolean;
+  counts: TemplateCounts;
+  updatedAt: string | null;
+}
+
+export const BUILT_IN_PREFIX = "builtin:";
+export const builtInRef = (projectType: string) => `${BUILT_IN_PREFIX}${projectType}`;
+export const isBuiltInRef = (ref: string) => ref.startsWith(BUILT_IN_PREFIX);
+export const builtInTypeOf = (ref: string) => ref.slice(BUILT_IN_PREFIX.length);
+
+export function countsOf(t: TemplateContent): TemplateCounts {
+  const days = t.activities.map((a) => a.eventDay).filter((d): d is number => !!d);
+  return {
+    workstreams: t.workstreams.length,
+    activities: t.activities.length,
+    gates: t.activities.filter((a) => a.isGate).length,
+    stakeholders: t.stakeholders.length,
+    raciCells: t.raci.length,
+    risks: t.risks.length,
+    comms: t.comms.length,
+    eventDays: new Set(days).size,
+  };
+}
+
+/** The preview of a template: its workstreams with their activities, durations and links, in plan order. */
+export interface TemplatePreview {
+  workstreams: {
+    name: string;
+    activities: {
+      name: string;
+      depth: number;
+      durationM: number;
+      isGate: boolean;
+      isMilestone: boolean;
+      standard: boolean;
+      eventDay: number | null;
+      /** "as late as possible before the event" / "on the last event day" */
+      placement: string | null;
+      ownerRole: string;
+      after: number;
+    }[];
+  }[];
+  stakeholders: { role: string; isExternal: boolean; power: number; interest: number }[];
+  risks: { title: string; score: number; ownerRole: string }[];
+}
+
+export function previewOf(t: TemplateContent): TemplatePreview {
+  const byKey = new Map(t.activities.map((a) => [a.key, a]));
+  const depth = (key: string): number => {
+    let d = 0;
+    for (let p = byKey.get(key)?.parentKey; p && d < 20; p = byKey.get(p)?.parentKey) d++;
+    return d;
+  };
+  return {
+    workstreams: t.workstreams.map((w) => ({
+      name: w.name,
+      activities: t.activities
+        .filter((a) => a.workstreamKey === w.key)
+        .map((a) => ({
+          name: a.name,
+          depth: depth(a.key),
+          durationM: a.durationM,
+          isGate: a.isGate,
+          isMilestone: a.isMilestone,
+          standard: !!a.standardKey,
+          eventDay: a.eventDay,
+          placement: a.heldToLastEventDay
+            ? "On the last event day"
+            : a.finishBeforeEvent
+              ? "As late as possible before the event"
+              : null,
+          ownerRole: a.ownerRole,
+          after: a.dependencies.length,
+        })),
+    })),
+    stakeholders: t.stakeholders.map((s) => ({
+      role: s.role,
+      isExternal: s.isExternal,
+      power: s.power,
+      interest: s.interest,
+    })),
+    risks: t.risks.map((r) => ({
+      title: r.title,
+      score: r.likelihood * r.impact,
+      ownerRole: r.ownerRole,
+    })),
+  };
+}

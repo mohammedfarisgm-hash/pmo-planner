@@ -1,0 +1,583 @@
+import "server-only";
+import { z } from "zod";
+import type { Prisma } from "@prisma/client";
+import { prisma } from "@/lib/db/prisma";
+import { forOrg } from "@/lib/db/tenant";
+import { writeAudit } from "@/lib/audit/audit";
+import {
+  assertOrgPermission,
+  assertProjectPermission,
+  ForbiddenError,
+  hasOrgPermission,
+} from "@/lib/auth/permissions";
+import { loadProjectAccess } from "@/server/projects";
+import { loadPlan } from "@/server/wizard";
+import type { Actor } from "@/server/accounts";
+import {
+  PROJECT_TYPES,
+  PROJECT_TYPE_LABELS as BUILT_IN_NAMES,
+  isProjectType,
+  type ProjectType,
+} from "@/lib/plan/project-types";
+import { templatePlan } from "@/lib/plan/templates";
+import { COMM_FREQUENCIES, type CommFrequency } from "@/lib/comms/model";
+import { builtInContent, buildTemplateContent, type TemplateSource } from "@/lib/templates/copy";
+import {
+  TEMPLATE_LIMITS,
+  TEMPLATE_SCHEMA_VERSION,
+  TemplateFormatError,
+  parseTemplateContent,
+  type TemplateContent,
+} from "@/lib/templates/schema";
+import {
+  EMPTY_COUNTS,
+  builtInRef,
+  builtInTypeOf,
+  countsOf,
+  isBuiltInRef,
+  previewOf,
+  type TemplatePreview,
+  type TemplateSummary,
+} from "@/lib/templates/view";
+
+/**
+ * The template library: the PM's own templates (private), the ones an Org Admin has published to the organization, and the
+ * 13 built-in templates (code, read-only, duplicable).
+ *
+ * Rules, all enforced here and never in the UI:
+ * - Everything is scoped to the actor's organization (`forOrg`); a foreign, missing or invisible template is the same
+ *   `ForbiddenError` (no oracle). Using the library needs `template:use`; publishing needs `org:manage_templates` (Org
+ *   Admin only: the owner of a template cannot publish it themselves).
+ * - A PM sees built-in templates, their own and the organization's shared ones. An Org Admin sees every template of the
+ *   organization (the organization owns them). A shared template is USED directly; it is EDITED only through a private copy
+ *   (`duplicateTemplate`), by its owner or an Org Admin.
+ * - What is stored is always `TemplateContent` (src/lib/templates/schema.ts): validated when it is written AND when it is
+ *   read. Nothing here ever returns a person, a date or a database id of the source project.
+ * - Every write is audited with metadata only (name, visibility, counts), never the content.
+ */
+export class TemplateError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "TemplateError";
+  }
+}
+
+const NOT_FOUND = "Template not found";
+
+const nameSchema = z.string().trim().min(1, "Give the template a name").max(200);
+const descriptionSchema = z.string().trim().max(2000);
+const EMAIL = /[^\s@<>"']+@[^\s@<>"']+\.[^\s@<>"']+/;
+const noEmail = (v: string) => !EMAIL.test(v);
+
+const detailsSchema = z.object({
+  name: nameSchema.refine(noEmail, "A template name cannot contain an e-mail address"),
+  description: descriptionSchema
+    .refine(noEmail, "A description cannot contain an e-mail address")
+    .optional()
+    .default(""),
+});
+export type TemplateDetails = z.input<typeof detailsSchema>;
+
+const isAdmin = (actor: Actor) => hasOrgPermission(actor.role, "org:manage_templates");
+
+function parseDetails(input: unknown) {
+  const r = detailsSchema.safeParse(input);
+  if (!r.success) throw new TemplateError(r.error.issues[0]?.message ?? "Invalid template details");
+  return r.data;
+}
+
+type Row = Prisma.TemplateGetPayload<object>;
+
+/** A stored template the actor may see (their own, an organization-shared one, or any for an Org Admin). */
+async function findVisible(actor: Actor, id: string): Promise<Row> {
+  assertOrgPermission(actor.role, "template:use");
+  const row = await forOrg(actor.organizationId).template.findFirst({ where: { id } });
+  if (
+    !row ||
+    !(row.visibility === "ORG_SHARED" || row.createdById === actor.userId || isAdmin(actor))
+  )
+    throw new ForbiddenError(NOT_FOUND);
+  return row;
+}
+
+const canManageRow = (actor: Actor, row: Row) => row.createdById === actor.userId || isAdmin(actor);
+
+async function findManageable(actor: Actor, id: string): Promise<Row> {
+  const row = await findVisible(actor, id);
+  if (!canManageRow(actor, row)) throw new ForbiddenError("You cannot change this template");
+  return row;
+}
+
+/** Reads and validates stored content. An unreadable or unknown-version template is an error, never half-read. */
+function readContent(row: Row): TemplateContent {
+  return parseTemplateContent(row.structure);
+}
+
+function summarize(
+  actor: Actor,
+  row: Row,
+  uses: ReadonlyMap<string, number>,
+  owners: ReadonlyMap<string, string>
+): TemplateSummary {
+  let counts = EMPTY_COUNTS;
+  let invalid = false;
+  try {
+    counts = countsOf(readContent(row));
+  } catch {
+    invalid = true;
+  }
+  return {
+    ref: row.id,
+    name: row.name,
+    description: row.description ?? "",
+    projectType: row.projectType,
+    kind: row.visibility === "ORG_SHARED" ? "ORG_SHARED" : "PRIVATE",
+    archived: row.archivedAt !== null,
+    usageCount: uses.get(row.id) ?? 0,
+    ownerName: row.createdById ? (owners.get(row.createdById) ?? null) : null,
+    isMine: row.createdById === actor.userId,
+    sourceBuiltIn: row.sourceBuiltIn,
+    canManage: canManageRow(actor, row),
+    canPublish: isAdmin(actor),
+    invalid,
+    counts,
+    updatedAt: row.updatedAt.toISOString(),
+  };
+}
+
+async function usageCounts(actor: Actor) {
+  const rows = await forOrg(actor.organizationId).templateUse.groupBy({
+    by: ["templateId", "builtIn"],
+    _count: { _all: true },
+  });
+  const byId = new Map<string, number>();
+  const byBuiltIn = new Map<string, number>();
+  for (const r of rows) {
+    if (r.templateId) byId.set(r.templateId, r._count._all);
+    else if (r.builtIn) byBuiltIn.set(r.builtIn, (byBuiltIn.get(r.builtIn) ?? 0) + r._count._all);
+  }
+  return { byId, byBuiltIn };
+}
+
+const builtInSummary = (type: ProjectType, uses: number): TemplateSummary => {
+  const content = builtInContent(templatePlan(type));
+  return {
+    ref: builtInRef(type),
+    name: BUILT_IN_NAMES[type],
+    description: `The built-in plan for this project type: workstreams, PMBOK standard items and gates.`,
+    projectType: type,
+    kind: "BUILT_IN",
+    archived: false,
+    usageCount: uses,
+    ownerName: null,
+    isMine: false,
+    sourceBuiltIn: null,
+    canManage: false,
+    canPublish: false,
+    invalid: false,
+    counts: countsOf(content),
+    updatedAt: null,
+  };
+};
+
+export interface ListFilter {
+  projectType?: string;
+  includeArchived?: boolean;
+}
+
+/** The library: built-in templates, then the actor's own and the shared ones (an Org Admin: all of the organization). */
+export async function listTemplates(
+  actor: Actor,
+  filter: ListFilter = {}
+): Promise<TemplateSummary[]> {
+  assertOrgPermission(actor.role, "template:use");
+  const type = filter.projectType && isProjectType(filter.projectType) ? filter.projectType : null;
+  const db = forOrg(actor.organizationId);
+  const [rows, uses] = await Promise.all([
+    db.template.findMany({
+      where: {
+        ...(type ? { projectType: type } : {}),
+        ...(filter.includeArchived ? {} : { archivedAt: null }),
+        ...(isAdmin(actor)
+          ? {}
+          : { OR: [{ visibility: "ORG_SHARED" }, { createdById: actor.userId }] }),
+      },
+      orderBy: [{ updatedAt: "desc" }, { id: "asc" }],
+    }),
+    usageCounts(actor),
+  ]);
+  const ownerIds = [...new Set(rows.map((r) => r.createdById).filter((v): v is string => !!v))];
+  const owners = new Map(
+    (ownerIds.length
+      ? await prisma.user.findMany({
+          where: { id: { in: ownerIds }, organizationId: actor.organizationId },
+          select: { id: true, name: true },
+        })
+      : []
+    ).map((u) => [u.id, u.name])
+  );
+  const builtIns = PROJECT_TYPES.filter((t) => !type || t === type).map((t) =>
+    builtInSummary(t, uses.byBuiltIn.get(t) ?? 0)
+  );
+  return [...builtIns, ...rows.map((r) => summarize(actor, r, uses.byId, owners))];
+}
+
+export interface TemplateDetail {
+  summary: TemplateSummary;
+  preview: TemplatePreview;
+}
+
+/** One template with its preview. `ref` is a template id or `builtin:<TYPE>`. */
+export async function getTemplate(actor: Actor, ref: string): Promise<TemplateDetail> {
+  assertOrgPermission(actor.role, "template:use");
+  const uses = await usageCounts(actor);
+  if (isBuiltInRef(ref)) {
+    const type = builtInTypeOf(ref);
+    if (!isProjectType(type)) throw new ForbiddenError(NOT_FOUND);
+    return {
+      summary: builtInSummary(type, uses.byBuiltIn.get(type) ?? 0),
+      preview: previewOf(builtInContent(templatePlan(type))),
+    };
+  }
+  const row = await findVisible(actor, ref);
+  const owner = row.createdById
+    ? await prisma.user.findFirst({
+        where: { id: row.createdById, organizationId: actor.organizationId },
+        select: { id: true, name: true },
+      })
+    : null;
+  const summary = summarize(actor, row, uses.byId, new Map(owner ? [[owner.id, owner.name]] : []));
+  return { summary, preview: previewOf(readContent(row)) };
+}
+
+/**
+ * The content of a template the actor may use, validated. Used by "Start from template" and by export.
+ * A built-in template is built fresh from code; an archived stored template cannot be used.
+ */
+export async function loadTemplateContent(
+  actor: Actor,
+  ref: string,
+  opts: { allowArchived?: boolean } = {}
+): Promise<{ content: TemplateContent; projectType: string; name: string }> {
+  assertOrgPermission(actor.role, "template:use");
+  if (isBuiltInRef(ref)) {
+    const type = builtInTypeOf(ref);
+    if (!isProjectType(type)) throw new ForbiddenError(NOT_FOUND);
+    return {
+      content: builtInContent(templatePlan(type)),
+      projectType: type,
+      name: BUILT_IN_NAMES[type],
+    };
+  }
+  const row = await findVisible(actor, ref);
+  if (row.archivedAt && !opts.allowArchived) throw new TemplateError("This template is archived.");
+  return { content: readContent(row), projectType: row.projectType, name: row.name };
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Save a project as a template
+// ---------------------------------------------------------------------------------------------------------------
+
+/** What the project gives a template, read from the database. Only the rows of THIS project; see `buildTemplateContent`. */
+async function loadSource(actor: Actor, projectId: string): Promise<TemplateSource> {
+  const { project, ctx } = await loadProjectAccess(actor, projectId);
+  assertProjectPermission(ctx, "project:view");
+  const plan = await loadPlan(actor, projectId);
+  const [stakeholders, activities, raci, risks, comms, members, assignees] = await Promise.all([
+    prisma.stakeholder.findMany({
+      where: { projectId: project.id },
+      orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+    }),
+    prisma.activity.findMany({
+      where: { projectId: project.id },
+      select: { id: true, approverStakeholderId: true },
+    }),
+    prisma.raciAssignment.findMany({ where: { projectId: project.id } }),
+    prisma.risk.findMany({
+      where: { projectId: project.id },
+      orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+      include: { activityLinks: { select: { activityId: true } } },
+    }),
+    prisma.commPlanItem.findMany({
+      where: { projectId: project.id },
+      orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+    }),
+    prisma.projectMember.findMany({
+      where: { projectId: project.id },
+      select: { user: { select: { name: true } } },
+    }),
+    prisma.activity.findMany({
+      where: { projectId: project.id, assigneeId: { not: null } },
+      select: { assignee: { select: { name: true } } },
+    }),
+  ]);
+  const linked = stakeholders.map((s) => s.linkedUserId).filter((v): v is string => !!v);
+  const linkedUsers = linked.length
+    ? await prisma.user.findMany({
+        where: { id: { in: linked }, organizationId: actor.organizationId },
+        select: { name: true },
+      })
+    : [];
+  const owner = await prisma.user.findFirst({
+    where: { id: project.ownerId, organizationId: actor.organizationId },
+    select: { name: true },
+  });
+  const peopleNames = [
+    owner?.name,
+    ...members.map((m) => m.user.name),
+    ...assignees.map((a) => a.assignee?.name),
+    ...linkedUsers.map((u) => u.name),
+  ].filter((n): n is string => !!n && n.trim().length > 1);
+
+  return {
+    plan,
+    peopleNames,
+    gateApprovers: Object.fromEntries(activities.map((a) => [a.id, a.approverStakeholderId])),
+    stakeholders: stakeholders.map((s) => ({
+      id: s.id,
+      name: s.name,
+      roleTitle: s.roleTitle,
+      isExternal: s.isExternal,
+      power: s.power,
+      interest: s.interest,
+      attitude: s.attitude,
+      concerns: s.concerns,
+      engagementStrategy: s.engagementStrategy,
+      linkedUserId: s.linkedUserId,
+      contactEmail: s.contactEmail,
+    })),
+    raci: raci.map((c) => ({
+      activityId: c.activityId,
+      stakeholderId: c.stakeholderId,
+      role: c.role,
+    })),
+    risks: risks.map((r) => ({
+      title: r.title,
+      description: r.description,
+      category: r.category,
+      cause: r.cause,
+      likelihood: r.likelihood,
+      impact: r.impact,
+      strategy: r.strategy,
+      mitigationActions: r.mitigationActions,
+      ownerRole: r.ownerRole,
+      trigger: r.trigger,
+      workstreamId: r.workstreamId,
+      activityIds: r.activityLinks.map((l) => l.activityId),
+    })),
+    comms: comms.map((c) => ({
+      stakeholderId: c.stakeholderId,
+      audienceLabel: c.audienceLabel,
+      informationNeeded: c.informationNeeded,
+      format: c.format,
+      frequency: ((COMM_FREQUENCIES as readonly string[]).includes(c.frequency)
+        ? c.frequency
+        : "As needed") as CommFrequency,
+      channel: c.channel,
+      ownerRole: c.ownerRole,
+      isRecurringMeeting: c.isRecurringMeeting,
+    })),
+  };
+}
+
+function assertSize(content: TemplateContent) {
+  if (JSON.stringify(content).length > TEMPLATE_LIMITS.fileBytes)
+    throw new TemplateError("This template is too large to save.");
+}
+
+const metaOf = (row: Row) => ({
+  name: row.name,
+  visibility: row.visibility,
+  archived: row.archivedAt !== null,
+  projectType: row.projectType,
+});
+
+/** "Save as template": any project the actor can view becomes a PRIVATE template of theirs. */
+export async function saveProjectAsTemplate(
+  actor: Actor,
+  projectId: string,
+  details: TemplateDetails
+): Promise<TemplateSummary> {
+  assertOrgPermission(actor.role, "template:use");
+  const d = parseDetails(details);
+  const source = await loadSource(actor, projectId);
+  const content = buildTemplateContent(source);
+  assertSize(content);
+  const project = await forOrg(actor.organizationId).project.findFirst({
+    where: { id: projectId },
+    select: { type: true },
+  });
+  const row = await prisma.$transaction(async (tx) => {
+    const created = await tx.template.create({
+      data: {
+        organizationId: actor.organizationId,
+        name: d.name,
+        description: d.description || null,
+        projectType: project?.type ?? "CUSTOM",
+        visibility: "PRIVATE",
+        structure: content as unknown as Prisma.InputJsonValue,
+        schemaVersion: TEMPLATE_SCHEMA_VERSION,
+        createdById: actor.userId,
+      },
+    });
+    await writeAudit(
+      {
+        organizationId: actor.organizationId,
+        userId: actor.userId,
+        entityType: "Template",
+        entityId: created.id,
+        action: "CREATE",
+        after: { ...metaOf(created), via: "save-as-template", counts: countsOf(content) },
+      },
+      tx
+    );
+    return created;
+  });
+  return summarize(actor, row, new Map(), new Map());
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Rename, publish, archive, duplicate
+// ---------------------------------------------------------------------------------------------------------------
+
+async function update(
+  actor: Actor,
+  row: Row,
+  data: Prisma.TemplateUpdateInput,
+  action: string
+): Promise<TemplateSummary> {
+  const saved = await prisma.$transaction(async (tx) => {
+    const next = await tx.template.update({ where: { id: row.id }, data });
+    await writeAudit(
+      {
+        organizationId: actor.organizationId,
+        userId: actor.userId,
+        entityType: "Template",
+        entityId: row.id,
+        action: "UPDATE",
+        before: metaOf(row),
+        after: { ...metaOf(next), via: action },
+      },
+      tx
+    );
+    return next;
+  });
+  const uses = await usageCounts(actor);
+  return summarize(actor, saved, uses.byId, new Map());
+}
+
+/** Rename (and re-describe) a template: its owner or an Org Admin. */
+export async function renameTemplate(
+  actor: Actor,
+  id: string,
+  details: TemplateDetails
+): Promise<TemplateSummary> {
+  const row = await findManageable(actor, id);
+  const d = parseDetails(details);
+  return update(actor, row, { name: d.name, description: d.description || null }, "rename");
+}
+
+/** Publish to the organization, or take it back to private. Org Admin only (`org:manage_templates`). */
+export async function setTemplatePublished(
+  actor: Actor,
+  id: string,
+  published: boolean
+): Promise<TemplateSummary> {
+  assertOrgPermission(actor.role, "org:manage_templates");
+  const row = await findVisible(actor, id);
+  if (row.archivedAt && published)
+    throw new TemplateError("Restore the template before publishing it.");
+  return update(
+    actor,
+    row,
+    { visibility: published ? "ORG_SHARED" : "PRIVATE" },
+    published ? "publish" : "unpublish"
+  );
+}
+
+/** Archive or restore: the owner or an Org Admin. An archived template is hidden and cannot be used. */
+export async function setTemplateArchived(
+  actor: Actor,
+  id: string,
+  archived: boolean
+): Promise<TemplateSummary> {
+  const row = await findManageable(actor, id);
+  return update(
+    actor,
+    row,
+    { archivedAt: archived ? new Date() : null },
+    archived ? "archive" : "restore"
+  );
+}
+
+/**
+ * A private copy for the actor: of a built-in template, a shared one, or their own. It is an ordinary template (a copy of a
+ * built-in notes `sourceBuiltIn`; later changes to the built-in do not flow in). This is how a shared template is edited.
+ */
+export async function duplicateTemplate(
+  actor: Actor,
+  ref: string,
+  name?: string
+): Promise<TemplateSummary> {
+  assertOrgPermission(actor.role, "template:use");
+  let content: TemplateContent;
+  let projectType: string;
+  let baseName: string;
+  let description: string;
+  let sourceBuiltIn: string | null = null;
+  let sourceId: string | null = null;
+  if (isBuiltInRef(ref)) {
+    const t = await loadTemplateContent(actor, ref);
+    content = t.content;
+    projectType = t.projectType;
+    baseName = t.name;
+    description = "";
+    sourceBuiltIn = t.projectType;
+  } else {
+    const row = await findVisible(actor, ref);
+    content = readContent(row);
+    projectType = row.projectType;
+    baseName = row.name;
+    description = row.description ?? "";
+    sourceBuiltIn = row.sourceBuiltIn;
+    sourceId = row.id;
+  }
+  const d = parseDetails({ name: name ?? `${baseName} (copy)`, description });
+  const row = await prisma.$transaction(async (tx) => {
+    const created = await tx.template.create({
+      data: {
+        organizationId: actor.organizationId,
+        name: d.name,
+        description: d.description || null,
+        projectType,
+        visibility: "PRIVATE",
+        structure: content as unknown as Prisma.InputJsonValue,
+        schemaVersion: TEMPLATE_SCHEMA_VERSION,
+        sourceBuiltIn,
+        createdById: actor.userId,
+      },
+    });
+    await writeAudit(
+      {
+        organizationId: actor.organizationId,
+        userId: actor.userId,
+        entityType: "Template",
+        entityId: created.id,
+        action: "CREATE",
+        after: {
+          ...metaOf(created),
+          via: "duplicate",
+          from: sourceId ?? builtInRef(sourceBuiltIn ?? ""),
+        },
+      },
+      tx
+    );
+    return created;
+  });
+  return summarize(actor, row, new Map(), new Map());
+}
+
+/** Whether the type string of a template is one the library knows (guards a hand-edited row). */
+export const isKnownType = (t: string): t is ProjectType => isProjectType(t);
+
+export { TemplateFormatError };
