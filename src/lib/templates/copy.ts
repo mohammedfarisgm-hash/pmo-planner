@@ -428,3 +428,42 @@ export function builtInContent(plan: Plan): TemplateContent {
     comms: [],
   });
 }
+
+/**
+ * Gives every row a canonical key (w1.., a1.., s1..) in list order and rewrites every reference. An imported file chooses
+ * its own keys; the server does not keep them, so a key is never anything but a position in the template.
+ */
+export function rekeyTemplate(content: TemplateContent): TemplateContent {
+  const ws = new Map(content.workstreams.map((w, i) => [w.key, `w${i + 1}`]));
+  const act = new Map(content.activities.map((a, i) => [a.key, `a${i + 1}`]));
+  const st = new Map(content.stakeholders.map((s, i) => [s.key, `s${i + 1}`]));
+  return parseTemplateContent({
+    ...content,
+    workstreams: content.workstreams.map((w) => ({ ...w, key: ws.get(w.key)! })),
+    activities: content.activities.map((a) => ({
+      ...a,
+      key: act.get(a.key)!,
+      workstreamKey: ws.get(a.workstreamKey)!,
+      parentKey: a.parentKey ? act.get(a.parentKey)! : null,
+      dependencies: a.dependencies.map((d) => ({
+        ...d,
+        predecessorKey: act.get(d.predecessorKey)!,
+      })),
+    })),
+    stakeholders: content.stakeholders.map((s) => ({ ...s, key: st.get(s.key)! })),
+    raci: content.raci.map((c) => ({
+      ...c,
+      activityKey: act.get(c.activityKey)!,
+      stakeholderKey: st.get(c.stakeholderKey)!,
+    })),
+    risks: content.risks.map((r) => ({
+      ...r,
+      workstreamKey: r.workstreamKey ? ws.get(r.workstreamKey)! : null,
+      activityKeys: r.activityKeys.map((k) => act.get(k)!),
+    })),
+    comms: content.comms.map((c) => ({
+      ...c,
+      stakeholderKey: c.stakeholderKey ? st.get(c.stakeholderKey)! : null,
+    })),
+  });
+}

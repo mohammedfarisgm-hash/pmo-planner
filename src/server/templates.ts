@@ -12,6 +12,7 @@ import {
 } from "@/lib/auth/permissions";
 import { loadProjectAccess } from "@/server/projects";
 import { loadPlan } from "@/server/wizard";
+import { cleanFileNamePart } from "@/lib/exports/sanitize";
 import type { Actor } from "@/server/accounts";
 import {
   PROJECT_TYPES,
@@ -21,12 +22,20 @@ import {
 } from "@/lib/plan/project-types";
 import { templatePlan } from "@/lib/plan/templates";
 import { COMM_FREQUENCIES, type CommFrequency } from "@/lib/comms/model";
-import { builtInContent, buildTemplateContent, type TemplateSource } from "@/lib/templates/copy";
+import {
+  builtInContent,
+  buildTemplateContent,
+  rekeyTemplate,
+  type TemplateSource,
+} from "@/lib/templates/copy";
 import {
   TEMPLATE_LIMITS,
   TEMPLATE_SCHEMA_VERSION,
+  TEMPLATE_FORMAT,
   TemplateFormatError,
   parseTemplateContent,
+  parseTemplateFile,
+  type TemplateFile,
   type TemplateContent,
 } from "@/lib/templates/schema";
 import {
@@ -258,7 +267,7 @@ export async function loadTemplateContent(
   actor: Actor,
   ref: string,
   opts: { allowArchived?: boolean } = {}
-): Promise<{ content: TemplateContent; projectType: string; name: string }> {
+): Promise<{ content: TemplateContent; projectType: string; name: string; description: string }> {
   assertOrgPermission(actor.role, "template:use");
   if (isBuiltInRef(ref)) {
     const type = builtInTypeOf(ref);
@@ -267,11 +276,17 @@ export async function loadTemplateContent(
       content: builtInContent(templatePlan(type)),
       projectType: type,
       name: BUILT_IN_NAMES[type],
+      description: "",
     };
   }
   const row = await findVisible(actor, ref);
   if (row.archivedAt && !opts.allowArchived) throw new TemplateError("This template is archived.");
-  return { content: readContent(row), projectType: row.projectType, name: row.name };
+  return {
+    content: readContent(row),
+    projectType: row.projectType,
+    name: row.name,
+    description: row.description ?? "",
+  };
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -569,6 +584,94 @@ export async function duplicateTemplate(
           via: "duplicate",
           from: sourceId ?? builtInRef(sourceBuiltIn ?? ""),
         },
+      },
+      tx
+    );
+    return created;
+  });
+  return summarize(actor, row, new Map(), new Map());
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// JSON export and import
+// ---------------------------------------------------------------------------------------------------------------
+
+export interface TemplateDownload {
+  fileName: string;
+  contentType: string;
+  body: Buffer;
+}
+
+/** The template as a file in the template format (see `parseTemplateFile`). Anyone who may use it may export it. */
+export async function exportTemplate(actor: Actor, ref: string): Promise<TemplateDownload> {
+  const t = await loadTemplateContent(actor, ref, { allowArchived: true });
+  const file: TemplateFile = {
+    format: TEMPLATE_FORMAT,
+    name: t.name,
+    description: t.description,
+    projectType: t.projectType as TemplateFile["projectType"],
+    content: t.content,
+  };
+  // The same check an import does: a file this app writes is a file this app reads.
+  parseTemplateFile(file);
+  const body = Buffer.from(JSON.stringify(file, null, 2), "utf8");
+  await writeAudit({
+    organizationId: actor.organizationId,
+    userId: actor.userId,
+    entityType: "TemplateExport",
+    entityId: ref,
+    action: "CREATE",
+    after: { name: t.name, bytes: body.length },
+  });
+  return {
+    fileName: `${cleanFileNamePart(t.name) || "template"}.template.json`,
+    contentType: "application/json",
+    body,
+  };
+}
+
+/**
+ * Imports a template file as a PRIVATE template of the actor. The text is size-limited BEFORE it is parsed, parsed as
+ * JSON, then validated by the same strict schema as everything else (version first). The file chooses nothing about the
+ * result except its content: the id, the owner, the visibility and the organization are the server's, and the keys inside
+ * are replaced by canonical ones.
+ */
+export async function importTemplate(actor: Actor, text: string): Promise<TemplateSummary> {
+  assertOrgPermission(actor.role, "template:use");
+  if (typeof text !== "string" || Buffer.byteLength(text, "utf8") > TEMPLATE_LIMITS.fileBytes)
+    throw new TemplateError(
+      `The template file is too large (at most ${Math.round(TEMPLATE_LIMITS.fileBytes / 1000)} KB).`
+    );
+  let raw: unknown;
+  try {
+    raw = JSON.parse(text);
+  } catch {
+    throw new TemplateError("This is not a template file (it is not valid JSON).");
+  }
+  const file = parseTemplateFile(raw);
+  const content = rekeyTemplate(file.content);
+  assertSize(content);
+  const row = await prisma.$transaction(async (tx) => {
+    const created = await tx.template.create({
+      data: {
+        organizationId: actor.organizationId,
+        name: file.name,
+        description: file.description || null,
+        projectType: file.projectType,
+        visibility: "PRIVATE",
+        structure: content as unknown as Prisma.InputJsonValue,
+        schemaVersion: TEMPLATE_SCHEMA_VERSION,
+        createdById: actor.userId,
+      },
+    });
+    await writeAudit(
+      {
+        organizationId: actor.organizationId,
+        userId: actor.userId,
+        entityType: "Template",
+        entityId: created.id,
+        action: "CREATE",
+        after: { ...metaOf(created), via: "import", counts: countsOf(content) },
       },
       tx
     );
