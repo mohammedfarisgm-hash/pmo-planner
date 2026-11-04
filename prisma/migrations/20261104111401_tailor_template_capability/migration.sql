@@ -1,0 +1,2 @@
+-- AlterEnum
+ALTER TYPE "AICapability" ADD VALUE 'TAILOR_TEMPLATE';

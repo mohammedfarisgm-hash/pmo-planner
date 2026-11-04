@@ -25,6 +25,11 @@ export function TemplateActions({ t, back }: { t: TemplateSummary; back: string 
       <Link href={`/templates/${encodeURIComponent(t.ref)}`} className="underline">
         Preview
       </Link>
+      {!t.archived && !t.invalid && (
+        <Link href={`/projects/new?template=${encodeURIComponent(t.ref)}`} className="underline">
+          Start a project
+        </Link>
+      )}
       <a href={`/api/templates/${encodeURIComponent(t.ref)}/export`} className="underline" download>
         Export JSON
       </a>

@@ -178,7 +178,7 @@ export async function loadWizard(actor: Actor, projectId: string) {
 
 // ---------------- Step 2: clarifying questions ----------------
 
-async function ctxFor(projectId: string, organizationId: string) {
+export async function ctxFor(projectId: string, organizationId: string) {
   const project = await prisma.project.findFirstOrThrow({
     where: { id: projectId, organizationId },
   });
@@ -189,7 +189,7 @@ async function ctxFor(projectId: string, organizationId: string) {
   return { project, ai: buildContext(project, answers) };
 }
 
-function callMeta(actor: Actor, projectId: string, extra: Partial<CallMeta> = {}): CallMeta {
+export function callMeta(actor: Actor, projectId: string, extra: Partial<CallMeta> = {}): CallMeta {
   return { organizationId: actor.organizationId, userId: actor.userId, projectId, ...extra };
 }
 
@@ -545,8 +545,15 @@ export async function generatePlan(actor: Actor, projectId: string, opts: Genera
   return { source: res.source, notice: res.notice ?? null, repairs: res.repairs };
 }
 
-/** Wipes the stored plan and saves `plan` fresh (used for first generation / templates). */
-async function replacePlanWith(actor: Actor, projectId: string, plan: Plan) {
+/**
+ * Wipes the stored plan and saves `plan` fresh (used for first generation and for a template). Returns the database id of
+ * every saved workstream and activity by the id it had in `plan`, so rows that refer to them (RACI, risks) can be written.
+ */
+export async function replacePlanWith(
+  actor: Actor,
+  projectId: string,
+  plan: Plan
+): Promise<SavedIds> {
   await prisma.$transaction([
     prisma.dependency.deleteMany({ where: { projectId } }),
     prisma.activity.updateMany({ where: { projectId }, data: { parentId: null } }),
@@ -554,10 +561,15 @@ async function replacePlanWith(actor: Actor, projectId: string, plan: Plan) {
     prisma.workstream.deleteMany({ where: { projectId } }),
   ]);
   // Standard keys come from the generated plan itself here (server-built, not client input).
-  await savePlanTrusted(actor, projectId, plan);
+  return savePlanTrusted(actor, projectId, plan);
 }
 
-async function savePlanTrusted(actor: Actor, projectId: string, plan: Plan) {
+export interface SavedIds {
+  workstreams: Map<string, string>;
+  activities: Map<string, string>;
+}
+
+async function savePlanTrusted(actor: Actor, projectId: string, plan: Plan): Promise<SavedIds> {
   // A plan built by a model or a template is tidied: a link that only repeats what other links already say is dropped
   // (no date moves). A plan a person edits is never reduced: a link they chose stays.
   // The execution days a model wrote ("Execute Day 1", "Execute Day 2") are recognised and kept consecutive, not chained.
@@ -565,8 +577,10 @@ async function savePlanTrusted(actor: Actor, projectId: string, plan: Plan) {
   const issues = validatePlan(p, STANDARD_KEYS);
   if (hasErrors(issues))
     throw new PlanValidationError(issues.filter((i) => i.severity === "error"));
+  const saved: SavedIds = { workstreams: new Map(), activities: new Map() };
   await prisma.$transaction(async (tx) => {
     const wsId = new Map<string, string>();
+    saved.workstreams = wsId;
     for (const [i, w] of p.workstreams.entries()) {
       const c = await tx.workstream.create({
         data: { projectId, name: w.name, description: w.description || null, order: i },
@@ -574,6 +588,7 @@ async function savePlanTrusted(actor: Actor, projectId: string, plan: Plan) {
       wsId.set(w.id, c.id);
     }
     const actId = new Map<string, string>();
+    saved.activities = actId;
     for (const [i, a] of p.activities.entries()) {
       const c = await tx.activity.create({
         data: {
@@ -632,6 +647,7 @@ async function savePlanTrusted(actor: Actor, projectId: string, plan: Plan) {
       tx
     );
   });
+  return saved;
 }
 
 /** "Regenerate this stream" / "Ask AI to add activities for X". Saves and returns the merged plan. */

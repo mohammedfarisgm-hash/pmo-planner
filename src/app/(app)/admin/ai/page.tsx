@@ -19,6 +19,7 @@ const CAPABILITY_LABELS: Record<string, string> = {
   ESTIMATE_FEASIBILITY: "Feasibility",
   REGENERATE_SECTION: "Regenerate section",
   STATUS_SUMMARY: "Status summary",
+  TAILOR_TEMPLATE: "Adapt a template to a project",
 };
 
 export default async function AIProvidersPage() {

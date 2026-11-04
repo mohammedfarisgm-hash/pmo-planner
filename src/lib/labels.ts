@@ -57,6 +57,7 @@ export const AI_CAPABILITY_LABELS: Record<AICapability, string> = {
   ESTIMATE_FEASIBILITY: "Estimate feasibility",
   REGENERATE_SECTION: "Regenerate a section",
   STATUS_SUMMARY: "Status summary",
+  TAILOR_TEMPLATE: "Adapt a template to a project",
 };
 
 export const AI_PROVIDER_LABELS: Record<AIProviderId, string> = {

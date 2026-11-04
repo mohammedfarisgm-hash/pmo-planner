@@ -22,6 +22,7 @@ export const CAPABILITIES = [
   "ESTIMATE_FEASIBILITY",
   "REGENERATE_SECTION",
   "STATUS_SUMMARY",
+  "TAILOR_TEMPLATE",
 ] as const;
 export type CapabilityId = (typeof CAPABILITIES)[number];
 

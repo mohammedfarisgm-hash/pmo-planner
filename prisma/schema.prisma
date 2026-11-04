@@ -143,6 +143,7 @@ enum AICapability {
   ESTIMATE_FEASIBILITY
   REGENERATE_SECTION
   STATUS_SUMMARY
+  TAILOR_TEMPLATE
 }
 
 enum TemplateVisibility {

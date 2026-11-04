@@ -21,6 +21,7 @@ import { quadrantFor, roleKey } from "@/lib/stakeholders/model";
 import { alignOwnerRoles } from "@/server/owner-roles";
 import {
   PROJECT_MANAGER_NAME,
+  completeRaci,
   dedupeCells,
   raciListSchema,
   validateRaci,
@@ -316,6 +317,33 @@ export async function generateRaci(actor: Actor, projectId: string, opts: Genera
     notice: res.notice?.message ?? null,
     notes: res.notes,
   };
+}
+
+/**
+ * Gives every activity the template's RACI left without one its default responsibilities (no AI): the deterministic
+ * repair (`completeRaci`) that also follows an AI answer. Used when a template is applied: work the template does not
+ * know (added by tailoring, or a PMBOK item it lacked) still gets exactly one Accountable and a Responsible person. Cells
+ * that exist are kept. With fewer than two stakeholders there is nobody to assign: nothing is done.
+ */
+export async function fillRaciGaps(actor: Actor, projectId: string, via: string) {
+  const project = await loadEditable(actor, projectId);
+  const threshold = await thresholdOf(actor.organizationId);
+  const before = await stakeholdersOf(project.id, threshold);
+  if (before.length < 2) return { added: 0 };
+  await ensureProjectManager(actor, project);
+  const [{ items }, stakeholders, existing] = await Promise.all([
+    raciItems(project.id),
+    stakeholdersOf(project.id, threshold),
+    prisma.raciAssignment.findMany({ where: { projectId: project.id } }),
+  ]);
+  const cells = existing.map((c) => ({
+    activityId: c.activityId,
+    stakeholderId: c.stakeholderId,
+    role: c.role,
+  }));
+  const done = completeRaci(items, stakeholders, cells);
+  await syncRaci(actor, project.id, done.cells, via);
+  return { added: done.cells.length - cells.length };
 }
 
 // =============================================================================================

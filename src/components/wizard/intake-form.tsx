@@ -13,6 +13,7 @@ import {
   PROJECT_SCALES,
   PROJECT_TYPE_LABELS,
   PROJECT_TYPES,
+  isProjectType,
   type ProjectScaleName,
   type ProjectType,
 } from "@/lib/plan/project-types";
@@ -24,6 +25,7 @@ import {
 import type { IntakeInput } from "@/server/wizard";
 import { useAutosave } from "./use-generate";
 import { WizardShell } from "./wizard-shell";
+import { TemplatePicker, type PickerTemplate } from "./template-picker";
 
 export interface IntakeValues {
   name: string;
@@ -65,12 +67,17 @@ export function IntakeForm({
   reached,
   canEdit,
   defaultCurrency,
+  templates = [],
+  initialTemplate = "",
 }: {
   projectId: string | null;
   initial: IntakeValues;
   reached: number;
   canEdit: boolean;
   defaultCurrency: string;
+  /** Templates the person may start from (only offered while the project does not exist yet). */
+  templates?: PickerTemplate[];
+  initialTemplate?: string;
 }) {
   const router = useRouter();
   const [v, setV] = useState<IntakeValues>({
@@ -78,6 +85,10 @@ export function IntakeForm({
     currency: initial.currency || defaultCurrency,
   });
   const [error, setError] = useState<string | null>(null);
+  const [template, setTemplate] = useState(
+    templates.some((t) => t.ref === initialTemplate) ? initialTemplate : ""
+  );
+  const [tailor, setTailor] = useState(false);
   const [pending, startTransition] = useTransition();
   const [pid, setPid] = useState<string | null>(projectId);
   const idRef = useRef<string | null>(projectId);
@@ -102,10 +113,16 @@ export function IntakeForm({
     setError(null);
     startTransition(async () => {
       if (!idRef.current) {
-        const r = await createProjectAction(toPayload(v));
+        const r = await createProjectAction(
+          toPayload(v),
+          template ? { ref: template, tailor } : null
+        );
         if (!r.ok || !r.data) return setError(r.error ?? "Could not create the project");
         idRef.current = r.data.projectId;
         setPid(r.data.projectId);
+        // A template fills the plan, so the person goes straight to the work breakdown (Step 3).
+        if (r.data.step !== 2)
+          return router.push(`/projects/${r.data.projectId}/wizard/${r.data.step}`);
       } else {
         try {
           await autosave.flush();
@@ -138,6 +155,19 @@ export function IntakeForm({
         }}
         className="max-w-3xl space-y-6"
       >
+        {!pid && templates.length > 0 && (
+          <TemplatePicker
+            templates={templates}
+            value={template}
+            tailor={tailor}
+            onTailor={setTailor}
+            onChange={(ref, type) => {
+              setTemplate(ref);
+              if (!ref) setTailor(false);
+              if (type && isProjectType(type)) setV((prev) => ({ ...prev, type }));
+            }}
+          />
+        )}
         <FieldGroup>
           <Field>
             <FieldLabel htmlFor="name">Project or event name</FieldLabel>
@@ -306,7 +336,13 @@ export function IntakeForm({
 
         <div className="flex justify-end gap-3">
           <Button type="submit" disabled={pending || !canEdit}>
-            {pending ? "Saving..." : "Next: clarifying questions"}
+            {pending
+              ? template
+                ? "Starting from the template..."
+                : "Saving..."
+              : template
+                ? "Next: review the work breakdown"
+                : "Next: clarifying questions"}
           </Button>
         </div>
       </form>

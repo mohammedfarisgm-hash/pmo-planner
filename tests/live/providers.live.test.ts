@@ -22,6 +22,11 @@ import { stakeholderListSchema } from "@/lib/stakeholders/model";
 import { generateRaciSchema } from "@/lib/ai/schema/raci";
 import { generateRisksSchema } from "@/lib/ai/schema/risks";
 import { generateCommPlanSchema } from "@/lib/ai/schema/comms";
+import { tailorTemplateSchema } from "@/lib/ai/schema/templates";
+import { TAILOR_SYSTEM } from "@/lib/ai/prompts/templates";
+import { builtInContent } from "@/lib/templates/copy";
+import { applyTailoring, tailorBrief } from "@/lib/templates/tailor";
+import { templatePlan } from "@/lib/plan/templates";
 import { RACI_SYSTEM, RISKS_SYSTEM, COMMS_SYSTEM } from "@/lib/ai/prompts/raci-risks-comms";
 import { raciFromAI } from "@/lib/raci/from-ai";
 import { raciListSchema } from "@/lib/raci/model";
@@ -320,6 +325,35 @@ for (const id of PROVIDER_IDS.filter((p): p is ProviderId => p !== "MOCK")) {
       expect(out.length).toBeGreaterThanOrEqual(3);
       expect(commListSchema.safeParse(out).success).toBe(true);
     }, 900_000);
+
+    it("accepts the real template-tailoring schema and returns changes the template rules accept", async () => {
+      const content = builtInContent(templatePlan("EVENT_CONFERENCE"));
+      const { data } = await withTransientRetry(
+        () =>
+          provider().generateStructured({
+            system: TAILOR_SYSTEM,
+            messages: [
+              {
+                role: "user",
+                content: JSON.stringify({
+                  project: projectContext,
+                  template: tailorBrief(content),
+                }),
+              },
+            ],
+            schema: tailorTemplateSchema as never,
+            schemaName: "tailor_template",
+            model: resolved!.model,
+          }),
+        LIVE_RETRY
+      );
+      // The answer goes through the same rules as in the app: a bad change would throw here.
+      const out = applyTailoring(content, data as never);
+      expect(out.content.activities.length).toBeGreaterThan(20);
+      expect(out.content.activities.filter((a) => a.standardKey).length).toBe(
+        content.activities.filter((a) => a.standardKey).length
+      );
+    }, 400_000);
   });
 }
 

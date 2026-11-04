@@ -17,6 +17,12 @@ vi.mock("@/server/wizard", async (original) => ({
     throw new AIConfigError(MESSAGE);
   }),
 }));
+vi.mock("@/server/template-apply", async (original) => ({
+  ...(await original<typeof import("@/server/template-apply")>()),
+  createProjectFromTemplate: vi.fn(async () => {
+    throw new AIConfigError(MESSAGE);
+  }),
+}));
 vi.mock("@/server/exports", async (original) => ({
   ...(await original<typeof import("@/server/exports")>()),
   createExport: vi.fn(async () => {
@@ -60,6 +66,24 @@ describe("the wizard server action", () => {
   it("returns the refusal as the error, not 'Something went wrong'", async () => {
     const { generateQuestionsAction } = await import("@/app/(app)/projects/wizard-actions");
     const r = await generateQuestionsAction("p1");
+    expect(r).toEqual({ ok: false, error: MESSAGE });
+  });
+});
+
+describe("start from a template, adapted by the AI", () => {
+  it("returns the refusal as the error, not 'Something went wrong'", async () => {
+    const { createProjectAction } = await import("@/app/(app)/projects/wizard-actions");
+    const r = await createProjectAction(
+      {
+        name: "From a template",
+        description: "A two-day conference for 300 attendees.",
+        type: "EVENT_CONFERENCE",
+        currency: "USD",
+        scale: "MEDIUM",
+        pmPosition: "Project Manager",
+      },
+      { ref: "builtin:EVENT_CONFERENCE", tailor: true }
+    );
     expect(r).toEqual({ ok: false, error: MESSAGE });
   });
 });

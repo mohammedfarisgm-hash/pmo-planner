@@ -3,6 +3,9 @@
 import { redirect } from "next/navigation";
 import { requireActor } from "@/lib/auth/session";
 import { ForbiddenError } from "@/lib/auth/permissions";
+import { TemplateFormatError } from "@/lib/templates/schema";
+import { TemplateError, getTemplate, type TemplateDetail } from "@/server/templates";
+import { createProjectFromTemplate } from "@/server/template-apply";
 import { AIConfigError, RateLimitError } from "@/lib/ai/errors";
 import type { Plan } from "@/lib/plan/types";
 import type { StakeholderRow } from "@/lib/stakeholders/model";
@@ -46,6 +49,8 @@ function toError(e: unknown): ActionResult<never> {
     return { ok: false, error: e.message };
   }
   if (e instanceof StakeholderValidationError) return { ok: false, error: e.message };
+  if (e instanceof TemplateError || e instanceof TemplateFormatError)
+    return { ok: false, error: e.message };
   if (e instanceof PlanValidationError)
     return {
       ok: false,
@@ -62,16 +67,44 @@ function toError(e: unknown): ActionResult<never> {
   return { ok: false, error: "Something went wrong. Please try again." };
 }
 
+/**
+ * Creates the project from Step 1. With `template`, the project is filled from that template (see `template-apply.ts`) and
+ * the person goes straight to Step 3; `tailor` asks the AI to adapt the template to the description. A failure removes the
+ * half-made project. A misconfigured AI setting is reported as it is (`toError`).
+ */
 export async function createProjectAction(
-  input: IntakeInput
-): Promise<ActionResult<{ projectId: string }>> {
+  input: IntakeInput,
+  template?: { ref: string; tailor: boolean } | null
+): Promise<ActionResult<{ projectId: string; step: number; notes?: string[] }>> {
   try {
     const actor = await requireActor();
     const parsed = intakeSchema.safeParse(input);
     if (!parsed.success)
       return { ok: false, error: parsed.error.issues[0]?.message ?? "Invalid input" };
+    if (template?.ref) {
+      const { project, applied } = await createProjectFromTemplate(
+        actor,
+        parsed.data,
+        String(template.ref),
+        { tailor: !!template.tailor }
+      );
+      return {
+        ok: true,
+        data: { projectId: project.id, step: 3, notes: applied.tailored?.notes },
+      };
+    }
     const p = await createProjectFromIntake(actor, parsed.data);
-    return { ok: true, data: { projectId: p.id } };
+    return { ok: true, data: { projectId: p.id, step: 2 } };
+  } catch (e) {
+    return toError(e);
+  }
+}
+
+/** The preview of a template for the picker on Step 1: its structure, never a person or a date. */
+export async function previewTemplateAction(ref: string): Promise<ActionResult<TemplateDetail>> {
+  try {
+    const actor = await requireActor();
+    return { ok: true, data: await getTemplate(actor, String(ref)) };
   } catch (e) {
     return toError(e);
   }
