@@ -135,3 +135,14 @@ export function previewOf(t: TemplateContent): TemplatePreview {
     })),
   };
 }
+
+/**
+ * Where a library form sends the person back to: only a path inside this app. A form field is user input, so an absolute
+ * URL, a protocol-relative one (`//host`) and a backslash trick are all replaced by the library page.
+ */
+export function safeBackPath(to: unknown, fallback = "/templates"): string {
+  if (typeof to !== "string") return fallback;
+  if (!to.startsWith("/") || to.startsWith("//") || to.includes("\\")) return fallback;
+  if (/[\u0000-\u001f]/.test(to)) return fallback;
+  return to;
+}

@@ -4,7 +4,12 @@ import { ensureStandardItems } from "@/lib/plan/standard";
 import { templatePlan } from "@/lib/plan/templates";
 
 /** Writes the built-in event plan, with PMBOK items and gates, into a project (same shape the wizard saves). */
-export async function seedPlan(prisma: PrismaClient, projectId: string) {
+export async function seedPlan(
+  prisma: PrismaClient,
+  projectId: string,
+  /** Also writes what the wizard's own save writes for an event: the event day numbers, set-up "as late as possible", tear-down on the last day. */
+  opts: { eventFlags?: boolean } = {}
+) {
   const plan = renumber(ensureStandardItems(templatePlan("EVENT_CONFERENCE")));
   const ws = new Map<string, string>();
   for (const [i, w] of plan.workstreams.entries()) {
@@ -33,6 +38,13 @@ export async function seedPlan(prisma: PrismaClient, projectId: string) {
         isGate: a.isGate,
         standardKey: a.standardKey,
         order: i,
+        ...(opts.eventFlags
+          ? {
+              eventDay: a.eventDay ?? null,
+              finishBeforeEvent: !!a.finishBeforeEvent,
+              heldToLastEventDay: !!a.heldToLastEventDay,
+            }
+          : {}),
       },
     });
     ids.set(a.id, c.id);

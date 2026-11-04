@@ -53,6 +53,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
             PMO Planner
           </Link>
           <Link href="/my-tasks">My tasks</Link>
+          {hasOrgPermission(actor.role, "template:use") && <Link href="/templates">Templates</Link>}
           {hasOrgPermission(actor.role, "project:create") && (
             <Link href="/projects/new">New project</Link>
           )}

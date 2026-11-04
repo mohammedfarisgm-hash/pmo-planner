@@ -1,10 +1,11 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { requireActor } from "@/lib/auth/session";
-import { ForbiddenError } from "@/lib/auth/permissions";
+import { ForbiddenError, hasOrgPermission } from "@/lib/auth/permissions";
 import { getProject } from "@/server/projects";
 import { PROJECT_STATUS_LABELS, labelOf } from "@/lib/labels";
 import { Badge } from "@/components/ui/badge";
+import { SaveAsTemplate } from "@/components/templates/save-as-template";
 import { WorkspaceNav } from "@/components/tracking/workspace-nav";
 
 /** The project workspace: a header and tabs (Dashboard, Gantt, Progress, History, Team). */
@@ -33,6 +34,9 @@ export default async function WorkspaceLayout({
           </h1>
         </div>
         <div className="flex items-center gap-3">
+          {hasOrgPermission(actor.role, "template:use") && (
+            <SaveAsTemplate projectId={project.id} projectName={project.name} />
+          )}
           {planning && (
             <Link
               href={`/projects/${project.id}/wizard/${project.wizardStep}`}
