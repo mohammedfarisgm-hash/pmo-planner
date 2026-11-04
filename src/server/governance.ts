@@ -320,10 +320,11 @@ export async function generateRaci(actor: Actor, projectId: string, opts: Genera
 }
 
 /**
- * Gives every activity the template's RACI left without one its default responsibilities (no AI): the deterministic
- * repair (`completeRaci`) that also follows an AI answer. Used when a template is applied: work the template does not
- * know (added by tailoring, or a PMBOK item it lacked) still gets exactly one Accountable and a Responsible person. Cells
- * that exist are kept. With fewer than two stakeholders there is nobody to assign: nothing is done.
+ * Gives every activity that has NO RACI cell yet its default responsibilities (no AI): the deterministic repair
+ * (`completeRaci`) that also follows an AI answer, applied only to that work. Used when a template is applied (work the
+ * template does not cover: added by tailoring, or a PMBOK item it lacked) and when Step 5 adds an event day to a plan whose
+ * RACI already exists (a 3-day event from a 2-day template). Cells that exist are never touched: only an activity with no
+ * cell at all is filled, so a matrix a person has edited is never reworked. With fewer than two stakeholders there is nobody to assign: nothing is done.
  */
 export async function fillRaciGaps(actor: Actor, projectId: string, via: string) {
   const project = await loadEditable(actor, projectId);
@@ -341,9 +342,21 @@ export async function fillRaciGaps(actor: Actor, projectId: string, via: string)
     stakeholderId: c.stakeholderId,
     role: c.role,
   }));
-  const done = completeRaci(items, stakeholders, cells);
-  await syncRaci(actor, project.id, done.cells, via);
-  return { added: done.cells.length - cells.length };
+  const covered = new Set(cells.map((c) => c.activityId));
+  const todo = items.filter((i) => !covered.has(i.id));
+  if (todo.length === 0) return { added: 0 };
+  const done = completeRaci(todo, stakeholders, []);
+  await syncRaci(actor, project.id, [...cells, ...done.cells], via);
+  return { added: done.cells.length };
+}
+
+/**
+ * After the event's length changes (Step 5 adds or removes "Execute Day N" activities): when the project already has a RACI
+ * matrix, the new days get theirs. A project with no RACI yet is left alone: the matrix is made later, in Step 7.
+ */
+export async function repairRaciAfterEventChange(actor: Actor, projectId: string) {
+  if ((await prisma.raciAssignment.count({ where: { projectId } })) === 0) return { added: 0 };
+  return fillRaciGaps(actor, projectId, "event-days");
 }
 
 // =============================================================================================

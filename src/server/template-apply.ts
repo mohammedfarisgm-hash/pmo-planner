@@ -176,6 +176,7 @@ export async function applyTemplateToProject(
       template: ref,
       name: loaded.name,
       tailored: tailored ? tailored.source : false,
+      tailoringNotes: tailored?.notes ?? null,
       activities: drafts.plan.activities.length,
       stakeholders: drafts.stakeholders.length,
       risks: drafts.risks.length,

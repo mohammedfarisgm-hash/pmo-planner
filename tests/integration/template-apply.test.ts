@@ -8,6 +8,8 @@ import {
   generateRaci,
   generateRiskRegister,
   loadRaci,
+  repairRaciAfterEventChange,
+  saveRaci,
 } from "@/server/governance";
 import { commitSchedule, computeScheduleView, saveTimeline } from "@/server/schedule";
 import { loadBaselineReadiness } from "@/server/baseline";
@@ -286,6 +288,60 @@ describe("the scheduler makes the dates again", () => {
     }
     expect(day(s.by("Execute Day 3").plannedStart)).toBe("2027-02-06");
     expect(day(s.by("Venue tear-down and equipment return").plannedStart)).toBe("2027-02-06");
+  });
+});
+
+describe("a longer event than the template's", () => {
+  it("the new event day has no RACI until it is repaired; the repair fills only what has no cell and keeps the rest", async () => {
+    const a = await createProjectFromTemplate(pm1, intake("Longer event"), templateId);
+    // Set an ordinary activity's RACI by hand (R only, no Accountable): a draft state the repair must leave alone.
+    const raci = await loadRaci(pm1, a.project.id);
+    const mine = raci.activities.find((x) => !x.isGate && !x.eventDay && !x.standardKey)!;
+    const kept = raci.cells.filter((c) => c.activityId === mine.id && c.role === "RESPONSIBLE");
+    await saveRaci(
+      pm1,
+      a.project.id,
+      raci.cells.filter((c) => c.activityId !== mine.id || c.role === "RESPONSIBLE")
+    );
+    await schedule(pm1, a.project.id, "2026-11-08", "2027-03-01", "2027-03-03"); // a three-day event: Execute Day 3 is new
+    const day3 = (
+      await prisma.activity.findFirstOrThrow({
+        where: { projectId: a.project.id, name: "Execute Day 3" },
+      })
+    ).id;
+    const before = await loadRaci(pm1, a.project.id);
+    expect(before.cells.some((c) => c.activityId === day3)).toBe(false);
+    expect(before.violations.some((v) => v.activityId === day3)).toBe(true);
+
+    const r = await repairRaciAfterEventChange(pm1, a.project.id);
+    expect(r.added).toBeGreaterThan(1);
+    const after = await loadRaci(pm1, a.project.id);
+    expect(after.violations.filter((v) => v.activityId === day3)).toEqual([]);
+    expect(after.cells.filter((c) => c.activityId === day3).length).toBeGreaterThanOrEqual(2);
+    // The hand-made state of the other activity is exactly as it was.
+    expect(after.cells.filter((c) => c.activityId === mine.id)).toEqual(kept);
+    // Nothing else was changed: every earlier cell is still there.
+    for (const c of before.cells)
+      expect(
+        after.cells.some(
+          (x) =>
+            x.activityId === c.activityId &&
+            x.stakeholderId === c.stakeholderId &&
+            x.role === c.role
+        )
+      ).toBe(true);
+    // Running it again changes nothing.
+    expect((await repairRaciAfterEventChange(pm1, a.project.id)).added).toBe(0);
+  });
+
+  it("a project with no RACI yet is left alone (it is made in Step 7)", async () => {
+    const { project } = await createProjectFromTemplate(
+      pm1,
+      intake("No RACI yet"),
+      "builtin:EVENT_CONFERENCE"
+    );
+    expect((await repairRaciAfterEventChange(pm1, project.id)).added).toBe(0);
+    expect(await prisma.raciAssignment.count({ where: { projectId: project.id } })).toBe(0);
   });
 });
 

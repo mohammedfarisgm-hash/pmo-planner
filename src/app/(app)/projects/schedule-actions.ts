@@ -19,6 +19,7 @@ import {
   saveTimeline,
   setGateApprover,
 } from "@/server/schedule";
+import { repairRaciAfterEventChange } from "@/server/governance";
 
 /** What every action here returns: either data, or a message that is safe to show to the user. */
 export interface ScheduleActionResult<T = never> {
@@ -49,7 +50,10 @@ export async function saveTimelineAction(
   input: unknown
 ): Promise<ScheduleActionResult> {
   try {
-    await saveTimeline(await requireActor(), projectId, input);
+    const actor = await requireActor();
+    await saveTimeline(actor, projectId, input);
+    // A longer event adds Execute Day activities: when the RACI already exists (a plan from a template), they get theirs.
+    await repairRaciAfterEventChange(actor, projectId);
     return { ok: true };
   } catch (e) {
     return toError(e);

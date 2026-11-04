@@ -1,6 +1,6 @@
 # PMO Planner: Progress Log
 
-> ## RESUME HERE (updated 2026-11-03, Phase 9 started: plan stage)
+> ## RESUME HERE (updated 2026-11-04, Phase 9 built, six slices)
 >
 > **HEAD and commits since `9efe62b`** (all green, each after a full `npm run ci` with its real exit code read from the log): `63b805d` test-run-3 follow-up (1370 unit, 339 integration, 49 browser); `e8077d9` `AI_DEFAULT_PROVIDER=none` test-only switch (1381 / 341 / 49); `d1fab91` docs, resume note after test run 4; `6826ba7` docs, Phase 10 to-do items; `5720f9e` owner roles match the register, comm plan without its author, default RACI with A/R, tear-down on the last event day (1404 / 359 / 49, `exports/ci-run12.log`); then the slice that makes the Programme Lead Responsible next to the Logistics Lead on Execute Day N, with these notes (see `git log` for its hash).
 >
@@ -8,7 +8,7 @@
 >
 > **Open point (test run 4, Phase 10 to-do):** a start date already in the past is counted from today after the baseline; see the Phase 10 to-do items.
 >
-> **Now on Phase 9 (templates).** HEAD is `bfb529e` (the Programme Lead slice on top of `5720f9e`; 1405 unit, 359 integration, 49 browser, `exports/ci-run13.log`, exit code 0). The user sent the Phase 9 prompt; a short plan is written and awaiting approval, no Phase 9 code yet. Known issue 13 (one slow, failing browser run, cause unknown) is in section 4.
+> **Phase 9 (template library) is built, in six committed slices, each after a green full CI:** `293d565` schema and copy rules (1443 unit, 359 integration, 49 browser), `836022b` library server, permissions, audit (1443 / 375 / 49), `518f5bf` JSON export and import (1445 / 384 / 49), `f597f58` library page, preview, save as template (1450 / 384 / 51), `5c98b34` start from template and optional AI tailoring (1468 / 398 / 53), and the last slice: the re-pin browser test and the RACI repair for a longer event (see git log for its hash and sections 1u-1z for each slice). **Next:** the user reviews Phase 9 and sends the next prompt (Phase 10 is Arabic/RTL, accessibility, performance, the full-flow E2E; its to-do list is in section 4, with the Phase 9 additions in section 1z). The live test for `TAILOR_TEMPLATE` is written but has not been run.
 >
 > **To restart the machine state:** `npm run db:local` (embedded Postgres on port 54329; stop it cleanly with `node_modules/@embedded-postgres/windows-x64/native/bin/pg_ctl.exe stop -D .local-db/data -m fast`), then `npm run dev` (port 3000). The browser tests start their own server and need port 3000 free. Run the full CI detached, to a log file, with Git Bash first on the path, and read its real exit code from the log. A killed browser run leaves "E2E ..." projects in the demo organization: delete those by id.
 
@@ -26,7 +26,8 @@
 | 7 | see git log | Approve & Baseline, progress tracking, dashboard, auto re-planning diff, drag-to-reschedule, Milestones and Gates tab | Done (section 1f) |
 | 7b | see git log | Change control after a baseline; real RAG on the projects list | Done (section 1g) |
 | 8 | see git log | Exports: Excel (with Change Log), PDF plan, PowerPoint status deck, MS Project XML, CSV | Done (section 1h) |
-| 9-10 | n/a | Template library, i18n/E2E | Not started |
+| 9 | see git log | Template library: save as template, strict versioned format, library page, Start from template with optional AI tailoring, JSON export and import | Done (sections 1u-1z) |
+| 10 | n/a | Arabic/RTL, accessibility, performance, full-flow E2E | Not started |
 
 Phase 2 was amended after its first commit (to remove a stray `.dev.log`), so its hash is `16bb6fc`, not the `e73ad5c` quoted earlier in chat. The Phase 1 commit still contains that `.dev.log` in history; harmless, `*.log` is now gitignored.
 
@@ -618,3 +619,11 @@ Phase 9 scope (spec): the template library. The 13 built-in templates are in `sr
 - Tests: `tests/unit/templates/tailor.test.ts` (12), `tests/integration/template-apply.test.ts` (14: built-in and stored templates, no date or id of the source, PM-only link, gate approver by role and the empty case, the schedule re-made for a 3-day, a 1-day and a weekend event, permissions, rollback, tailoring with no provider and with the mock one, `AIConfigError` in production), the boundary test for the new action, `tests/e2e/template-start.spec.ts` (2).
 - Mutation-checked once each: rollback of a failed apply, the gate-approver relink, linking only the PM, `fillRaciGaps`, `loadEditable` in apply, the rename guard and the removal guard of `applyTailoring`. Not independently covered, on purpose: the early `loadTemplateContent` in `createProjectFromTemplate` (the apply step makes the same check and the rollback removes the project; the early check only avoids creating it).
 - Found by the browser test: opening `/projects/new?template=` chose the template but left the project type at its default; the type now follows the template.
+
+## 1z. Phase 9, slice 6: the re-pin browser test, a RACI gap found by it, final checks
+
+- `tests/e2e/template-repin.spec.ts`: a project shaped like test run 5 (earliest start Sun 8 Nov 2026, two-day event Thu 4 - Fri 5 Feb 2027, set-up and readiness review as late as possible, tear-down on the last event day, gate approvers set) is saved as a template through the page, a new project is started from it through the library, and Step 5 gets other dates (from Sun 15 Nov 2026, a THREE-day event Mon 8 - Wed 10 Mar 2027). Checked: no date came with the template; gate approvers are re-linked by role; Execute Day 3 was added and Days 1-3 are on 8, 9 and 10 Mar; the tear-down is on Wed 10 Mar; set-up and the readiness review end on Sun 7 Mar (the working day before Event Day 1; Fri and Sat are the weekend); nothing is left on the old event's dates; nothing is on a weekend except pinned event-day work; the source project and the template hold no date. Mutation-checked: not copying the tear-down flag, the event days or "as late as possible" each turns it red on the date it should be.
+- **A real gap found by running the real test run 5 as a template** (a throwaway script, `exports/run5-template.json`; test run 5 was only read, and the template and project it made were deleted): a 3-day event from the 2-day template left two RACI violations on the new "Execute Day 3". Fixed: `repairRaciAfterEventChange` (see CLAUDE.md section 26), tests in `template-apply.test.ts` (the repair fills only activities with no cell, keeps hand-made cells, is idempotent, and does nothing before a RACI exists) and a RACI assertion in the browser test; mutation-checked (repairing every activity; removing the call from `saveTimelineAction`).
+- The same real run: 40 activities, 15 roles, 134 RACI cells, 14 risks and 15 communication items in the template; no date, no e-mail, no owner name and no project name in it; only the Project Manager role linked (to the person starting the project); schedule for the three-day event from 15 Nov 2026: set-up 3-7 Mar, readiness review 4-7 Mar, Go-Live Approval 7 Mar, Execute Day 1-3 on 8-10 Mar, tear-down 10 Mar, closure 24 Mar; preparation needs 56 working days (62 with the contingency), 80 available.
+- **Phase 10 to-do (from Phase 9):** show the AI's tailoring notes on Step 3 after "Start from template" (they are saved in the audit entry `TemplateApply` and returned by the action, but the form just continues); template version history and "update from the template" are not built; the live test for `TAILOR_TEMPLATE` is written but has NOT been run; Arabic labels for the library page.
+- Not verified here: the template library with a real AI provider (only the Mock one and the strict rules around it); import of a template file made by a different version of the app (only a version number check exists).
