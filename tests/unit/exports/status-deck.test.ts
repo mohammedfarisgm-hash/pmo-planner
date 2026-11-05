@@ -295,6 +295,9 @@ describe("PowerPoint status deck", () => {
       expect(pptx.slides[3]).toContain(x.code);
       expect(pptx.slides[3]).toContain(x.date!);
     }
+    // The dates are the FORECAST (where the work is expected to finish), so the column says so.
+    expect(pptx.slides[3]).toContain("Forecast");
+    expect(pptx.slides[3]).not.toMatch(/Milestone or gates*Date/);
     expect(pptx.slides[5]).toContain("Venue double-booked");
     expect(pptx.slides[5]).toContain("No owner");
     expect(pptx.slides[5].indexOf("Venue double-booked")).toBeLessThan(

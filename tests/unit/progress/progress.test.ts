@@ -4,6 +4,7 @@ import { createCalendar } from "@/lib/scheduler";
 import {
   dueThisWeek,
   earnedValue,
+  MIN_PV_FOR_SPI,
   overdueActivities,
   ragStatus,
   ragThresholdsError,
@@ -235,17 +236,50 @@ describe("RAG", () => {
     expect(ragStatus({ ...base, spi: 0.9 }).rag).toBe("AMBER");
     expect(ragStatus({ ...base, forecastFinish: "2027-06-10" }).rag).toBe("AMBER");
   });
-  it("is red when SPI is below the red threshold or the forecast passes the requested finish", () => {
-    expect(ragStatus({ ...base, spi: 0.8 }).rag).toBe("RED");
+  // A forecast beyond the baseline: the project really is slipping.
+  const slipping = { ...base, forecastFinish: "2027-06-08" };
+  it("is red when SPI is below the red threshold (and the forecast has slipped) or the forecast passes the requested finish", () => {
+    expect(ragStatus({ ...slipping, spi: 0.8 }).rag).toBe("RED");
     expect(ragStatus({ ...base, forecastFinish: "2027-07-01" }).rag).toBe("RED");
   });
   it("uses the organization's thresholds", () => {
     expect(ragStatus({ ...base, spi: 0.9, amberPct: 90, redPct: 80 }).rag).toBe("GREEN");
-    expect(ragStatus({ ...base, spi: 0.9, amberPct: 99, redPct: 91 }).rag).toBe("RED");
+    expect(ragStatus({ ...slipping, spi: 0.9, amberPct: 99, redPct: 91 }).rag).toBe("RED");
   });
   it("has no SPI before work was due, and says why it is not green", () => {
     expect(ragStatus({ ...base, spi: null }).rag).toBe("GREEN");
     expect(ragStatus({ ...base, spi: 0.8 }).reasons[0]).toContain("0.80");
+  });
+
+  describe("the headline stays honest", () => {
+    it("the SPI says nothing while the planned value is tiny (two days in, nothing is due)", () => {
+      expect(ragStatus({ ...base, spi: 0, pv: 2 }).rag).toBe("GREEN");
+      expect(ragStatus({ ...base, spi: 0, pv: MIN_PV_FOR_SPI - 1 }).reasons).toEqual([]);
+      // From the minimum planned value on it counts again.
+      expect(ragStatus({ ...slipping, spi: 0, pv: MIN_PV_FOR_SPI }).rag).toBe("RED");
+      // A call that gives no planned value keeps the SPI (older callers).
+      expect(ragStatus({ ...slipping, spi: 0 }).rag).toBe("RED");
+    });
+    it("a low SPI is never 'off track' while the forecast is on the baseline: amber, and it says so", () => {
+      const r = ragStatus({ ...base, spi: 0.4, pv: 20 });
+      expect(r.rag).toBe("AMBER");
+      expect(r.reasons.join(" ")).toContain("still on the baseline");
+      // The forecast earlier than the baseline is on the baseline too.
+      expect(ragStatus({ ...base, forecastFinish: "2027-05-20", spi: 0.4, pv: 20 }).rag).toBe(
+        "AMBER"
+      );
+      // No forecast to compare with: the SPI speaks for itself.
+      expect(ragStatus({ ...base, forecastFinish: null, spi: 0.4, pv: 20 }).rag).toBe("RED");
+    });
+    it("for a fixed event the SPI never decides the state; the forecast against the event does", () => {
+      const fixed = { ...base, requestedFinish: null, fixedEvent: true, spi: 0, pv: 30 };
+      expect(ragStatus(fixed).rag).toBe("GREEN");
+      expect(ragStatus({ ...fixed, eventAtRiskDays: 2 }).rag).toBe("RED");
+      expect(
+        ragStatus({ ...fixed, contingencyShort: { spareDays: 1, neededDays: 4, shortDays: 3 } }).rag
+      ).toBe("AMBER");
+      expect(ragStatus({ ...fixed, forecastFinish: "2027-06-08" }).rag).toBe("AMBER");
+    });
   });
   it("validates thresholds", () => {
     expect(ragThresholdsError(95, 85)).toBeNull();

@@ -90,4 +90,16 @@ export function readyInTimeText(p: PreparationCount): string | null {
 
 /** What those numbers measure, so nobody reads them as the length of the whole project. */
 export const PREPARATION_COUNT_EXPLAINED =
-  "Counted from the earliest start to the day before Event Day 1, up to Go-Live Approval. The event days and the work after them (closing, survey, settlement) are not counted.";
+  "Counted from the earliest start (or from today, if that day has passed) to the day before Event Day 1, up to Go-Live Approval. The event days and the work after them (closing, survey, settlement) are not counted.";
+
+/**
+ * The note shown when the earliest start has passed: work cannot begin in the past, so everything is counted from today.
+ * `fmt` formats a day for the reader (each screen has its own).
+ */
+export function startPassedText(
+  earliestStart: string,
+  countedFrom: string,
+  fmt: (d: string) => string = (d) => d
+): string {
+  return `The earliest start (${fmt(earliestStart)}) has passed, so work is counted from today (${fmt(countedFrom)}).`;
+}

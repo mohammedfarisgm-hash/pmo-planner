@@ -124,7 +124,9 @@ describe("a fixed event the preparation cannot be ready for", () => {
   it("keeps Execute Day N on the event days, shows the conflict, and offers the ways out", async () => {
     const id = await newProject("Late event");
     await saveTimeline(pm, id, timeline(TOO_SOON));
-    const view = await computeScheduleView(pm, id);
+    // There is time before the earliest start (the clock is months earlier), so starting earlier is one of the ways out.
+    fixToday("2026-11-01");
+    const view = await computeScheduleView(pm, id).finally(() => fixToday(START));
     const row = (n: string) => view.rows.find((r) => r.name === n)!;
     // Still on the event's days ...
     expect(row("Execute Day 1").start).toBe("2027-04-08");

@@ -139,6 +139,7 @@ export async function loadProjectHealth(
       : [];
     const plan = planFromRows(wsBy.get(p.id) ?? [], acts);
     const prep = prepare({
+      today,
       project: p,
       plan,
       calendar: calendar && {
@@ -192,6 +193,7 @@ export async function loadProjectHealth(
       requestedFinish: fixed ? null : p.finishDate ? toDay(p.finishDate) : null,
       amberPct: org.ragAmberPct,
       redPct: org.ragRedPct,
+      fixedEvent: fixed,
       eventAtRiskDays: fixed ? current.feasibility.preparationLateDays : 0,
       contingencyShort:
         fixed && current.feasibility.bareFits && !current.feasibility.fits

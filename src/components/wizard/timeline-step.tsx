@@ -25,7 +25,11 @@ import {
   type SafeStartInfo,
   type TimelineView,
 } from "@/lib/scheduler";
-import { PREPARATION_COUNT_EXPLAINED, preparationCountText } from "@/lib/progress/feasibility-text";
+import {
+  PREPARATION_COUNT_EXPLAINED,
+  preparationCountText,
+  startPassedText,
+} from "@/lib/progress/feasibility-text";
 import { useAutosave } from "./use-generate";
 import { WizardShell } from "./wizard-shell";
 
@@ -187,7 +191,10 @@ export function TimelineStep({
     } catch {
       return null;
     }
-    const st = isValidDay(start) ? start : null;
+    const typed = isValidDay(start) ? start : null;
+    // Work cannot begin in the past: an earliest start that has passed is counted from today (the scheduler does the same).
+    const st = typed && initial.today > typed ? initial.today : typed;
+    const startPassed = typed && st && st !== typed ? typed : null;
     const es = isValidDay(eventStart) ? eventStart : null;
     const ef = isEvent ? (isValidDay(eventFinish) ? eventFinish : null) : es;
     const axis = st ? new WorkAxis(cal, st) : null;
@@ -203,6 +210,7 @@ export function TimelineStep({
         : [];
     return {
       cal,
+      startPassed,
       firstDay: axis ? axis.first : null,
       startIsWorking: st ? isWorkingDay(cal, st) : true,
       eventStartIsWorking: es ? isWorkingDay(cal, es) : true,
@@ -216,7 +224,7 @@ export function TimelineStep({
       eventOrder: es && ef ? ef >= es : true,
       eventAfterStart: st && es ? es >= st : true,
     };
-  }, [calendar, initial.projectBlackouts, start, eventStart, eventFinish, isEvent]);
+  }, [calendar, initial.projectBlackouts, initial.today, start, eventStart, eventFinish, isEvent]);
 
   const bufferNum = Number(buffer);
   const bufferOk =
@@ -459,7 +467,12 @@ export function TimelineStep({
                   that day.
                 </p>
               )}
-              {start && !summary.startIsWorking && summary.firstDay && (
+              {summary.startPassed && (
+                <p className="text-amber-700 dark:text-amber-400" data-testid="start-passed">
+                  {startPassedText(summary.startPassed, initial.today, fmt)}
+                </p>
+              )}
+              {start && !summary.startIsWorking && summary.firstDay && !summary.startPassed && (
                 <p className="text-amber-700 dark:text-amber-400">
                   {fmt(start)} is not a working day, so work will begin on {fmt(summary.firstDay)}.
                 </p>

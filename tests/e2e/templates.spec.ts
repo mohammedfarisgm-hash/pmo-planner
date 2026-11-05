@@ -71,6 +71,8 @@ test("save as template, find, filter, preview, rename, copy, archive, share and 
   // --- Save a project as a template (the control is on every project page).
   await page.goto(`/projects/${src.id}`);
   await page.getByTestId("save-as-template").locator("summary").click();
+  // The person is asked to check the descriptions: names of outside people may still be copied.
+  await expect(page.getByTestId("save-template-warning")).toContainText("Check the descriptions");
   await page.getByLabel("Template name").fill(NAME);
   await page.getByLabel("Description (optional)").fill("Two-day event pattern");
   await page.getByRole("button", { name: "Save template" }).click();

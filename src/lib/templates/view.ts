@@ -137,6 +137,13 @@ export function previewOf(t: TemplateContent): TemplatePreview {
 }
 
 /**
+ * Shown when a project is saved as a template. The copy removes the names of people the project knows (its team, the register,
+ * e-mail addresses) but cannot know the name of someone outside it, typed into a description or an activity.
+ */
+export const SAVE_TEMPLATE_WARNING =
+  "Check the descriptions before you save. Names of people the project does not know (for example a supplier's contact typed into a description or an activity) may still be copied into the template.";
+
+/**
  * Where a library form sends the person back to: only a path inside this app. A form field is user input, so an absolute
  * URL, a protocol-relative one (`//host`) and a backslash trick are all replaced by the library page.
  */

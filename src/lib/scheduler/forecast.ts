@@ -228,6 +228,8 @@ export function computePlanSchedule(input: PlanScheduleInput): PlanSchedule {
         startDay: input.startDay,
         basis: input.basis,
         noPreparationCount: input.noPreparationCount,
+        // Work that has begun is counted from today: what is left, not what has gone.
+        countFrom: input.today,
         windowDays,
         fits,
         shortfallDays: fits ? 0 : requiredDays - windowDays,

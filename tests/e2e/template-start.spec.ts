@@ -56,6 +56,9 @@ test("a built-in template, adapted by the AI, fills the plan and goes straight t
   expect(await page.getByTestId("activity-row").count()).toBeGreaterThan(30);
   await expect(page.locator('input[value="Execute Day 1"]')).toHaveCount(1);
   await expect(page.locator('input[value="Execute Day 2"]')).toHaveCount(1);
+  // Step 3 says which template it came from and what the AI changed.
+  await expect(page.getByTestId("template-applied")).toContainText("Started from the template");
+  await expect(page.getByTestId("tailoring-notes")).toContainText("1 added");
   // The Mock provider's one proposed change was applied under the rules.
   await expect(page.locator('input[value="Review the plan with the team"]')).toHaveCount(1);
 

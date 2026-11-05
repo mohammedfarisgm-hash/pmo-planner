@@ -148,9 +148,9 @@ test("a template made from a two-day event gives a three-day event on other date
   // --- Step 5: other dates, and an event of three days.
   await prisma.project.update({ where: { id: created.id }, data: { wizardStep: 5 } });
   await gotoReady(page, `/projects/${created.id}/wizard/5`);
-  await page.getByLabel("Earliest day you can start working on the project").fill("2026-11-15");
-  await page.getByLabel("Event start date").fill("2027-03-08");
-  await page.getByLabel("Event finish date").fill("2027-03-10");
+  await page.getByLabel("Earliest day you can start working on the project").fill("2027-04-18");
+  await page.getByLabel("Event start date").fill("2027-08-09");
+  await page.getByLabel("Event finish date").fill("2027-08-11");
   await expect(page.getByTestId("timeline-summary")).toContainText("event runs 3 calendar days");
   await page.getByRole("button", { name: "Next: schedule" }).click();
   await page.waitForURL("**/wizard/6", { timeout: SERVER_ROUND_TRIP });
@@ -184,15 +184,15 @@ test("a template made from a two-day event gives a three-day event on other date
       .map((r) => r.eventDay)
       .sort()
   ).toEqual([1, 2, 3]);
-  expect(day(by("Execute Day 1").plannedStart)).toBe("2027-03-08");
-  expect(day(by("Execute Day 2").plannedStart)).toBe("2027-03-09");
-  expect(day(by("Execute Day 3").plannedStart)).toBe("2027-03-10");
+  expect(day(by("Execute Day 1").plannedStart)).toBe("2027-08-09");
+  expect(day(by("Execute Day 2").plannedStart)).toBe("2027-08-10");
+  expect(day(by("Execute Day 3").plannedStart)).toBe("2027-08-11");
   // The tear-down is on the LAST event day, not after it and not on the old one.
-  expect(day(by("Venue tear-down and equipment return").plannedStart)).toBe("2027-03-10");
-  expect(day(by("Venue tear-down and equipment return").plannedFinish)).toBe("2027-03-10");
+  expect(day(by("Venue tear-down and equipment return").plannedStart)).toBe("2027-08-11");
+  expect(day(by("Venue tear-down and equipment return").plannedFinish)).toBe("2027-08-11");
   // Set-up and the readiness review are as late as possible: they end the working day before Event Day 1.
   for (const n of ["Venue set-up and technical rehearsal", "Final readiness review"]) {
-    expect(day(by(n).plannedFinish), n).toBe("2027-03-07"); // Sunday 7 March is the last working day before Monday 8
+    expect(day(by(n).plannedFinish), n).toBe("2027-08-08"); // Sunday 8 August is the last working day before Monday 9
   }
   // Nothing of the old event's dates is left anywhere.
   for (const r of rows) {

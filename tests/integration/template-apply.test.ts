@@ -18,7 +18,11 @@ import {
   setTemplateArchived,
   setTemplatePublished,
 } from "@/server/templates";
-import { applyTemplateToProject, createProjectFromTemplate } from "@/server/template-apply";
+import {
+  applyTemplateToProject,
+  createProjectFromTemplate,
+  loadTemplateApplication,
+} from "@/server/template-apply";
 import { ForbiddenError } from "@/lib/auth/permissions";
 import { AIConfigError } from "@/lib/ai/errors";
 import { resetRateLimits } from "@/lib/ai/rate-limit";
@@ -410,6 +414,41 @@ describe("who can start from a template", () => {
       (process.env as Record<string, string>).NODE_ENV = prev ?? "test";
     }
     expect(await projects(admin)).toBe(before);
+  });
+});
+
+describe("how a plan came from a template (Step 3)", () => {
+  it("tells which template, and what the AI changed; nothing for a project that did not start from one", async () => {
+    // As it is.
+    const plain = await createProjectFromTemplate(pm1, intake("Banner plain"), templateId);
+    expect(await loadTemplateApplication(pm1, plain.project.id)).toEqual({
+      templateName: "Conference pattern",
+      tailored: null,
+      notes: [],
+    });
+    // Asked for the AI, none answers: the template as it is, and it says so.
+    const none = await createProjectFromTemplate(pm1, intake("Banner none"), templateId, {
+      tailor: true,
+    });
+    expect((await loadTemplateApplication(pm1, none.project.id))?.tailored).toBe("template");
+    // With the mock provider: its changes are told in words.
+    process.env.AI_DEFAULT_PROVIDER = "MOCK";
+    resetRateLimits();
+    try {
+      const ai = await createProjectFromTemplate(pm1, intake("Banner ai"), templateId, {
+        tailor: true,
+      });
+      const a = await loadTemplateApplication(pm1, ai.project.id);
+      expect(a?.tailored).toBe("ai");
+      expect(a?.notes.join(" ")).toContain("1 added");
+    } finally {
+      process.env.AI_DEFAULT_PROVIDER = "none";
+    }
+    // A project that did not start from a template has nothing to tell.
+    const manual = await createProjectFromIntake(pm1, intake("Banner manual"));
+    expect(await loadTemplateApplication(pm1, manual.id)).toBeNull();
+    // Another organization cannot read it.
+    await expect(loadTemplateApplication(adminB, plain.project.id)).rejects.toThrow(ForbiddenError);
   });
 });
 

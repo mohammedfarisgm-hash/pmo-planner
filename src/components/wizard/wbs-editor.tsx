@@ -462,11 +462,14 @@ export function WbsEditor({
   initialPlan,
   reached,
   canEdit,
+  banner,
 }: {
   projectId: string;
   initialPlan: Plan;
   reached: number;
   canEdit: boolean;
+  /** Shown above the editor (how the plan came from a template). */
+  banner?: React.ReactNode;
 }) {
   const router = useRouter();
   const [plan, setPlan] = useState<Plan>(initialPlan);
@@ -637,6 +640,7 @@ export function WbsEditor({
   return (
     <WizardShell projectId={projectId} step={3} reached={reached} saveSlot={status}>
       <div className="space-y-5">
+        {banner}
         <p className="text-muted-foreground max-w-3xl text-sm">
           Workstreams and activities organised under the PMBOK process groups. Edit anything:
           rename, change durations (optimistic / most likely / pessimistic, in working days),

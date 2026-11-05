@@ -99,7 +99,7 @@ function Dashboard({ view }: { view: TrackingView }) {
       {m.fixedDate && m.preparation && (
         <p className="text-muted-foreground text-sm" data-testid="preparation-count">
           <strong className="text-foreground">{preparationCountText(m.preparation)}</strong>{" "}
-          {PREPARATION_COUNT_EXPLAINED}
+          {PREPARATION_COUNT_EXPLAINED} Counted from today, {fmtDay(view.today)}.
         </p>
       )}
       {!m.fixedDate && view.metrics.forecastFits === false && (

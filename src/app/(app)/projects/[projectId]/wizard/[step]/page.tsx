@@ -5,6 +5,8 @@ import { ForbiddenError } from "@/lib/auth/permissions";
 import { IntakeForm } from "@/components/wizard/intake-form";
 import { QuestionsStep } from "@/components/wizard/questions-step";
 import { WbsEditor } from "@/components/wizard/wbs-editor";
+import { TemplateApplied } from "@/components/wizard/template-applied";
+import { loadTemplateApplication } from "@/server/template-apply";
 import { StakeholdersStep } from "@/components/wizard/stakeholders-step";
 import { TimelineStep } from "@/components/wizard/timeline-step";
 import { ScheduleStep } from "@/components/wizard/schedule-step";
@@ -84,9 +86,11 @@ export default async function WizardStepPage({
   }
   if (step === 3) {
     const plan = await loadPlan(actor, projectId);
+    const applied = await loadTemplateApplication(actor, projectId);
     return (
       <WbsEditor
         key={plan.activities.length === 0 ? "empty" : "loaded"}
+        banner={applied && <TemplateApplied applied={applied} />}
         projectId={project.id}
         initialPlan={plan}
         reached={project.wizardStep}

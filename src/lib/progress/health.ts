@@ -74,6 +74,8 @@ export interface HealthInput {
   /** Working days the preparation finishes after Event Day 1 (see `ragStatus`). */
   eventAtRiskDays?: number;
   contingencyShort?: { spareDays: number; neededDays: number; shortDays: number } | null;
+  /** The project has a fixed event: the SPI is shown but does not decide the state. */
+  fixedEvent?: boolean;
 }
 
 export interface Health {
@@ -87,6 +89,8 @@ export function healthOf(i: HealthInput): Health {
     ev,
     rag: ragStatus({
       spi: ev.spi,
+      pv: ev.pv,
+      fixedEvent: i.fixedEvent,
       forecastFinish: i.forecastFinish,
       baselineFinish: i.baselineFinish,
       requestedFinish: i.requestedFinish,

@@ -435,6 +435,7 @@ export async function loadTracking(actor: Actor, projectId: string): Promise<Tra
     redPct: core.org.ragRedPct,
     eventAtRiskDays,
     contingencyShort,
+    fixedEvent: fixedDate,
   });
   const ev = health.ev;
   const rag = core.isTracking && snapshot ? health.rag : null;

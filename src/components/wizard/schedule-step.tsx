@@ -15,6 +15,7 @@ import {
 import type { FeasibilityOption, LatestSafeStart, ScheduleView } from "@/lib/scheduler";
 import {
   PREPARATION_COUNT_EXPLAINED,
+  startPassedText,
   contingencyShortText,
   eventAtRiskText,
   feasibilityState,
@@ -305,6 +306,11 @@ export function ScheduleStep({
           )}
         </section>
 
+        {view.startPassed && (
+          <p className="text-sm text-amber-700 dark:text-amber-400" data-testid="start-passed">
+            {startPassedText(view.startPassed.earliestStart, view.startPassed.countedFrom, fmt)}
+          </p>
+        )}
         {view.event && f!.preparation && (
           <p className="text-muted-foreground text-sm" data-testid="preparation-count">
             <strong className="text-foreground">{preparationCountText(f!.preparation)}</strong>{" "}

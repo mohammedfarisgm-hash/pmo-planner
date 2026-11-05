@@ -3,6 +3,7 @@ import { prisma } from "@/lib/db/prisma";
 import { forOrg } from "@/lib/db/tenant";
 import { writeAudit } from "@/lib/audit/audit";
 import type { Actor } from "@/server/accounts";
+import { loadProjectAccess } from "@/server/projects";
 import {
   callMeta,
   createProjectFromIntake,
@@ -187,6 +188,38 @@ export async function applyTemplateToProject(
     stakeholders: drafts.stakeholders.length,
     risks: drafts.risks.length,
     tailored,
+  };
+}
+
+export interface TemplateApplication {
+  templateName: string;
+  /** "ai": the model's changes were applied; "template": the template as it is (no provider, or every provider failed). */
+  tailored: "ai" | "template" | null;
+  notes: string[];
+}
+
+/**
+ * How the project's plan came from a template, for Step 3: which template, and what the AI changed (or that it changed
+ * nothing). Read from the audit entry written when the template was applied; null for a project that did not start from one.
+ */
+export async function loadTemplateApplication(
+  actor: Actor,
+  projectId: string
+): Promise<TemplateApplication | null> {
+  const { project } = await loadProjectAccess(actor, projectId);
+  const row = await forOrg(actor.organizationId).auditLog.findFirst({
+    where: { entityType: "TemplateApply", entityId: project.id },
+    orderBy: { createdAt: "desc" },
+    select: { after: true },
+  });
+  if (!row?.after || typeof row.after !== "object") return null;
+  const a = row.after as { name?: unknown; tailored?: unknown; tailoringNotes?: unknown };
+  return {
+    templateName: typeof a.name === "string" ? a.name : "a template",
+    tailored: a.tailored === "ai" || a.tailored === "template" ? a.tailored : null,
+    notes: Array.isArray(a.tailoringNotes)
+      ? a.tailoringNotes.filter((n): n is string => typeof n === "string")
+      : [],
   };
 }
 

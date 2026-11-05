@@ -10,6 +10,7 @@ import {
 import { loadProjectAccess } from "@/server/projects";
 import { loadEditable, loadPlan, savePlan } from "@/server/wizard";
 import type { Actor } from "@/server/accounts";
+import { todayDay } from "@/lib/clock";
 import { renumber } from "@/lib/plan/ops";
 import { GATE_KEYS, isLevelOfEffort } from "@/lib/plan/standard";
 import { isEventProjectType } from "@/lib/plan/project-types";
@@ -32,6 +33,7 @@ import {
   eventStatus,
   preparationLateness,
   deriveEvent,
+  effectiveStart,
   eventDays,
   latestSafeStarts,
   type LatestSafeStarts,
@@ -175,6 +177,7 @@ export async function loadTimeline(actor: Actor, projectId: string): Promise<Tim
       })),
     })),
     projectBlackouts: blackouts.map((b) => ({ id: b.id, date: toDay(b.date), name: b.name })),
+    today: todayDay(),
     canEdit: hasProjectPermission(ctx, "project:edit") && editableState(project.status),
   };
 }
@@ -353,6 +356,8 @@ export function suggestApprover(
 }
 
 export interface Context {
+  /** Today (`todayDay()`): work that has not begun cannot start before it. */
+  today: Day;
   project: Awaited<ReturnType<typeof loadProjectAccess>>["project"];
   canEdit: boolean;
   plan: Plan;
@@ -395,6 +400,7 @@ export async function loadContext(actor: Actor, projectId: string): Promise<Cont
       })
     : [];
   return {
+    today: todayDay(),
     project,
     canEdit: hasProjectPermission(ctx, "project:edit") && editableState(project.status),
     plan,
@@ -447,6 +453,10 @@ export type Prepared =
 const FROZEN_STATUSES = new Set(["BASELINED", "EXECUTING", "CLOSED"]);
 
 export type PrepareInput = {
+  /** Today: an earliest start that has passed is counted from today (see `effectiveStart`). */
+  today: Day;
+  /** Keep the earliest start as it is even before the first baseline (change control works on a plan with progress). */
+  keepStart?: boolean;
   project: Pick<
     Context["project"],
     | "status"
@@ -507,7 +517,9 @@ export function prepare(c: PrepareInput): Prepared {
       heldToLastEventDay: !!a.heldToLastEventDay,
       dependencies: a.dependencies.map((d) => ({ ...d })),
     }));
-    const startDay = toDay(project.startDate);
+    const startDay = effectiveStart(toDay(project.startDate), c.today, {
+      frozen: FROZEN_STATUSES.has(project.status) || !!c.keepStart,
+    });
     const basis = project.scheduleBasis as DurationBasis;
     const goLiveId = plan.activities.find((a) => a.standardKey === GATE_KEYS.golive)?.id ?? null;
     if (noFixed || !hasEvent) {
@@ -538,7 +550,13 @@ export function prepare(c: PrepareInput): Prepared {
         derivedEvent: !!event,
         flexible: false,
         noFixedDate: noFixed,
-        input: { ...common, activities: placed, finishDay, noPreparationCount: true },
+        input: {
+          ...common,
+          activities: placed,
+          finishDay,
+          noPreparationCount: true,
+          earliestPossibleStart: c.today,
+        },
       };
     }
     // The event holds the delivery work back; the finish is where the plan ends when the preparation is ready
@@ -570,12 +588,20 @@ export function prepare(c: PrepareInput): Prepared {
         finishDay: frozen ? toDay(project.finishDate!) : applied.requestedFinish,
         bufferPct: Number(project.bufferPct),
         basis,
+        earliestPossibleStart: c.today,
       },
     };
   } catch (e) {
     if (e instanceof CalendarError) return { ok: false, reason: e.message };
     throw e;
   }
+}
+
+/** Set when the earliest start has passed before the first baseline: work is counted from today (a note on Steps 5 and 6). */
+function startPassedOf(c: Context): { earliestStart: Day; countedFrom: Day } | null {
+  const start = c.project.startDate ? toDay(c.project.startDate) : null;
+  if (!start || FROZEN_STATUSES.has(c.project.status) || c.today <= start) return null;
+  return { earliestStart: start, countedFrom: c.today };
 }
 
 function emptyView(c: Context, reason: string): ScheduleView {
@@ -595,6 +621,7 @@ function emptyView(c: Context, reason: string): ScheduleView {
     calendarName: c.calendar?.name ?? "",
     weekendDays: c.calendar?.weekendDays ?? [],
     holidayDates: c.holidayDays,
+    startPassed: null,
     rows: [],
     feasibility: null,
     options: [],
@@ -796,6 +823,7 @@ function viewFrom(
     calendarName: c.calendar?.name ?? "",
     weekendDays: c.calendar?.weekendDays ?? [],
     holidayDates: c.holidayDays,
+    startPassed: startPassedOf(c),
     rows: buildRows(c, fit),
     feasibility: fit.feasibility,
     options: optionsFor(input, fit, event, flexible),

@@ -68,8 +68,18 @@ export function earnedValue(
 
 export type Rag = "GREEN" | "AMBER" | "RED";
 
+/**
+ * The least planned value (baselined working days that should be done by today) at which the Schedule Performance Index
+ * says anything. Two days into a project nothing has had time to be finished: an SPI of 0.00 then is no signal.
+ */
+export const MIN_PV_FOR_SPI = 5;
+
 export interface RagInput {
   spi: number | null;
+  /** Planned value behind the SPI (working days); left out = the SPI always counts. */
+  pv?: number | null;
+  /** A fixed event: the state follows the forecast against the event and the spare days, never the SPI. */
+  fixedEvent?: boolean;
   /** Forecast finish and the baseline's and the requested finish dates. */
   forecastFinish: Day | null;
   baselineFinish: Day | null;
@@ -89,21 +99,32 @@ export interface RagResult {
 }
 
 /**
- * RED: SPI below the red threshold, the forecast finish is after the requested finish, or the event is at risk (the
- * preparation finishes after the first day of a fixed event). A project baselined late is therefore never green.
- * AMBER: SPI below the amber threshold, or the forecast finish is after the baseline finish.
+ * RED: SPI below the red threshold (and the forecast finish is NOT on the baseline), the forecast finish is after the
+ * requested finish, or the event is at risk (the preparation finishes after the first day of a fixed event). A project
+ * baselined late is therefore never green.
+ * AMBER: SPI below the amber threshold, or a low SPI while the forecast is still on the baseline, or the forecast finish is
+ * after the baseline finish, or the contingency of a fixed event does not fit.
  * GREEN otherwise.
+ *
+ * Three rules keep the headline honest: the SPI counts only once there is planned value to measure it on
+ * (`MIN_PV_FOR_SPI`); for a fixed event it never decides the state (the forecast against the event and the spare days do);
+ * and a project whose forecast is on its baseline is never called "off track" because of the SPI alone.
  */
 export function ragStatus(i: RagInput): RagResult {
   const red: string[] = [];
   const amber: string[] = [];
-  if (i.spi !== null) {
+  const forecastOnBaseline =
+    !!i.forecastFinish && !!i.baselineFinish && i.forecastFinish <= i.baselineFinish;
+  const spiMeans =
+    i.spi !== null && !i.fixedEvent && (i.pv === undefined || (i.pv ?? 0) >= MIN_PV_FOR_SPI);
+  if (spiMeans && i.spi !== null) {
     const pct = Math.round(i.spi * 100);
-    if (pct < i.redPct)
-      red.push(
-        `Schedule performance is ${i.spi.toFixed(2)} (below ${(i.redPct / 100).toFixed(2)}).`
-      );
-    else if (pct < i.amberPct)
+    if (pct < i.redPct) {
+      const text = `Schedule performance is ${i.spi.toFixed(2)} (below ${(i.redPct / 100).toFixed(2)}).`;
+      // The forecast is still on the baseline: behind the plan so far, but not off track.
+      if (forecastOnBaseline) amber.push(`${text} The forecast finish is still on the baseline.`);
+      else red.push(text);
+    } else if (pct < i.amberPct)
       amber.push(
         `Schedule performance is ${i.spi.toFixed(2)} (below ${(i.amberPct / 100).toFixed(2)}).`
       );

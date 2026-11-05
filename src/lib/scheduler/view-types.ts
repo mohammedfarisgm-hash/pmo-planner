@@ -40,6 +40,8 @@ export interface TimelineView {
   calendars: TimelineCalendar[];
   /** Blackout dates added for THIS project only. */
   projectBlackouts: { id: string; date: Day; name: string }[];
+  /** Today (`todayDay()`): an earliest start that has passed is counted from it. */
+  today: Day;
   canEdit: boolean;
 }
 
@@ -113,6 +115,8 @@ export interface ScheduleView {
   weekendDays: number[];
   /** Holidays and blackouts that apply to this project (organization-wide plus its own). */
   holidayDates: Day[];
+  /** The earliest start has passed (before the first baseline): work is counted from today, and the page says so. */
+  startPassed: { earliestStart: Day; countedFrom: Day } | null;
   rows: ScheduleRow[];
   feasibility: Feasibility | null;
   options: FeasibilityOption[];

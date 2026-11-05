@@ -2,6 +2,10 @@ import "dotenv/config";
 import { PrismaClient } from "@prisma/client";
 import { expect, test, type Browser, type Page } from "@playwright/test";
 import { seedPlan } from "../helpers/seed-plan";
+import { backdate } from "../helpers/backdate";
+
+// A plan that has fallen behind needs a baseline that is older than the fixed clock (see tests/helpers/backdate.ts).
+const WEEKS_AGO = 35;
 
 /**
  * Phase 7 in a real browser: Approve & Baseline (what blocks it, the written reason for a missed finish),
@@ -284,6 +288,9 @@ test("tracking: progress, the dashboard, the re-plan diff, drag with confirmatio
   const { id } = await project("track", { governance: true });
   await login(page, "pm@demo.test");
   await approveThroughTheUi(page, id);
+  // The baseline was set five weeks before the fixed clock: nothing is done, so the plan is behind.
+  await backdate(prisma, id, WEEKS_AGO);
+  await page.reload();
 
   // ---- Dashboard: "today" is the fixed clock, nothing is done, so the plan is behind.
   await expect(page.getByTestId("project-status")).toHaveText("Baselined");
@@ -435,6 +442,7 @@ test("a team member sees and updates only the work assigned to them", async ({ p
   const { id } = await project("member", { governance: true, member: true });
   await login(page, "pm@demo.test");
   await approveThroughTheUi(page, id);
+  await backdate(prisma, id, WEEKS_AGO); // the first tasks were due five weeks ago
 
   const mine = await leafTask(id, false);
   await page.goto(`/projects/${id}/progress`);

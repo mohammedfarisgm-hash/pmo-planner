@@ -31,6 +31,16 @@ export interface FitInput {
   basis: DurationBasis;
   /** True when there is no fixed date to be ready for (execution days placed by the plan itself): the whole-window rule applies. */
   noPreparationCount?: boolean;
+  /**
+   * The day the preparation is COUNTED from, when it is later than `startDay` (today, for a project whose work has begun):
+   * working days that have already gone are neither needed nor available any more. See `preparationDays`.
+   */
+  countFrom?: Day;
+  /**
+   * The earliest day work can possibly begin (today): "start earlier" is only ever offered down to it, because nothing can
+   * start in the past. Left out = no floor.
+   */
+  earliestPossibleStart?: Day;
 }
 
 export interface Feasibility {
@@ -120,13 +130,21 @@ export interface PreparationDays {
   availableDays: number;
 }
 
-/** Preparation days for a plan whose execution days are held to calendar days; null when there are none. */
+/**
+ * Preparation days for a plan whose execution days are held to calendar days; null when there are none.
+ *
+ * `countFrom` (today) makes both numbers REMAINING ones: the working days between the start and `countFrom` are taken off
+ * the work needed (a plan whose progress holds work back until today counts them in its schedule) and off the days available.
+ * The difference between them, the spare days, does not change; the figures are what is left as of today. Without it (a plan
+ * not started, whose start was moved to today) the count is from the start.
+ */
 export function preparationDays(input: {
   activities: readonly SchedActivity[];
   calendar: WorkCalendar;
   startDay: Day;
   basis: DurationBasis;
   contingencyDays: number;
+  countFrom?: Day;
 }): PreparationDays | null {
   const held = input.activities.filter((a) => a.fixedDay && a.eventDay && !a.isGate);
   if (held.length === 0) return null;
@@ -140,11 +158,12 @@ export function preparationDays(input: {
     basis: input.basis,
     ignoreEventPins: true,
   });
-  const neededDays = free.byId[first.id].startIndex;
+  const gone = input.countFrom ? axis.indexOnOrAfter(input.countFrom) : 0;
+  const neededDays = Math.max(0, free.byId[first.id].startIndex - gone);
   return {
     neededDays,
     neededWithContingencyDays: neededDays + input.contingencyDays,
-    availableDays: axis.indexOnOrAfter(first.fixedDay as Day),
+    availableDays: Math.max(0, axis.indexOnOrAfter(first.fixedDay as Day) - gone),
   };
 }
 
@@ -165,6 +184,7 @@ export function contingencyNumbers(i: {
   slackDays: number;
   contingencyDays: number;
   noPreparationCount?: boolean;
+  countFrom?: Day;
 }): Pick<
   Feasibility,
   | "bareFits"
@@ -371,6 +391,7 @@ export function fitToWindow(input: FitInput): FitResult {
         startDay: input.startDay,
         basis: input.basis,
         noPreparationCount: input.noPreparationCount,
+        countFrom: input.countFrom,
         windowDays,
         fits,
         shortfallDays: fits ? 0 : requiredDays - windowDays,

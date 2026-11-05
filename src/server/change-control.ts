@@ -394,6 +394,8 @@ async function evaluate(
   // A moved event is worked out afresh (the finish is NOT the frozen one: it follows the new event).
   const prep = prepare({
     ...core.c,
+    // The plan has progress: its start stays as it was (work that began is pinned to when it did).
+    keepStart: true,
     plan,
     project: eventOp
       ? {

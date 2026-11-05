@@ -1,6 +1,7 @@
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { saveAsTemplateAction } from "@/app/(app)/templates/actions";
+import { SAVE_TEMPLATE_WARNING } from "@/lib/templates/view";
 
 /**
  * "Save as template" on a project: a private template with the plan's structure (never dates, names, progress or
@@ -22,6 +23,13 @@ export function SaveAsTemplate({
       >
         <input type="hidden" name="projectId" value={projectId} />
         <input type="hidden" name="back" value={`/projects/${projectId}`} />
+        <p
+          role="note"
+          className="rounded border border-amber-300 bg-amber-50 p-2 text-xs text-amber-900 dark:bg-amber-950 dark:text-amber-100"
+          data-testid="save-template-warning"
+        >
+          {SAVE_TEMPLATE_WARNING}
+        </p>
         <p className="text-muted-foreground text-xs">
           Keeps the structure: work, durations, links, roles, RACI, risks and communication plan. No
           dates, names or progress. It stays private to you.

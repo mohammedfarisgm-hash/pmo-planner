@@ -1,4 +1,4 @@
-import { WorkAxis, addCalendarDays, type Day } from "./calendar";
+import { WorkAxis, addCalendarDays, calendarDaysBetween, type Day } from "./calendar";
 import { fitToWindow, type FitInput, type FitResult } from "./fit";
 import { scheduledDuration, type LinkType, type SchedActivity } from "./schedule";
 
@@ -290,11 +290,16 @@ const MAX_EARLIER_DAYS = 365;
  * fits. Starting earlier only ever helps, so a binary search finds it. Null when even a year earlier does not.
  */
 export function startEarlierChange(input: FitInput): OptionChange | null {
+  // Nothing can start in the past: the search stops at the earliest day work can begin (today), if one is given.
+  const room = input.earliestPossibleStart
+    ? Math.min(MAX_EARLIER_DAYS, calendarDaysBetween(input.earliestPossibleStart, input.startDay))
+    : MAX_EARLIER_DAYS;
+  if (room < 1) return null;
   const fitsAt = (days: number) =>
     fitToWindow({ ...input, startDay: addCalendarDays(input.startDay, -days) }).feasibility.fits;
-  if (!fitsAt(MAX_EARLIER_DAYS)) return null;
+  if (!fitsAt(room)) return null;
   let lo = 1;
-  let hi = MAX_EARLIER_DAYS;
+  let hi = room;
   while (lo < hi) {
     const mid = Math.floor((lo + hi) / 2);
     if (fitsAt(mid)) hi = mid;

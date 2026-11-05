@@ -352,7 +352,7 @@ export async function buildStatusDeck(input: DeckInput): Promise<Buffer> {
           color: COLORS.ink,
         });
       });
-      const head = ["WBS", "Milestone or gate", "Date", "Status"].map((h) => ({
+      const head = ["WBS", "Milestone or gate", "Forecast", "Status"].map((h) => ({
         text: h,
         options: {
           bold: true,

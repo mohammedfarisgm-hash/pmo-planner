@@ -142,7 +142,8 @@ describe("a fixed event date is never offered as something to move", () => {
   it("too soon and fixed: no 'Move the event later'; start earlier, parallelize, scope, resources and buffer remain", async () => {
     const id = await newProject("Fixed too soon");
     await saveTimeline(pm, id, timeline(SOON));
-    const view = await computeScheduleView(pm, id);
+    fixToday("2026-11-01"); // there is time before the earliest start, so starting earlier is possible
+    const view = await computeScheduleView(pm, id).finally(() => fixToday(START));
     expect(view.feasibility!.fits).toBe(false);
     const ids = view.options.map((o) => o.id);
     expect(ids).not.toContain("extend");
@@ -174,22 +175,45 @@ describe("a fixed event date is never offered as something to move", () => {
     expect((await computeScheduleView(pm, id)).options.map((o) => o.id)).not.toContain("extend");
   });
 
+  // The clock matters here: nothing can start before today, so "start earlier" can only go back as far as today.
   it("'start earlier' moves the earliest start back by the smallest amount that fits", async () => {
-    const id = await newProject("Start earlier");
+    fixToday("2026-11-01"); // months before the earliest start: there is room to start earlier
+    try {
+      const id = await newProject("Start earlier");
+      await saveTimeline(pm, id, timeline(SOON));
+      const before = await computeScheduleView(pm, id);
+      const opt = before.options.find((o) => o.id === "start_earlier")!;
+      expect(opt.resolves).toBe(true);
+      const view = await applyFeasibilityOption(pm, id, "start_earlier");
+      const p = await row(id);
+      expect(day(p.startDate)! < START).toBe(true);
+      expect(view.feasibility!.fits).toBe(true);
+      // The event itself did not move.
+      expect(day(p.eventStartDate)).toBe(SOON.eventStartDate);
+      // One calendar day later than the new start no longer fits.
+      const later = new Date(p.startDate!.getTime() + 86_400_000).toISOString().slice(0, 10);
+      await saveTimeline(pm, id, timeline({ ...SOON, startDate: later }));
+      expect((await computeScheduleView(pm, id)).feasibility!.fits).toBe(false);
+    } finally {
+      fixToday(START);
+    }
+  });
+
+  it("'start earlier' only goes back as far as today: when work already starts today it is not offered", async () => {
+    const id = await newProject("Start earlier floor");
     await saveTimeline(pm, id, timeline(SOON));
-    const before = await computeScheduleView(pm, id);
-    const opt = before.options.find((o) => o.id === "start_earlier")!;
-    expect(opt.resolves).toBe(true);
-    const view = await applyFeasibilityOption(pm, id, "start_earlier");
-    const p = await row(id);
-    expect(day(p.startDate)! < START).toBe(true);
-    expect(view.feasibility!.fits).toBe(true);
-    // The event itself did not move.
-    expect(day(p.eventStartDate)).toBe(SOON.eventStartDate);
-    // One calendar day later than the new start no longer fits.
-    const later = new Date(p.startDate!.getTime() + 86_400_000).toISOString().slice(0, 10);
-    await saveTimeline(pm, id, timeline({ ...SOON, startDate: later }));
-    expect((await computeScheduleView(pm, id)).feasibility!.fits).toBe(false);
+    fixToday(START); // today IS the earliest start: no earlier day exists
+    const view = await computeScheduleView(pm, id);
+    expect(view.feasibility!.fits).toBe(false);
+    expect(view.options.map((o) => o.id)).not.toContain("start_earlier");
+    // A little room (the clock four days before the start) limits the move to those days, and that is not enough.
+    fixToday("2027-03-03");
+    try {
+      const v2 = await computeScheduleView(pm, id);
+      expect(v2.options.map((o) => o.id)).not.toContain("start_earlier");
+    } finally {
+      fixToday(START);
+    }
   });
 });
 
