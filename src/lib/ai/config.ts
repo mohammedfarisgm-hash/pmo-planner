@@ -1,7 +1,7 @@
 import "server-only";
 import { prisma } from "@/lib/db/prisma";
 import { decryptJson } from "@/lib/crypto/encryption";
-import { isTestMode } from "@/lib/test-mode";
+import { isProduction, isTestMode } from "@/lib/test-mode";
 import { AIConfigError } from "./errors";
 import type { AICapability } from "@prisma/client";
 import type { CapabilityId, Credentials, ProviderId, ProviderTarget } from "./types";
@@ -202,7 +202,7 @@ export async function resolveChain(opts: ChainOptions): Promise<ResolvedTarget[]
   if (chain.length === 0) {
     for (const t of envTargets()) push(t);
   }
-  if (chain.length === 0 && process.env.NODE_ENV !== "production") {
+  if (chain.length === 0 && !isProduction()) {
     chain.push({
       target: { providerId: "MOCK", credentials: {} },
       model: "mock-default",

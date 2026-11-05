@@ -10,8 +10,8 @@
 #      ever hardcoded anywhere in the codebase)
 #   5. Prisma schema validation + client generation
 #   6. Unit tests (Vitest) with coverage
-#   7. Playwright E2E (skipped automatically if browsers / DB aren't
-#      available in this environment — see below)
+#   7. Playwright E2E on a compiled build, then a production smoke test
+#      (skipped with SKIP_E2E=1)
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
@@ -45,8 +45,12 @@ fi
 if [ "${SKIP_E2E:-}" = "1" ]; then
   echo "==> [8/8] Playwright E2E — SKIPPED (SKIP_E2E=1)"
 else
-  echo "==> [8/8] Playwright E2E"
-  npm run test:e2e
+  # The browser tests run on a COMPILED build (no on-demand route compilation): the E2E build, the only one that may run
+  # the test-only switches. Then a normal production build is smoke-tested to prove it REFUSES them.
+  echo "==> [8/8] Playwright E2E (compiled build)"
+  npm run test:e2e:build
+  echo "==> [8/8] Production smoke test (a normal build refuses the test-only switches)"
+  npm run test:prod-smoke
 fi
 
 echo ""

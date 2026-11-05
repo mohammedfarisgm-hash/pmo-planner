@@ -191,7 +191,10 @@ test("Approve & Baseline lists what to fix, then baselines once it is fixed", as
   // Fix the RACI in its own tab; the list updates when this tab is shown again.
   await page.getByRole("tab", { name: /RACI matrix/ }).click();
   await page.getByRole("button", { name: "Generate RACI matrix" }).click();
-  await expect(page.getByTestId("raci-table")).toBeVisible({ timeout: 60_000 });
+  // The empty grid is on the page before anything is generated: wait for the result (a valid matrix), not for the grid.
+  await expect(
+    page.getByText("Every activity has one Accountable and at least one Responsible person.")
+  ).toBeVisible({ timeout: 60_000 });
   await page.getByRole("tab", { name: /Milestones and gates/ }).click();
   await expect(page.locator('[data-testid="blocker"][data-kind="RACI"]')).toHaveCount(0, {
     timeout: 20_000,

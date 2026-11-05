@@ -2,7 +2,7 @@ import "dotenv/config";
 import { PrismaClient } from "@prisma/client";
 import { expect, test, type Page } from "@playwright/test";
 import { seedPlan as seedPlanInto } from "../helpers/seed-plan";
-import { SERVER_ROUND_TRIP, gotoReady } from "../helpers/e2e-ready";
+import { SERVER_ROUND_TRIP, gotoReady, hydrated } from "../helpers/e2e-ready";
 
 /**
  * Phase 5 in a real browser: the timeline step, the schedule with its Gantt chart, the
@@ -487,11 +487,11 @@ test("Step 6: the Gantt chart renders, and nothing is on a Friday or Saturday", 
 
   // Groups can be collapsed.
   const rowsBefore = await page.getByTestId("gantt-list-row").count();
-  await page
-    .getByRole("button", { name: /^Collapse / })
-    .first()
-    .click();
-  expect(await page.getByTestId("gantt-list-row").count()).toBeLessThan(rowsBefore);
+  const collapse = page.getByRole("button", { name: /^Collapse / }).first();
+  await hydrated(collapse); // a click before React has hydrated the page does nothing
+  await collapse.click();
+  // The list re-renders after the click: wait for the condition, do not read the count once.
+  await expect.poll(() => page.getByTestId("gantt-list-row").count()).toBeLessThan(rowsBefore);
 
   // The legend names critical path, gates and milestones.
   await expect(page.getByRole("list", { name: "Legend" })).toContainText("Critical path");

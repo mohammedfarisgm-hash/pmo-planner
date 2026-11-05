@@ -6,14 +6,26 @@ import { PROVIDER_ENV_VARS } from "./tests/helpers/clear-provider-env";
  * src/lib/ai/providers/mock.ts) so they are deterministic and require no
  * API keys. Set AI_DEFAULT_PROVIDER=MOCK and a disposable test database via
  * PLAYWRIGHT_DATABASE_URL before running `npm run test:e2e`.
+ *
+ * Two ways to serve the app:
+ * - `next dev` (the default, for local runs: nothing to build first), and
+ * - the COMPILED build (`E2E_SERVER=build`, used by `npm run ci`): `PMO_E2E_BUILD=1 next build`, then
+ *   `scripts/e2e-server.mjs`. No route is compiled on first request, so test timings do not depend on a dev server's
+ *   compile queue. See src/lib/test-mode.ts for why only that one build may run the test-only switches.
+ * The server's own log goes to exports/e2e-server.log and per-test durations to exports/e2e-results.json
+ * (`npm run e2e:timings` prints them), so a slow or failing run can be looked at afterwards (docs/PROGRESS.md, issue 13).
  */
+const compiled = process.env.E2E_SERVER === "build";
 export default defineConfig({
   testDir: "./tests/e2e",
   fullyParallel: true,
   forbidOnly: !!process.env.CI,
   retries: process.env.CI ? 2 : 1,
   workers: process.env.CI ? 1 : 2,
-  reporter: "html",
+  reporter: [
+    ["html", { open: "never" }],
+    ["json", { outputFile: "exports/e2e-results.json" }],
+  ],
   use: {
     baseURL: process.env.PLAYWRIGHT_BASE_URL ?? "http://localhost:3000",
     trace: "on-first-retry",
@@ -25,7 +37,9 @@ export default defineConfig({
     },
   ],
   webServer: {
-    command: "npm run dev -- -p 3000",
+    command: compiled
+      ? "node scripts/e2e-server.mjs > exports/e2e-server.log 2>&1"
+      : "npm run dev -- -p 3000 > exports/e2e-server.log 2>&1",
     url: "http://localhost:3000",
     reuseExistingServer: !process.env.CI,
     timeout: 180_000,
