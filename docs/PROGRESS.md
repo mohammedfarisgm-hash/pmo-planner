@@ -509,6 +509,7 @@ Items 1, 2, 7, 8, 9, 13 from the earlier list are fixed (see section 1a). What r
 - Deck milestone slide: label the date column 'Forecast'.
 - Batch the schedule write (fewer statements per transaction) so transactions stay short on large projects; then reconsider the 30 s Prisma transaction timeout.
 - ~~Optional default RACI: external audiences (customers, partners) get 'I' on event-day activities.~~ DONE (section 1t, with the rest of the default RACI for event days and the PM's documents).
+- Template save only scrubs names of known people (linked users, register names, e-mails). Names of outside people typed into free text may still be copied. Show a warning on Save as template asking the user to check descriptions.
 
 **Phase 7 follow-ups**
 - (Done: change control and the projects-list RAG, section 1g.)
