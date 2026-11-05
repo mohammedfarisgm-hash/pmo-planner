@@ -140,7 +140,7 @@ export function RaciGrid({
         </div>
       ) : (
         cells.length > 0 && (
-          <p role="status" className="text-sm text-emerald-800">
+          <p role="status" className="text-sm text-emerald-800 dark:text-emerald-300">
             Every activity has one Accountable and at least one Responsible person.
           </p>
         )
@@ -200,7 +200,7 @@ export function RaciGrid({
                           </span>
                           {a.name}
                           {problems && (
-                            <span className="mt-0.5 flex items-start gap-1 text-xs text-red-800">
+                            <span className="mt-0.5 flex items-start gap-1 text-xs text-red-800 dark:text-red-300">
                               <AlertTriangle className="mt-0.5 size-3 shrink-0" aria-hidden />
                               {problems.map((p) => p.split(": ").slice(1).join(": ")).join(" ")}
                             </span>

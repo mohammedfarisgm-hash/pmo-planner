@@ -19,7 +19,10 @@ interface Opt {
 function Status({ s }: { s: AIActionState }) {
   if (!s.message) return null;
   return (
-    <span role="status" className={s.ok ? "text-sm text-green-700" : "text-destructive text-sm"}>
+    <span
+      role="status"
+      className={s.ok ? "text-sm text-green-700 dark:text-green-400" : "text-destructive text-sm"}
+    >
       {s.message}
     </span>
   );

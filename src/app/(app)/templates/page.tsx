@@ -33,7 +33,14 @@ function Row({ t, back }: { t: TemplateSummary; back: string }) {
           </Link>
           <Badge variant="secondary">{KIND_LABEL[t.kind]}</Badge>
           {t.archived && <Badge variant="outline">Archived</Badge>}
-          {t.invalid && <Badge variant="destructive">Cannot be read</Badge>}
+          {t.invalid && (
+            <Badge
+              variant="outline"
+              className="border-red-700 text-red-800 dark:border-red-400 dark:text-red-300"
+            >
+              Cannot be read
+            </Badge>
+          )}
           <span className="text-muted-foreground text-xs">
             {PROJECT_TYPE_LABELS[isProjectType(t.projectType) ? t.projectType : "CUSTOM"]}
           </span>
@@ -201,7 +208,13 @@ export default async function TemplatesPage({
         <p className="text-muted-foreground">
           A JSON file exported from this app (at most 1 MB). It becomes a private template of yours.
         </p>
-        <input type="file" name="file" accept=".json,application/json" required />
+        <input
+          type="file"
+          name="file"
+          accept=".json,application/json"
+          required
+          aria-label="Template file (JSON)"
+        />
         <div>
           <Button type="submit" size="sm">
             Import

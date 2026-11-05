@@ -319,7 +319,11 @@ export function ProviderCard({ view }: { view: ProviderConfigView }) {
           {saveState.message && (
             <span
               role="status"
-              className={saveState.ok ? "text-sm text-green-700" : "text-destructive text-sm"}
+              className={
+                saveState.ok
+                  ? "text-sm text-green-700 dark:text-green-400"
+                  : "text-destructive text-sm"
+              }
             >
               {saveState.message}
             </span>
@@ -327,7 +331,11 @@ export function ProviderCard({ view }: { view: ProviderConfigView }) {
           {testState.message && (
             <span
               role="status"
-              className={testState.ok ? "text-sm text-green-700" : "text-destructive text-sm"}
+              className={
+                testState.ok
+                  ? "text-sm text-green-700 dark:text-green-400"
+                  : "text-destructive text-sm"
+              }
             >
               {testState.message}
             </span>

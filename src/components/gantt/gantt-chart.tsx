@@ -312,13 +312,32 @@ function makeListTable(onToggle: (id: string) => void, onSelect?: (id: string) =
               ) : (
                 <span className="mr-1 inline-block w-3" />
               )}
-              <span
-                className={`truncate ${t.type === "project" ? "font-semibold" : ""} ${
-                  isGhostId(t.id) ? "text-xs text-slate-500 italic" : ""
-                }`}
-              >
-                {t.name}
-              </span>
+              {isGhostId(t.id) ? (
+                <span
+                  className={`truncate ${t.type === "project" ? "font-semibold" : ""} text-xs text-slate-500 italic`}
+                >
+                  {t.name}
+                </span>
+              ) : (
+                // A real button: the row's click is for the mouse, this is the way in for the keyboard (Tab, then Enter or Space).
+                <button
+                  type="button"
+                  aria-pressed={t.id === selectedTaskId}
+                  className={`cursor-pointer truncate rounded-sm text-left hover:underline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-sky-700 ${t.type === "project" ? "font-semibold" : ""}`}
+                  // The chart library's wrapper calls preventDefault() on EVERY key (it scrolls with the arrows), which stops
+                  // Enter and Space from pressing a button inside it: keep these two keys for the button.
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter" || e.key === " ") e.stopPropagation();
+                  }}
+                  onClick={(e) => {
+                    e.stopPropagation(); // the row's own click is for the mouse: not twice (selecting twice would deselect)
+                    setSelectedTask(t.id);
+                    onSelect?.(t.id);
+                  }}
+                >
+                  {t.name}
+                </button>
+              )}
             </div>
             <div className={cell} style={{ width: DATE_W }}>
               {fmtShort(t.start)}
@@ -352,7 +371,7 @@ function Tooltip({
           : `${fmt(task.start)} to ${fmt(lastDay(task))}`}
       </div>
       {row?.atRisk && (
-        <div className="font-medium text-red-800">
+        <div className="font-medium text-red-800 dark:text-red-300">
           At risk: it cannot be done in time for the date it is held to
         </div>
       )}
@@ -402,6 +421,8 @@ export function GanttChart({
     [rows, collapsed, today, showBaseline, showActual, baselineLabel, eventDays]
   );
   const byId = useMemo(() => new Map(rows.map((r) => [r.id, r])), [rows]);
+  // The list table is a component type made when `onSelect` changes: a caller must pass a STABLE `onSelect` (useCallback),
+  // or React remounts the table on every render and the keyboard focus on a task button is lost.
   const ListTable = useMemo(() => makeListTable(toggle, onSelect), [toggle, onSelect]);
   const TooltipContent = useMemo(
     () =>

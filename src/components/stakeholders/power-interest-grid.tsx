@@ -90,7 +90,7 @@ function Chip({
       {...attributes}
       {...listeners}
       onKeyDown={onKeyDown}
-      aria-label={`${item.name}: power ${item.power}, interest ${item.interest}, ${QUADRANT_LABELS[item.quadrant]}. ${canEdit ? "Use the arrow keys to change the scores, or drag to another quadrant." : ""}`}
+      aria-label={`${item.name} P${item.power} I${item.interest}. Power ${item.power}, interest ${item.interest}, ${QUADRANT_LABELS[item.quadrant]}. ${canEdit ? "Use the arrow keys to change the scores, or drag to another quadrant." : ""}`}
       style={{ transform: CSS.Translate.toString(transform) }}
       className={cn(
         "bg-background rounded-full border px-3 py-1 text-left text-xs shadow-sm",
@@ -133,7 +133,7 @@ function Cell({
     >
       <header>
         <h3 className="text-sm font-semibold">{QUADRANT_LABELS[quadrant]}</h3>
-        <p className="text-muted-foreground text-xs">{QUADRANT_HINTS[quadrant]}</p>
+        <p className="text-foreground/80 text-xs">{QUADRANT_HINTS[quadrant]}</p>
       </header>
       <div className="flex flex-wrap gap-2">
         {items.map((it) => (

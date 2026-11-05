@@ -208,7 +208,7 @@ export function ProgressTable({ projectId, view }: { projectId: string; view: Tr
                         <span className="text-muted-foreground mr-1 tabular-nums">{r.code}</span>
                         {r.name}
                         {overdue.has(r.id) && (
-                          <span className="ml-2 rounded border border-red-300 px-1 text-xs text-red-800">
+                          <span className="ml-2 rounded border border-red-300 px-1 text-xs text-red-800 dark:text-red-300">
                             Overdue
                           </span>
                         )}

@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useCallback, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { applyChangeAction, proposeChangeAction } from "@/app/(app)/projects/tracking-actions";
 import {
@@ -55,6 +55,11 @@ export function ProjectGantt({ projectId, view }: { projectId: string; view: Tra
   const [selected, setSelected] = useState<string | null>(null);
   // What the user has typed for one activity; otherwise the saved constraint is shown.
   const [draft, setDraft] = useState<{ id: string; value: string } | null>(null);
+  // Stable on purpose: a new function each render would remount the Gantt's list and drop the keyboard focus (CLAUDE.md section 29).
+  const onSelect = useCallback((id: string) => {
+    setSelected(id.startsWith("ws:") ? null : id);
+    setDraft(null);
+  }, []);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -239,10 +244,7 @@ export function ProjectGantt({ projectId, view }: { projectId: string; view: Tra
         showActual={showActual}
         baselineLabel={view.baseline ? `v${view.baseline.version}` : undefined}
         onDrag={view.canEdit ? onDrag : undefined}
-        onSelect={(id) => {
-          setSelected(id.startsWith("ws:") ? null : id);
-          setDraft(null);
-        }}
+        onSelect={onSelect}
       />
 
       {sel && (

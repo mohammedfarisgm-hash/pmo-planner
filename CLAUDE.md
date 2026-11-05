@@ -516,6 +516,12 @@ Detailed history, decisions, known bugs and the next-phase starting point are in
 - **"Production" is decided in one place** (`decideProduction`, `src/lib/test-mode.ts`): the test-only switches and the Mock AI provider are refused in production. A production build cannot be made test-capable by an environment variable; only a build made with `PMO_E2E_BUILD=1` run with a non-production runtime `NODE_ENV` and `APP_E2E=1` can. `tests/prod/prod-smoke.spec.ts` proves a normal build refuses them. Do not read `NODE_ENV` directly anywhere else for this.
 - **A browser test waits for the RESULT, not for something that is already on the page** (the empty RACI grid is visible before a generation ends), and for hydration before a click (`hydrated`). Per-test timings: `npm run e2e:timings`; the full flow: `exports/full-flow-timing.json`.
 
+## 29. Accessibility rules (Phase 10)
+
+- **`tests/e2e/a11y.spec.ts` runs axe on every screen in light and dark;** a new page or screen is added to its list. Every form control has an accessible name (a visible label or `aria-label`); text colours need a `dark:` variant that passes contrast. `tests/e2e/keyboard.spec.ts` covers keyboard paths and 320 px reflow.
+- **Anything inside the Gantt chart that must be pressed by keyboard** is a real `<button>` that stops propagation of Enter and Space (the library's wrapper `preventDefault()`s every key). **A component type passed to a library (`TaskListTable`) must be made once**, never from an inline prop, or React remounts it and focus is lost.
+- Details and the reasons: docs/PROGRESS.md section 1ad.
+
 ## 28. Sign-in rate limit and lockout (Phase 10)
 
 - **One choke point:** `authorizeCredentials` (`src/server/sign-in.ts`), called by Auth.js's `authorize`, so the login form and a direct POST to the credentials endpoint are both covered. It refuses BEFORE the password is looked at and records the outcome after. A refused attempt is not recorded (trying again does not extend the wait). SSO sign-ins do not use passwords and are not counted.

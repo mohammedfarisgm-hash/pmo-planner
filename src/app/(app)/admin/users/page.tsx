@@ -35,7 +35,12 @@ export default async function AdminUsersPage() {
               <td>
                 <form action={changeRoleAction} className="flex items-center gap-2">
                   <input type="hidden" name="userId" value={m.user.id} />
-                  <select name="role" defaultValue={m.role} className="rounded border px-2 py-1">
+                  <select
+                    name="role"
+                    defaultValue={m.role}
+                    aria-label={`Role of ${m.user.name}`}
+                    className="rounded border px-2 py-1"
+                  >
                     {ROLES.map((r) => (
                       <option key={r} value={r}>
                         {labelOf(ORG_ROLE_LABELS, r)}
@@ -71,7 +76,12 @@ export default async function AdminUsersPage() {
         <Input name="name" placeholder="Name" required />
         <Input name="email" type="email" placeholder="Email" required />
         <Input name="password" type="password" placeholder="Temporary password (min 8)" required />
-        <select name="role" className="rounded border px-2 py-2" defaultValue="TEAM_MEMBER">
+        <select
+          name="role"
+          aria-label="Role of the new user"
+          className="rounded border px-2 py-2"
+          defaultValue="TEAM_MEMBER"
+        >
           {ROLES.map((r) => (
             <option key={r} value={r}>
               {labelOf(ORG_ROLE_LABELS, r)}
