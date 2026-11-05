@@ -258,6 +258,20 @@ model VerificationToken {
   @@unique([identifier, token])
 }
 
+/// One sign-in attempt (a password check), for the rate limit and the lockout (src/lib/auth/login-throttle.ts). Kept for a day.
+/// It exists BEFORE anyone is signed in, so it belongs to no organization; the email is whatever was typed (known or not),
+/// so a lockout looks the same for an account that does not exist.
+model LoginAttempt {
+  id        String   @id @default(cuid())
+  email     String
+  ip        String
+  success   Boolean
+  createdAt DateTime @default(now())
+
+  @@index([email, createdAt])
+  @@index([ip, createdAt])
+}
+
 model Membership {
   id             String       @id @default(cuid())
   organizationId String

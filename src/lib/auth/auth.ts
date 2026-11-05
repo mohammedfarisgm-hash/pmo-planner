@@ -1,4 +1,4 @@
-import NextAuth, { type DefaultSession } from "next-auth";
+import NextAuth, { CredentialsSignin, type DefaultSession } from "next-auth";
 import Credentials from "next-auth/providers/credentials";
 import Google from "next-auth/providers/google";
 import MicrosoftEntraID from "next-auth/providers/microsoft-entra-id";
@@ -6,6 +6,16 @@ import type { Provider } from "next-auth/providers";
 import { prisma } from "@/lib/db/prisma";
 import { identityForUserId, verifyCredentials } from "@/server/accounts";
 import type { OrgRole } from "@/lib/auth/permissions";
+import { lockedCode } from "@/lib/auth/login-throttle";
+import { LoginLocked, authorizeCredentials } from "@/server/sign-in";
+
+/** The Auth.js error for a refused sign-in: `code` is `locked_<seconds to wait>`. */
+class LoginLockedSignin extends CredentialsSignin {
+  constructor(retryAfterMs: number) {
+    super();
+    this.code = lockedCode(retryAfterMs);
+  }
+}
 
 declare module "next-auth" {
   interface Session {
@@ -34,11 +44,16 @@ declare module "next-auth/jwt" {
 const providers: Provider[] = [
   Credentials({
     credentials: { email: {}, password: {} },
-    async authorize(raw) {
-      const identity = await verifyCredentials(
-        String(raw?.email ?? ""),
-        String(raw?.password ?? "")
-      );
+    // The one place every password sign-in passes through (the form, and a direct POST to the credentials endpoint), so
+    // the rate limit and the lockout live here. Refused BEFORE the password is looked at; the outcome is recorded after.
+    async authorize(raw, request) {
+      let identity;
+      try {
+        identity = await authorizeCredentials(raw, request?.headers);
+      } catch (e) {
+        if (e instanceof LoginLocked) throw new LoginLockedSignin(e.retryAfterMs);
+        throw e;
+      }
       if (!identity) return null;
       return { id: identity.userId, name: identity.name, email: identity.email };
     },

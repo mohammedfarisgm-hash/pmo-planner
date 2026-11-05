@@ -5,7 +5,8 @@ import { ORG_ROLE_LABELS, labelOf } from "@/lib/labels";
 import { listOrgUsers } from "@/server/accounts";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { changeRoleAction, createUserAction } from "./actions";
+import { lockedUntil } from "@/server/login-throttle";
+import { changeRoleAction, createUserAction, unlockUserAction } from "./actions";
 
 const ROLES = ["ORG_ADMIN", "PROJECT_MANAGER", "TEAM_MEMBER", "VIEWER"] as const;
 
@@ -13,6 +14,7 @@ export default async function AdminUsersPage() {
   const actor = await requireActor();
   if (!hasOrgPermission(actor.role, "org:manage_users")) notFound();
   const members = await listOrgUsers(actor);
+  const locked = await lockedUntil(members.map((m) => m.user.email));
   return (
     <section className="space-y-8">
       <h1 className="text-2xl font-semibold">Users</h1>
@@ -22,6 +24,7 @@ export default async function AdminUsersPage() {
             <th className="py-2">Name</th>
             <th>Email</th>
             <th>Role</th>
+            <th>Sign-in</th>
           </tr>
         </thead>
         <tbody>
@@ -43,6 +46,21 @@ export default async function AdminUsersPage() {
                     Save
                   </Button>
                 </form>
+              </td>
+              <td>
+                {locked.has(m.user.email.toLowerCase()) ? (
+                  <form action={unlockUserAction} className="flex items-center gap-2">
+                    <input type="hidden" name="userId" value={m.user.id} />
+                    <span className="text-destructive text-xs" data-testid="locked-badge">
+                      Locked after too many failed attempts
+                    </span>
+                    <Button type="submit" size="sm" variant="outline">
+                      Unlock
+                    </Button>
+                  </form>
+                ) : (
+                  <span className="text-muted-foreground text-xs">OK</span>
+                )}
               </td>
             </tr>
           ))}
