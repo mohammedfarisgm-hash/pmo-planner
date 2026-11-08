@@ -9,6 +9,7 @@ import {
 } from "@/lib/auth/permissions";
 import { loadProjectAccess } from "@/server/projects";
 import { loadEditable, loadPlan, savePlan } from "@/server/wizard";
+import { writePlanned } from "@/server/schedule-write";
 import type { Actor } from "@/server/accounts";
 import { todayDay } from "@/lib/clock";
 import { renumber } from "@/lib/plan/ops";
@@ -880,25 +881,17 @@ export async function commitSchedule(actor: Actor, projectId: string): Promise<S
       .map((g) => [g.id, g.approverStakeholderId!])
   );
   await prisma.$transaction(async (tx) => {
-    for (const a of c.plan.activities) {
-      const s = fit.schedule.byId[a.id];
+    await writePlanned(
+      tx,
+      c.plan.activities.map((a) => a.id),
+      fit.schedule
+    );
+    // Only the few gates with a suggested approver need a second write.
+    for (const [gateId, stakeholderId] of gateSuggestions)
       await tx.activity.update({
-        where: { id: a.id },
-        data: {
-          plannedStart: toDate(s.start),
-          plannedFinish: toDate(s.finish),
-          earlyStart: toDate(s.start),
-          earlyFinish: toDate(s.finish),
-          lateStart: toDate(s.lateStart),
-          lateFinish: toDate(s.lateFinish),
-          totalFloat: s.totalFloat,
-          isCritical: s.isCritical,
-          ...(gateSuggestions.has(a.id)
-            ? { approverStakeholderId: gateSuggestions.get(a.id)! }
-            : {}),
-        },
+        where: { id: gateId },
+        data: { approverStakeholderId: stakeholderId },
       });
-    }
     await writeAudit(
       {
         organizationId: actor.organizationId,

@@ -1,4 +1,5 @@
 import "server-only";
+import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import type { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/db/prisma";
@@ -17,6 +18,7 @@ import { STANDARD_KEYS } from "@/lib/plan/standard";
 import { reduceTransitive } from "@/lib/plan/reduce";
 import { cleanUpStandardItems } from "@/lib/plan/cleanup";
 import { syncExecutionActivities } from "@/lib/plan/execution";
+import { bulkSetParents, bulkUpdateActivities, type ActivityWrite } from "@/server/plan-write";
 import { planSchema, type Plan } from "@/lib/plan/types";
 import { buildContext } from "@/lib/ai/capabilities/context";
 import {
@@ -415,52 +417,81 @@ export async function savePlan(
         wsId.set(w.id, w.id);
       }
     }
-    // Activities: create/update without parents first, then link parents + dependencies.
+    // Activities: written in bulk (create the new ones, update the existing ones), then parents and dependencies.
     const actId = new Map<string, string>();
+    const writes: { a: (typeof trusted.activities)[number]; w: ActivityWrite }[] = [];
     for (const [i, a] of trusted.activities.entries()) {
-      const data = {
-        workstreamId: wsId.get(a.workstreamId)!,
-        wbsCode: a.wbsCode,
-        name: a.name,
-        description: a.description || null,
-        deliverable: a.deliverable || null,
-        processGroup: a.processGroup,
-        durationO: a.durationO,
-        durationM: a.durationM,
-        durationP: a.durationP,
-        effortHours: a.effortHours,
-        ownerRole: a.ownerRole || null,
-        isMilestone: a.isMilestone,
-        isGate: a.isGate,
-        order: i,
-        ...(opts.trustEventDays ? { eventDay: a.eventDay ?? null } : {}),
-        // A plan decision ("as late as possible"): a payload that leaves it out leaves the stored value alone.
-        ...(a.finishBeforeEvent !== undefined ? { finishBeforeEvent: a.finishBeforeEvent } : {}),
-        ...(a.heldToLastEventDay !== undefined ? { heldToLastEventDay: a.heldToLastEventDay } : {}),
-        // Left out of the payload = leave the stored constraint alone; null = remove it.
-        ...(a.startNoEarlierThan !== undefined
-          ? {
-              startNoEarlierThan: a.startNoEarlierThan
-                ? new Date(`${a.startNoEarlierThan}T00:00:00.000Z`)
-                : null,
-            }
-          : {}),
-      };
-      if (isNewId(a.id)) {
-        const c = await tx.activity.create({ data: { ...data, projectId, standardKey: null } });
-        actId.set(a.id, c.id);
-      } else {
-        await tx.activity.update({ where: { id: a.id }, data });
-        actId.set(a.id, a.id);
-      }
+      const id = isNewId(a.id) ? randomUUID() : a.id;
+      actId.set(a.id, id);
+      writes.push({
+        a,
+        w: {
+          id,
+          workstreamId: wsId.get(a.workstreamId)!,
+          wbsCode: a.wbsCode,
+          name: a.name,
+          description: a.description || null,
+          deliverable: a.deliverable || null,
+          processGroup: a.processGroup,
+          durationO: a.durationO,
+          durationM: a.durationM,
+          durationP: a.durationP,
+          effortHours: a.effortHours,
+          ownerRole: a.ownerRole || null,
+          isMilestone: a.isMilestone,
+          isGate: a.isGate,
+          order: i,
+          ...(opts.trustEventDays ? { eventDay: a.eventDay ?? null } : {}),
+          // A plan decision ("as late as possible"): a payload that leaves it out leaves the stored value alone.
+          finishBeforeEvent: a.finishBeforeEvent,
+          heldToLastEventDay: a.heldToLastEventDay,
+          // Left out of the payload = leave the stored constraint alone; null = remove it.
+          startNoEarlierThan:
+            a.startNoEarlierThan === undefined ? undefined : a.startNoEarlierThan || null,
+        },
+      });
     }
-    for (const a of trusted.activities) {
-      if (a.parentId)
-        await tx.activity.update({
-          where: { id: actId.get(a.id)! },
-          data: { parentId: actId.get(a.parentId)! },
-        });
-    }
+    const created = writes.filter(({ a }) => isNewId(a.id));
+    if (created.length)
+      await tx.activity.createMany({
+        data: created.map(({ w }) => ({
+          id: w.id,
+          projectId,
+          workstreamId: w.workstreamId,
+          wbsCode: w.wbsCode,
+          name: w.name,
+          description: w.description,
+          deliverable: w.deliverable,
+          processGroup: w.processGroup as never,
+          durationO: w.durationO,
+          durationM: w.durationM,
+          durationP: w.durationP,
+          effortHours: w.effortHours,
+          ownerRole: w.ownerRole,
+          isMilestone: w.isMilestone,
+          isGate: w.isGate,
+          order: w.order,
+          standardKey: null,
+          eventDay: w.eventDay ?? null,
+          finishBeforeEvent: w.finishBeforeEvent ?? false,
+          heldToLastEventDay: w.heldToLastEventDay ?? false,
+          startNoEarlierThan: w.startNoEarlierThan
+            ? new Date(`${w.startNoEarlierThan}T00:00:00.000Z`)
+            : null,
+        })),
+      });
+    await bulkUpdateActivities(
+      tx,
+      projectId,
+      writes.filter(({ a }) => !isNewId(a.id)).map(({ w }) => w)
+    );
+    await bulkSetParents(
+      tx,
+      projectId,
+      trusted.activities
+        .filter((a) => a.parentId)
+        .map((a) => ({ id: actId.get(a.id)!, parentId: actId.get(a.parentId!)! }))
+    );
     await tx.dependency.deleteMany({ where: { projectId } });
     const deps = trusted.activities.flatMap((a) =>
       a.dependencies.map((d) => ({

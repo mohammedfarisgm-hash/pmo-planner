@@ -33,7 +33,6 @@ import {
   type PreviousDates,
   type ProgressFact,
   type RescheduleChange,
-  type ScheduleResult,
   type WorkCalendar,
 } from "@/lib/scheduler";
 import { snapshotSchema, type BaselineSnapshot } from "@/lib/baseline/snapshot";
@@ -249,30 +248,8 @@ export async function loadCore(actor: Actor, projectId: string): Promise<Core> {
   };
 }
 
-/** Writes a schedule's dates on the activities. Never touches a baseline field. */
-export async function writePlanned(
-  tx: Prisma.TransactionClient,
-  ids: readonly string[],
-  schedule: ScheduleResult
-) {
-  for (const id of ids) {
-    const s = schedule.byId[id];
-    if (!s) continue;
-    await tx.activity.update({
-      where: { id },
-      data: {
-        plannedStart: toDate(s.start),
-        plannedFinish: toDate(s.finish),
-        earlyStart: toDate(s.start),
-        earlyFinish: toDate(s.finish),
-        lateStart: toDate(s.lateStart),
-        lateFinish: toDate(s.lateFinish),
-        totalFloat: s.totalFloat,
-        isCritical: s.isCritical,
-      },
-    });
-  }
-}
+import { writePlanned } from "@/server/schedule-write";
+export { writePlanned };
 
 /** The accepted plan's dates, as the diff's "before". */
 export function storedDates(acts: readonly ActRow[]): Record<string, PreviousDates> {

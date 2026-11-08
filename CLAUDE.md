@@ -522,6 +522,10 @@ Detailed history, decisions, known bugs and the next-phase starting point are in
 - **Anything inside the Gantt chart that must be pressed by keyboard** is a real `<button>` that stops propagation of Enter and Space (the library's wrapper `preventDefault()`s every key). **A component type passed to a library (`TaskListTable`) must be made once**, never from an inline prop, or React remounts it and focus is lost.
 - Details and the reasons: docs/PROGRESS.md section 1ad.
 
+## 30. Performance rules (Phase 10)
+
+- **Never write a plan or a schedule one row at a time inside a transaction.** Use the bulk helpers: `writePlanned` (`src/server/schedule-write.ts`) for dates and `bulkUpdateActivities` / `bulkSetParents` (`src/server/plan-write.ts`, scoped to the project) for the plan. Budgets for 1,000 activities (schedule under 1 s, Step 6 save under 5 s) are tests: `tests/unit/scheduler/performance.test.ts`, `tests/integration/performance.test.ts`. A new column on `Activity` that `savePlan` writes must be added to the bulk update AND the create. Details: docs/PROGRESS.md section 1ae.
+
 ## 28. Sign-in rate limit and lockout (Phase 10)
 
 - **One choke point:** `authorizeCredentials` (`src/server/sign-in.ts`), called by Auth.js's `authorize`, so the login form and a direct POST to the credentials endpoint are both covered. It refuses BEFORE the password is looked at and records the outcome after. A refused attempt is not recorded (trying again does not extend the wait). SSO sign-ins do not use passwords and are not counted.
