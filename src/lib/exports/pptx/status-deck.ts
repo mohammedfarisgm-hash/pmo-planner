@@ -4,6 +4,7 @@ import { topOpenRisks } from "@/lib/risks/model";
 import { stripControl } from "@/lib/exports/sanitize";
 import type { ExportModel } from "@/lib/exports/model";
 import type { DeckDecision, DeckText } from "@/lib/exports/status-facts";
+import { labeller, type ExportLang } from "@/lib/exports/lang";
 
 /**
  * The status deck (16:9), eight slides: title, executive summary, RAG overview, milestone timeline, progress by
@@ -14,7 +15,9 @@ import type { DeckDecision, DeckText } from "@/lib/exports/status-facts";
  *  - "Decisions needed" is built from FACTS (pending change requests, open baseline blockers, critical risks
  *    without an owner, overdue gates). The AI may only have phrased them; the fact's own sentence is kept in the
  *    speaker notes and is what is shown whenever a phrasing did not keep its reference and numbers.
- * Right-to-left and an Arabic font are Phase 10.
+ * In Arabic the fixed words (titles, table headings, row labels) are translated, text is right-aligned and set right to
+ * left, tables read from the right, and the font is Arial (it has Arabic letters in every Office). The summary, the
+ * decisions and everything written by people or built from figures stay as they are (English).
  */
 
 const COLORS = {
@@ -29,7 +32,7 @@ const COLORS = {
   NONE: "8A94A6",
   white: "FFFFFF",
 };
-const FONT = "Calibri";
+const FONT_LATIN = "Calibri";
 const t = (v: string | number | null | undefined) =>
   stripControl(v === null || v === undefined ? "" : String(v));
 
@@ -39,6 +42,8 @@ export interface DeckInput {
   decisions: DeckDecision[];
   /** Where the summary text came from, shown in the speaker notes. */
   source: "ai" | "template";
+  /** The language of the fixed words (Arabic: right to left, Arial, the table columns mirrored). Default English. */
+  lang?: ExportLang;
 }
 
 const RAG_LABEL = {
@@ -60,17 +65,54 @@ function varianceText(v: number | null): string {
 
 export async function buildStatusDeck(input: DeckInput): Promise<Buffer> {
   const { model: m, text, decisions } = input;
+  const lang = input.lang ?? "en";
+  const L = labeller(lang);
+  const rtl = lang === "ar";
+  const FONT = rtl ? "Arial" : FONT_LATIN;
   const meta = m.meta;
   const pres = new PptxGenJS();
+  type Slide = ReturnType<typeof pres.addSlide>;
+  // Arabic: every text is right to left and right-aligned unless a slide says otherwise; tables read from the right.
+  const addSlide = (): Slide => {
+    const s = pres.addSlide();
+    if (!rtl) return s;
+    const addText = s.addText.bind(s) as (text: unknown, opts?: Record<string, unknown>) => unknown;
+    s.addText = ((text: unknown, opts: Record<string, unknown> = {}) =>
+      addText(text, {
+        rtlMode: true,
+        lang: "ar-SA",
+        ...opts,
+        align: opts.align ?? "right",
+      })) as never;
+    const addTable = s.addTable.bind(s) as (
+      rows: unknown[][],
+      opts?: Record<string, unknown>
+    ) => unknown;
+    s.addTable = ((rows: Record<string, unknown>[][], opts: Record<string, unknown> = {}) =>
+      addTable(
+        rows.map((r) =>
+          [...r].reverse().map((c) => ({
+            ...c,
+            options: {
+              ...(c.options as object),
+              rtlMode: true,
+              align: (c.options as { align?: string } | undefined)?.align ?? "right",
+            },
+          }))
+        ),
+        Array.isArray(opts.colW) ? { ...opts, colW: [...(opts.colW as number[])].reverse() } : opts
+      )) as never;
+    return s;
+  };
   pres.layout = "LAYOUT_16x9";
   pres.title = `${t(meta.projectName)} - status report`;
   pres.author = t(meta.organizationName) || "PMO Planner";
   pres.company = t(meta.organizationName);
   pres.subject = `${meta.baselineVersion ? `Baseline version ${meta.baselineVersion}` : "No baseline yet"}, exported ${meta.exportDate}`;
-  const tag = `${t(meta.projectName)}  |  ${meta.baselineVersion ? `Baseline v${meta.baselineVersion}` : "No baseline yet"}  |  Exported ${meta.exportDate}`;
+  const tag = `${t(meta.projectName)}  |  ${meta.baselineVersion ? L("Baseline v{n}", { n: meta.baselineVersion }) : L("No baseline yet")}  |  ${L("Exported {date}", { date: meta.exportDate })}`;
 
   const slide = (title: string, n: number) => {
-    const s = pres.addSlide();
+    const s = addSlide();
     s.background = { color: COLORS.white };
     s.addShape(pres.ShapeType.rect, { x: 0, y: 0, w: 10, h: 0.85, fill: { color: COLORS.head } });
     s.addText(title, {
@@ -119,7 +161,7 @@ export async function buildStatusDeck(input: DeckInput): Promise<Buffer> {
 
   // 1. Title: baseline version and export date on the first slide.
   {
-    const s = pres.addSlide();
+    const s = addSlide();
     s.background = { color: COLORS.head };
     const logo = validLogo(meta.logoDataUrl);
     if (logo)
@@ -151,7 +193,7 @@ export async function buildStatusDeck(input: DeckInput): Promise<Buffer> {
       color: COLORS.white,
       fit: "shrink",
     });
-    s.addText("Status report", {
+    s.addText(L("Status report"), {
       x: 0.6,
       y: 3.1,
       w: 8.8,
@@ -163,11 +205,13 @@ export async function buildStatusDeck(input: DeckInput): Promise<Buffer> {
     s.addText(
       [
         {
-          text: `Baseline version: ${meta.baselineVersion ? `v${meta.baselineVersion}` : "none yet"}`,
+          text: `${L("Baseline version")}: ${meta.baselineVersion ? `v${meta.baselineVersion}` : L("none yet")}`,
           options: { breakLine: true },
         },
-        { text: `Export date: ${meta.exportDate}`, options: { breakLine: true } },
-        { text: `Schedule health: ${meta.rag ? RAG_LABEL[meta.rag] : "not tracked yet"}` },
+        { text: `${L("Export date")}: ${meta.exportDate}`, options: { breakLine: true } },
+        {
+          text: `${L("Schedule health")}: ${meta.rag ? L(RAG_LABEL[meta.rag]) : L("not tracked yet")}`,
+        },
       ],
       { x: 0.6, y: 3.9, w: 8.8, h: 1.2, fontFace: FONT, fontSize: 16, color: "C9D6EA" }
     );
@@ -175,7 +219,7 @@ export async function buildStatusDeck(input: DeckInput): Promise<Buffer> {
 
   // 2. Executive summary.
   {
-    const s = slide("Executive summary", 2);
+    const s = slide(L("Executive summary"), 2);
     s.addText(t(text.headline), {
       x: 0.5,
       y: 1.0,
@@ -213,7 +257,7 @@ export async function buildStatusDeck(input: DeckInput): Promise<Buffer> {
 
   // 3. RAG overview.
   {
-    const s = slide("RAG overview", 3);
+    const s = slide(L("RAG overview"), 3);
     const color = meta.rag ? COLORS[meta.rag] : COLORS.NONE;
     s.addShape(pres.ShapeType.ellipse, {
       x: 0.6,
@@ -223,7 +267,7 @@ export async function buildStatusDeck(input: DeckInput): Promise<Buffer> {
       fill: { color },
       line: { color },
     });
-    s.addText(meta.rag ?? "n/a", {
+    s.addText(meta.rag ? L(meta.rag) : L("n/a"), {
       x: 0.6,
       y: 1.9,
       w: 1.9,
@@ -234,7 +278,7 @@ export async function buildStatusDeck(input: DeckInput): Promise<Buffer> {
       color: COLORS.white,
       align: "center",
     });
-    s.addText(meta.rag ? RAG_LABEL[meta.rag] : "Not tracked yet", {
+    s.addText(meta.rag ? L(RAG_LABEL[meta.rag]) : L("Not tracked yet"), {
       x: 0.4,
       y: 3.3,
       w: 2.3,
@@ -253,25 +297,25 @@ export async function buildStatusDeck(input: DeckInput): Promise<Buffer> {
     ];
     s.addTable(
       [
-        row("Progress", `${meta.overallPercent}% complete`),
-        row("Schedule Performance Index", meta.spi === null ? "n/a" : meta.spi.toFixed(2)),
+        row(L("Progress"), L("{n}% complete", { n: meta.overallPercent })),
+        row(L("Schedule Performance Index"), meta.spi === null ? L("n/a") : meta.spi.toFixed(2)),
         ...(meta.dateMode === "event"
           ? []
-          : [row("Requested finish", meta.requestedFinish ?? "n/a")]),
+          : [row(L("Requested finish"), meta.requestedFinish ?? L("n/a"))]),
         ...(meta.preparation
           ? [
               row(
-                "Preparation (working days)",
+                L("Preparation (working days)"),
                 `Needs ${meta.preparation.neededDays} (${meta.preparation.neededWithContingencyDays} with contingency); ${meta.preparation.availableDays} available before Event Day 1${readyInTimeText(meta.preparation) ? `. ${readyInTimeText(meta.preparation)}` : ""}`
               ),
             ]
           : []),
-        row("Baseline finish", meta.baselineFinish ?? "n/a"),
-        row("Forecast finish", meta.forecastFinish ?? "n/a"),
+        row(L("Baseline finish"), meta.baselineFinish ?? L("n/a")),
+        row(L("Forecast finish"), meta.forecastFinish ?? L("n/a")),
         ...(meta.buffer
           ? [
               row(
-                "Contingency buffer",
+                L("Contingency buffer"),
                 `${meta.buffer.totalDays} working days${
                   meta.buffer.tailDays > 0 && meta.buffer.tailStart && meta.buffer.tailFinish
                     ? ` (${meta.buffer.tailDays} at the end: ${meta.buffer.tailStart} to ${meta.buffer.tailFinish})`
@@ -280,8 +324,8 @@ export async function buildStatusDeck(input: DeckInput): Promise<Buffer> {
               ),
             ]
           : []),
-        row("Forecast vs baseline", varianceText(meta.finishVarianceDays)),
-        row("Overdue activities", String(m.overdueCount)),
+        row(L("Forecast vs baseline"), varianceText(meta.finishVarianceDays)),
+        row(L("Overdue activities"), String(m.overdueCount)),
       ],
       {
         x: 3.1,
@@ -308,10 +352,10 @@ export async function buildStatusDeck(input: DeckInput): Promise<Buffer> {
 
   // 4. Milestone timeline.
   {
-    const s = slide("Milestone timeline", 4);
+    const s = slide(L("Milestone timeline"), 4);
     const items = m.upcomingMilestones.filter((x) => x.date).slice(0, 6);
     if (items.length === 0) {
-      s.addText("There are no upcoming milestones or gates.", {
+      s.addText(L("There are no upcoming milestones or gates."), {
         x: 0.5,
         y: 1.3,
         w: 9,
@@ -353,7 +397,7 @@ export async function buildStatusDeck(input: DeckInput): Promise<Buffer> {
         });
       });
       const head = ["WBS", "Milestone or gate", "Forecast", "Status"].map((h) => ({
-        text: h,
+        text: L(h),
         options: {
           bold: true,
           color: COLORS.white,
@@ -366,10 +410,12 @@ export async function buildStatusDeck(input: DeckInput): Promise<Buffer> {
         [
           head,
           ...items.map((x) =>
-            [x.code, x.name, x.date ?? "", x.status.toLowerCase().replace(/_/g, " ")].map((c) => ({
-              text: t(c),
-              options: { fontFace: FONT, fontSize: 11 },
-            }))
+            [x.code, x.name, x.date ?? "", L(x.status.toLowerCase().replace(/_/g, " "))].map(
+              (c) => ({
+                text: t(c),
+                options: { fontFace: FONT, fontSize: 11 },
+              })
+            )
           ),
         ],
         {
@@ -385,9 +431,9 @@ export async function buildStatusDeck(input: DeckInput): Promise<Buffer> {
 
   // 5. Progress by workstream (a native chart, readable by PowerPoint).
   {
-    const s = slide("Progress by workstream", 5);
+    const s = slide(L("Progress by workstream"), 5);
     if (m.workstreams.length === 0) {
-      s.addText("The plan has no workstreams yet.", {
+      s.addText(L("The plan has no workstreams yet."), {
         x: 0.5,
         y: 1.3,
         w: 9,
@@ -443,14 +489,16 @@ export async function buildStatusDeck(input: DeckInput): Promise<Buffer> {
 
   // 6. Top risks.
   {
-    const s = slide("Top risks", 6);
+    const s = slide(L("Top risks"), 6);
     const open = topOpenRisks(m.risks, 6);
     if (open.length === 0) {
       // An empty register says so: "no open risks" would read as good news about a register nobody has filled in.
       const total = m.risks.length;
       s.addText(
         total === 0
-          ? "Risk register is empty. Add the project's risks so this report can show the top ones."
+          ? L(
+              "Risk register is empty. Add the project's risks so this report can show the top ones."
+            )
           : `There are no open risks: ${total === 1 ? "the only risk" : `all ${total} risks`} in the register ${total === 1 ? "is" : "are"} closed.`,
         {
           x: 0.5,
@@ -464,7 +512,7 @@ export async function buildStatusDeck(input: DeckInput): Promise<Buffer> {
       );
     } else {
       const head = ["Risk", "Score", "Level", "Mitigation", "Owner"].map((h) => ({
-        text: h,
+        text: L(h),
         options: {
           bold: true,
           color: COLORS.white,
@@ -482,7 +530,7 @@ export async function buildStatusDeck(input: DeckInput): Promise<Buffer> {
               String(r.score),
               r.levelLabel,
               r.mitigationActions,
-              r.ownerRole || "No owner",
+              r.ownerRole || L("No owner"),
             ].map((c) => ({ text: t(c), options: { fontFace: FONT, fontSize: 10 } }))
           ),
         ],
@@ -500,9 +548,9 @@ export async function buildStatusDeck(input: DeckInput): Promise<Buffer> {
 
   // 7. Decisions needed: the facts (a phrasing only where it kept every fact).
   {
-    const s = slide("Decisions needed", 7);
+    const s = slide(L("Decisions needed"), 7);
     if (decisions.length === 0)
-      s.addText("No decisions are waiting.", {
+      s.addText(L("No decisions are waiting."), {
         x: 0.5,
         y: 1.3,
         w: 9,
@@ -538,14 +586,14 @@ export async function buildStatusDeck(input: DeckInput): Promise<Buffer> {
       });
     s.addNotes(
       decisions.length === 0
-        ? "No decisions are waiting."
+        ? L("No decisions are waiting.")
         : `Facts behind this slide:\n${decisions.map((d) => `- [${d.kind}] ${t(d.fact)}`).join("\n")}`
     );
   }
 
   // 8. Next steps.
   {
-    const s = slide("Next steps", 8);
+    const s = slide(L("Next steps"), 8);
     s.addText(bullets(text.nextSteps), {
       x: 0.5,
       y: 1.1,

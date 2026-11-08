@@ -78,6 +78,17 @@ export default async function ExportsPage({ params }: { params: Promise<{ projec
             >
               <Download className="size-4" aria-hidden /> Download {f.ext}
             </a>
+            {f.key !== "msproject" && (
+              <a
+                href={`${base}/${f.key}?lang=ar`}
+                download
+                data-testid={`export-${f.key}-ar`}
+                lang="ar"
+                className="ms-2 inline-flex items-center gap-2 rounded-md border px-3 py-1.5 text-sm"
+              >
+                <Download className="size-4" aria-hidden /> العربية {f.ext}
+              </a>
+            )}
           </li>
         ))}
       </ul>
@@ -100,6 +111,16 @@ export default async function ExportsPage({ params }: { params: Promise<{ projec
                 className="inline-flex items-center gap-2 rounded-md border px-3 py-1.5 text-sm"
               >
                 <Download className="size-4" aria-hidden /> {TABLE_LABEL[t]}
+              </a>
+              <a
+                href={`${base}/csv?table=${t}&lang=ar`}
+                download
+                data-testid={`export-csv-${t}-ar`}
+                lang="ar"
+                aria-label={`${TABLE_LABEL[t]} (Arabic)`}
+                className="ms-1 inline-flex items-center rounded-md border px-2 py-1.5 text-sm"
+              >
+                ع
               </a>
             </li>
           ))}

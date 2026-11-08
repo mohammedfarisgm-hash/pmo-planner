@@ -16,6 +16,7 @@ import { exportFileName } from "@/lib/exports/sanitize";
 import { TABLE_IDS, buildTable, type TableId } from "@/lib/exports/tables";
 import { tableToCsv } from "@/lib/exports/csv/csv";
 import { buildWorkbook } from "@/lib/exports/excel/excel";
+import type { ExportLang } from "@/lib/exports/lang";
 import { buildStatusDeck } from "@/lib/exports/pptx/status-deck";
 import { applyDecisionPhrasing, statusFacts, templateStatusText } from "@/lib/exports/status-facts";
 import { statusSummary, type StatusSummaryResult } from "@/lib/ai/capabilities/status-summary";
@@ -154,6 +155,8 @@ export interface ExportFile {
 export interface ExportOptions {
   /** For CSV: which table (default: the schedule). */
   table?: string;
+  /** The language of the fixed words and the layout: English (the default) or Arabic (right to left). MS Project XML has none. */
+  lang?: ExportLang;
 }
 
 const XLSX_TYPE = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
@@ -166,6 +169,9 @@ export async function createExport(
   opts: ExportOptions = {}
 ): Promise<ExportFile> {
   const model = await loadExportModel(actor, projectId);
+  const lang: ExportLang = opts.lang ?? "en";
+  // An Arabic file says so in its name, so it never replaces an English one of the same day.
+  const suffix = lang === "ar" ? "-ar" : "";
   const base = {
     projectName: model.meta.projectName,
     date: model.meta.exportDate,
@@ -176,28 +182,29 @@ export async function createExport(
   switch (format) {
     case "excel":
       file = {
-        fileName: exportFileName({ ...base, kind: "excel", ext: "xlsx" }),
+        fileName: exportFileName({ ...base, kind: `excel${suffix}`, ext: "xlsx" }),
         contentType: XLSX_TYPE,
-        body: await buildWorkbook(model),
+        body: await buildWorkbook(model, lang),
       };
       break;
     case "pdf":
       file = {
-        fileName: exportFileName({ ...base, kind: "plan", ext: "pdf" }),
+        fileName: exportFileName({ ...base, kind: `plan${suffix}`, ext: "pdf" }),
         contentType: "application/pdf",
-        body: await buildPlanPdf(model),
+        body: await buildPlanPdf(model, lang),
       };
       break;
     case "pptx": {
       const summary = await deckSummary(actor, projectId, model);
       file = {
-        fileName: exportFileName({ ...base, kind: "status-deck", ext: "pptx" }),
+        fileName: exportFileName({ ...base, kind: `status-deck${suffix}`, ext: "pptx" }),
         contentType: "application/vnd.openxmlformats-officedocument.presentationml.presentation",
         body: await buildStatusDeck({
           model,
           text: summary.text,
           decisions: summary.decisions,
           source: summary.source,
+          lang,
         }),
       };
       detail = {
@@ -219,9 +226,9 @@ export async function createExport(
       if (!(TABLE_IDS as readonly string[]).includes(id))
         throw new ExportError(`Unknown table. Choose one of: ${TABLE_IDS.join(", ")}.`);
       file = {
-        fileName: exportFileName({ ...base, kind: `csv-${id}`, ext: "csv" }),
+        fileName: exportFileName({ ...base, kind: `csv-${id}${suffix}`, ext: "csv" }),
         contentType: "text/csv; charset=utf-8",
-        body: Buffer.from(tableToCsv(buildTable(model, id)), "utf8"),
+        body: Buffer.from(tableToCsv(buildTable(model, id, lang), lang), "utf8"),
       };
       detail = { table: id };
       break;
@@ -238,6 +245,7 @@ export async function createExport(
       fileName: file.fileName,
       bytes: file.body.length,
       baselineVersion: model.meta.baselineVersion,
+      lang,
       ...detail,
     },
   });

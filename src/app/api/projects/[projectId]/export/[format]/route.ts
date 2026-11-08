@@ -3,6 +3,7 @@ import { auth } from "@/lib/auth/auth";
 import { ForbiddenError } from "@/lib/auth/permissions";
 import { AIConfigError } from "@/lib/ai/errors";
 import { contentDisposition } from "@/lib/exports/sanitize";
+import { isExportLang } from "@/lib/exports/lang";
 import { ExportError, createExport, isExportFormat } from "@/server/exports";
 import type { Actor } from "@/server/accounts";
 
@@ -10,7 +11,8 @@ export const runtime = "nodejs";
 export const maxDuration = 120;
 
 /**
- * Downloads one export: /api/projects/<id>/export/<excel|pdf|pptx|msproject|csv>[?table=<name>].
+ * Downloads one export: /api/projects/<id>/export/<excel|pdf|pptx|msproject|csv>[?table=<name>][&lang=ar].
+ * English is the default; `lang=ar` gives the Arabic version (an unknown language is a 400, never a silent English file).
  * The proxy only checks that a session exists; this route turns it into an actor and the service layer then
  * enforces tenant scoping and the project's `project:export` permission. Anything the actor may not see is a
  * plain 404, the same as a project that does not exist.
@@ -25,9 +27,13 @@ export async function GET(
   const actor: Actor = { userId: u.id, organizationId: u.organizationId, role: u.role };
   const { projectId, format } = await params;
   if (!isExportFormat(format)) return new Response("Unknown export format", { status: 404 });
+  const langParam = request.nextUrl.searchParams.get("lang");
+  if (langParam !== null && !isExportLang(langParam))
+    return new Response("Unknown language. Use en or ar.", { status: 400 });
   try {
     const file = await createExport(actor, projectId, format, {
       table: request.nextUrl.searchParams.get("table") ?? undefined,
+      lang: langParam ?? undefined,
     });
     return new Response(new Uint8Array(file.body), {
       headers: {

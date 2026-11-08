@@ -600,3 +600,55 @@ describe("PowerPoint status deck from a real project", () => {
     await expect(createExport(B, projectId, "pptx")).rejects.toBeInstanceOf(ForbiddenError);
   });
 });
+
+describe("Arabic exports from a real project", () => {
+  const ARABIC = /[؀-ۿ]/;
+
+  it("every Arabic file says so in its name, English names are unchanged", async () => {
+    expect((await createExport(pm, projectId, "excel", { lang: "ar" })).fileName).toBe(
+      `Export-Conference-${tag}_excel-ar_2027-03-07_baseline-v2.xlsx`
+    );
+    expect((await createExport(pm, projectId, "pdf", { lang: "ar" })).fileName).toBe(
+      `Export-Conference-${tag}_plan-ar_2027-03-07_baseline-v2.pdf`
+    );
+    expect(
+      (await createExport(pm, projectId, "csv", { table: "risks", lang: "ar" })).fileName
+    ).toBe(`Export-Conference-${tag}_csv-risks-ar_2027-03-07_baseline-v2.csv`);
+    expect((await createExport(pm, projectId, "excel", { lang: "en" })).fileName).toBe(
+      `Export-Conference-${tag}_excel_2027-03-07_baseline-v2.xlsx`
+    );
+  });
+
+  it("the Arabic workbook has Arabic sheets with the same rows and dates as the English one", async () => {
+    const en = new ExcelJS.Workbook();
+    await en.xlsx.load((await createExport(pm, projectId, "excel")).body as never);
+    const ar = new ExcelJS.Workbook();
+    await ar.xlsx.load((await createExport(pm, projectId, "excel", { lang: "ar" })).body as never);
+    expect(ar.worksheets.length).toBe(en.worksheets.length);
+    for (const [i, ws] of en.worksheets.entries()) {
+      expect(ar.worksheets[i].name).toMatch(ARABIC);
+      expect(ar.worksheets[i].rowCount).toBe(ws.rowCount);
+    }
+    const s = (wb: ExcelJS.Workbook) => wb.worksheets[2]; // 0 = About, 1 = Timeline, 2 = the schedule
+    for (let r = 2; r <= Math.min(12, s(en).rowCount); r++)
+      for (const c of [1, 8, 9, 10, 11])
+        expect(String(s(ar).getRow(r).getCell(c).value), `r${r} c${c}`).toBe(
+          String(s(en).getRow(r).getCell(c).value)
+        );
+  });
+
+  it("is audited with its language, and is refused to the same people as the English file", async () => {
+    await createExport(viewer, projectId, "excel", { lang: "ar" });
+    const entry = await prisma.auditLog.findFirstOrThrow({
+      where: { entityType: "Export", entityId: projectId, userId: viewer.userId },
+      orderBy: { createdAt: "desc" },
+    });
+    expect(entry.after).toMatchObject({ lang: "ar" });
+    await expect(createExport(stranger, projectId, "excel", { lang: "ar" })).rejects.toBeInstanceOf(
+      ForbiddenError
+    );
+    await expect(createExport(B, projectId, "pdf", { lang: "ar" })).rejects.toBeInstanceOf(
+      ForbiddenError
+    );
+  });
+});

@@ -262,6 +262,22 @@ test("a viewer can download, a user who is not on the project gets not found, an
     expect(x.name).toMatch(/_excel_2027-04-12_baseline-v1\.xlsx$/);
     expect(x.bytes.length).toBeGreaterThan(1000);
 
+    // Arabic: a link on the page, a file with "-ar" in its name, an unknown language is refused, an outsider still gets "not found".
+    await expect(viewer.page.getByTestId("export-excel-ar")).toBeVisible();
+    const ar = await viewer.page.request.get(`/api/projects/${id}/export/excel?lang=ar`);
+    expect(ar.status()).toBe(200);
+    expect(ar.headers()["content-disposition"]).toContain("_excel-ar_");
+    const arPdf = await viewer.page.request.get(`/api/projects/${id}/export/pdf?lang=ar`);
+    expect(arPdf.status()).toBe(200);
+    expect((await arPdf.body()).subarray(0, 5).toString()).toBe("%PDF-");
+    expect(arPdf.headers()["content-disposition"]).toContain("_plan-ar_");
+    expect(
+      (await viewer.page.request.get(`/api/projects/${id}/export/excel?lang=fr`)).status()
+    ).toBe(400);
+    expect(
+      (await outsider.page.request.get(`/api/projects/${id}/export/excel?lang=ar`)).status()
+    ).toBe(404);
+
     // Not on the project: the page and every file are "not found", the same as a project that does not exist.
     const page404 = await outsider.page.goto(`/projects/${id}/exports`);
     expect(page404?.status()).toBe(404);

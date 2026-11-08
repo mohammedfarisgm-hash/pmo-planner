@@ -533,6 +533,12 @@ Detailed history, decisions, known bugs and the next-phase starting point are in
 - **Text goes in `messages/en.json` and `messages/ar.json`** (same keys and parameters, checked by `tests/unit/i18n`; the Arabic file says "needs native review"). Database enum words: `enumLabel(t, group, value)` (the `enums` group mirrors `src/lib/labels.ts`; a new enum value needs both). **A screen that is translated is added to `eslint.i18n-files.mjs`**, where hard-coded text and physical `ml-/mr-/pl-/pr-/left-/right-/text-left/text-right` classes are lint errors; use `ms-/me-/ps-/pe-/start-/end-/text-start/text-end`.
 - **Forms cannot be nested** (the language switch is its own form, outside the sign-out form). The Gantt is a left-to-right figure in Arabic too (the library's `rtl` mode draws nothing): docs/PROGRESS.md section 1ag. Exports are still English until slice 8.
 
+## 32. Export languages (Phase 10)
+
+- **English is the default and must not change.** An export takes `lang` (`en` | `ar`); every fixed word goes through the labeller `L("English text")` (`src/lib/exports/lang.ts`), whose Arabic is in `labels-ar.ts` (drafted, needs native review). A new word in a writer needs an Arabic entry (`tests/unit/exports/arabic.test.ts` fails otherwise, and for an unused entry). Numbers, dates and Yes/No cells are the same in both languages (the test compares them).
+- **The PDF imports no React context or hooks** (the module is built for server components): the language is a closure variable of `buildDocument`. Arabic letters are joined by `reshapeArabic` before they reach the PDF library; look at a rendered page after any change there (`exports/render.mjs`-style: pdf.js + @napi-rs/canvas), because text extraction does not show the damage. The Arabic font is in `assets/fonts/noto-sans-arabic` (OFL); everything that is not Arabic stays in built-in Helvetica (a custom Latin font made the export 30x slower).
+- Limits (people-written text and figure sentences stay English; Gantt snapshot left to right): docs/PROGRESS.md section 1ai.
+
 ## 28. Sign-in rate limit and lockout (Phase 10)
 
 - **One choke point:** `authorizeCredentials` (`src/server/sign-in.ts`), called by Auth.js's `authorize`, so the login form and a direct POST to the credentials endpoint are both covered. It refuses BEFORE the password is looked at and records the outcome after. A refused attempt is not recorded (trying again does not extend the wait). SSO sign-ins do not use passwords and are not counted.

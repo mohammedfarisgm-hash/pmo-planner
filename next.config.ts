@@ -10,6 +10,10 @@ const nextConfig: NextConfig = {
   // rendering (no Cache Components / PPR) to avoid the complexity of manual
   // cache boundaries around tenant-scoped data; see CLAUDE.md.
   output: "standalone",
+  // The Arabic PDF reads its font files at run time (assets/fonts): the standalone build must carry them.
+  outputFileTracingIncludes: {
+    "/api/projects/[projectId]/export/[format]": ["./assets/fonts/**/*"],
+  },
   // Compiled into the bundle: "1" only for the browser tests' build (`PMO_E2E_BUILD=1 next build`), "" for every other
   // build. It is one half of what lets a compiled build run the test-only switches (see src/lib/test-mode.ts).
   env: { PMO_E2E_BUILD: process.env.PMO_E2E_BUILD === "1" ? "1" : "" },
