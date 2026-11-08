@@ -1,5 +1,117 @@
 {
+  "_review": "Drafted Arabic: needs native review.",
   "common": {
-    "appName": "مخطط إدارة المشاريع"
+    "appName": "مخطِّط مكتب إدارة المشاريع",
+    "pleaseWait": "يرجى الانتظار..."
+  },
+  "language": {
+    "switchTo": "تغيير اللغة إلى {name}",
+    "label": "اللغة",
+    "default": "اللغة الافتراضية للمؤسسة",
+    "defaultHelp": "ما يراه الأشخاص إلى أن يختاروا لغتهم الخاصة.",
+    "save": "حفظ اللغة"
+  },
+  "nav": {
+    "main": "الرئيسية",
+    "myTasks": "مهامي",
+    "templates": "القوالب",
+    "newProject": "مشروع جديد",
+    "users": "المستخدمون",
+    "calendars": "التقويمات",
+    "library": "مكتبة أصحاب المصلحة",
+    "ai": "مزوّدو الذكاء الاصطناعي",
+    "settings": "الإعدادات",
+    "signOut": "تسجيل الخروج",
+    "toggleTheme": "التبديل بين الوضع الفاتح والداكن",
+    "personRole": "{name} ({role})",
+    "strayClock": "تحذير: تم ضبط APP_FIXED_TODAY={value} لكنه متجاهَل (يعمل في وضع الاختبار فقط). يستخدم هذا الخادم التاريخ الفعلي. أزِله من البيئة.",
+    "strayAi": "خطأ: AI_DEFAULT_PROVIDER={value} مفتاح للاختبار فقط وهو مرفوض هنا: ستفشل كل ميزات الذكاء الاصطناعي حتى تتم إزالته من البيئة أو استبداله بمزوّد حقيقي."
+  },
+  "auth": {
+    "signInTitle": "تسجيل الدخول إلى مخطِّط مكتب إدارة المشاريع",
+    "signIn": "تسجيل الدخول",
+    "email": "البريد الإلكتروني",
+    "password": "كلمة المرور",
+    "newOrganization": "مؤسسة جديدة؟",
+    "createAccountLink": "إنشاء حساب",
+    "signUpTitle": "إنشاء مؤسستك",
+    "organizationName": "اسم المؤسسة",
+    "yourName": "اسمك",
+    "workEmail": "بريد العمل الإلكتروني",
+    "passwordMin": "كلمة المرور (8 أحرف على الأقل)",
+    "createAccount": "إنشاء الحساب",
+    "haveAccount": "لديك حساب بالفعل؟",
+    "invalidCredentials": "البريد الإلكتروني أو كلمة المرور غير صحيحة",
+    "locked": "محاولات تسجيل دخول فاشلة كثيرة. حاول مرة أخرى بعد {minutes, plural, one {دقيقة} two {دقيقتين} few {# دقائق} other {# دقيقة}}.",
+    "invalidInput": "مدخلات غير صالحة"
+  },
+  "enums": {
+    "orgRole": {
+      "ORG_ADMIN": "مسؤول المؤسسة",
+      "PROJECT_MANAGER": "مدير المشروع",
+      "TEAM_MEMBER": "عضو الفريق",
+      "VIEWER": "مشاهد"
+    },
+    "projectRole": {
+      "OWNER": "المالك",
+      "EDITOR": "محرِّر",
+      "CONTRIBUTOR": "مساهم",
+      "VIEWER": "مشاهد"
+    },
+    "projectStatus": {
+      "DRAFT": "مسودة",
+      "PLANNING": "قيد التخطيط",
+      "BASELINED": "معتمد بخط أساس",
+      "EXECUTING": "قيد التنفيذ",
+      "CLOSED": "مغلق"
+    },
+    "changeStatus": {
+      "PENDING": "قيد الانتظار",
+      "APPROVED": "موافَق عليه",
+      "REJECTED": "مرفوض",
+      "WITHDRAWN": "مسحوب"
+    },
+    "aiCapability": {
+      "CLARIFYING_QUESTIONS": "أسئلة توضيحية",
+      "GENERATE_WBS": "إنشاء هيكل تقسيم العمل",
+      "SUGGEST_STAKEHOLDERS": "اقتراح أصحاب المصلحة",
+      "GENERATE_RACI": "إنشاء مصفوفة RACI",
+      "GENERATE_RISKS": "إنشاء المخاطر",
+      "GENERATE_COMM_PLAN": "إنشاء خطة التواصل",
+      "ESTIMATE_FEASIBILITY": "تقدير الجدوى",
+      "REGENERATE_SECTION": "إعادة إنشاء قسم",
+      "STATUS_SUMMARY": "ملخص الحالة",
+      "TAILOR_TEMPLATE": "تكييف قالب مع مشروع"
+    },
+    "aiProvider": {
+      "ANTHROPIC": "Anthropic",
+      "OPENAI": "OpenAI",
+      "GEMINI": "Google Gemini",
+      "AZURE_OPENAI": "Azure OpenAI",
+      "BEDROCK": "AWS Bedrock",
+      "OPENROUTER": "OpenRouter",
+      "OLLAMA": "Ollama / متوافق مع OpenAI",
+      "MOCK": "تجريبي (للتطوير)"
+    },
+    "dependencyType": {
+      "FS": "من النهاية إلى البداية",
+      "SS": "من البداية إلى البداية",
+      "FF": "من النهاية إلى النهاية",
+      "SF": "من البداية إلى النهاية"
+    },
+    "scheduleBasis": {
+      "MOST_LIKELY": "الأكثر احتمالاً",
+      "PERT": "تقدير PERT"
+    },
+    "templateVisibility": {
+      "PRIVATE": "خاص",
+      "ORG_SHARED": "مشترك مع المؤسسة",
+      "BUILT_IN": "مدمج"
+    },
+    "auditAction": {
+      "CREATE": "أُنشئ",
+      "UPDATE": "حُدّث",
+      "DELETE": "حُذف"
+    }
   }
 }

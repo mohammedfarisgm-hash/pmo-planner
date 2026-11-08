@@ -460,6 +460,9 @@ export function GanttChart({
   const z = ZOOM[zoom];
   return (
     <div
+      // A figure with a left-to-right time axis in every language: the library's own `rtl` mode draws an empty chart here
+      // (checked in a browser, Phase 10 slice 7), so the whole chart is kept coherent instead of half-mirrored.
+      dir="ltr"
       className="overflow-hidden rounded-md border bg-white text-slate-900"
       data-testid="gantt"
       data-zoom={zoom}

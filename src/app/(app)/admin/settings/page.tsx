@@ -7,6 +7,9 @@ import { CURRENCIES } from "@/lib/plan/project-types";
 import { MAX_LOGO_BYTES, MAX_QUADRANT_THRESHOLD, MIN_QUADRANT_THRESHOLD } from "@/lib/org/settings";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { getTranslations } from "next-intl/server";
+import { LOCALES, LOCALE_NAMES } from "@/i18n/config";
+import { setOrgLanguageAction } from "@/app/locale-actions";
 import { saveLogoAction, saveSettingsAction } from "./actions";
 
 export default async function OrgSettingsPage({
@@ -17,6 +20,7 @@ export default async function OrgSettingsPage({
   const actor = await requireActor();
   if (!hasOrgPermission(actor.role, "org:manage_settings")) notFound();
   const [org, sp] = await Promise.all([getOrgSettings(actor), searchParams]);
+  const tl = await getTranslations("language");
   return (
     <section className="max-w-xl space-y-8">
       <h1 className="text-2xl font-semibold">Organization settings</h1>
@@ -118,6 +122,27 @@ export default async function OrgSettingsPage({
         <div>
           <Button type="submit">Save settings</Button>
         </div>
+      </form>
+
+      <form action={setOrgLanguageAction} className="grid gap-3 border-t pt-6">
+        <label className="grid gap-1 text-sm">
+          {tl("default")}
+          <select
+            name="locale"
+            defaultValue={org.defaultLocale}
+            className="rounded border px-2 py-2"
+          >
+            {LOCALES.map((l) => (
+              <option key={l} value={l} lang={l}>
+                {LOCALE_NAMES[l]}
+              </option>
+            ))}
+          </select>
+        </label>
+        <p className="text-muted-foreground text-xs">{tl("defaultHelp")}</p>
+        <Button type="submit" variant="outline" className="justify-self-start">
+          {tl("save")}
+        </Button>
       </form>
 
       <form action={saveLogoAction} className="grid gap-3 border-t pt-6">

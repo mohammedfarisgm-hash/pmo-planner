@@ -1,6 +1,7 @@
 "use client";
 
 import { useActionState } from "react";
+import { useTranslations } from "next-intl";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Field, FieldError, FieldGroup, FieldLabel } from "@/components/ui/field";
@@ -24,6 +25,7 @@ export function AuthForm({
   submitLabel: string;
   hidden?: Record<string, string>;
 }) {
+  const t = useTranslations("common");
   const [state, formAction, pending] = useActionState(action, {});
   return (
     <form action={formAction} className="w-full max-w-sm space-y-4">
@@ -46,7 +48,7 @@ export function AuthForm({
         <FieldError>{state.error}</FieldError>
       </FieldGroup>
       <Button type="submit" className="w-full" disabled={pending}>
-        {pending ? "Please wait..." : submitLabel}
+        {pending ? t("pleaseWait") : submitLabel}
       </Button>
     </form>
   );

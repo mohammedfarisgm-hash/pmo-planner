@@ -1,5 +1,116 @@
 {
   "common": {
-    "appName": "PMO Planner"
+    "appName": "PMO Planner",
+    "pleaseWait": "Please wait..."
+  },
+  "language": {
+    "switchTo": "Switch language to {name}",
+    "label": "Language",
+    "default": "Default language of the organization",
+    "defaultHelp": "What people see until they choose their own language.",
+    "save": "Save language"
+  },
+  "nav": {
+    "main": "Main",
+    "myTasks": "My tasks",
+    "templates": "Templates",
+    "newProject": "New project",
+    "users": "Users",
+    "calendars": "Calendars",
+    "library": "Stakeholder library",
+    "ai": "AI providers",
+    "settings": "Settings",
+    "signOut": "Sign out",
+    "toggleTheme": "Toggle light/dark mode",
+    "personRole": "{name} ({role})",
+    "strayClock": "Warning: APP_FIXED_TODAY={value} is set but is ignored (it only works in test mode). This server uses the real date. Remove it from the environment.",
+    "strayAi": "Error: AI_DEFAULT_PROVIDER={value} is a test-only switch and is refused here: every AI feature will fail until it is removed from the environment or replaced by a real provider."
+  },
+  "auth": {
+    "signInTitle": "Sign in to PMO Planner",
+    "signIn": "Sign in",
+    "email": "Email",
+    "password": "Password",
+    "newOrganization": "New organization?",
+    "createAccountLink": "Create an account",
+    "signUpTitle": "Create your organization",
+    "organizationName": "Organization name",
+    "yourName": "Your name",
+    "workEmail": "Work email",
+    "passwordMin": "Password (min 8 characters)",
+    "createAccount": "Create account",
+    "haveAccount": "Already have an account?",
+    "invalidCredentials": "Invalid email or password",
+    "locked": "Too many failed sign-in attempts. Try again in {minutes, plural, one {# minute} other {# minutes}}.",
+    "invalidInput": "Invalid input"
+  },
+  "enums": {
+    "orgRole": {
+      "ORG_ADMIN": "Org Admin",
+      "PROJECT_MANAGER": "Project Manager",
+      "TEAM_MEMBER": "Team Member",
+      "VIEWER": "Viewer"
+    },
+    "projectRole": {
+      "OWNER": "Owner",
+      "EDITOR": "Editor",
+      "CONTRIBUTOR": "Contributor",
+      "VIEWER": "Viewer"
+    },
+    "projectStatus": {
+      "DRAFT": "Draft",
+      "PLANNING": "Planning",
+      "BASELINED": "Baselined",
+      "EXECUTING": "Executing",
+      "CLOSED": "Closed"
+    },
+    "changeStatus": {
+      "PENDING": "Pending",
+      "APPROVED": "Approved",
+      "REJECTED": "Rejected",
+      "WITHDRAWN": "Withdrawn"
+    },
+    "aiCapability": {
+      "CLARIFYING_QUESTIONS": "Clarifying questions",
+      "GENERATE_WBS": "Generate the work breakdown",
+      "SUGGEST_STAKEHOLDERS": "Suggest stakeholders",
+      "GENERATE_RACI": "Generate the RACI matrix",
+      "GENERATE_RISKS": "Generate risks",
+      "GENERATE_COMM_PLAN": "Generate the communication plan",
+      "ESTIMATE_FEASIBILITY": "Estimate feasibility",
+      "REGENERATE_SECTION": "Regenerate a section",
+      "STATUS_SUMMARY": "Status summary",
+      "TAILOR_TEMPLATE": "Adapt a template to a project"
+    },
+    "aiProvider": {
+      "ANTHROPIC": "Anthropic",
+      "OPENAI": "OpenAI",
+      "GEMINI": "Google Gemini",
+      "AZURE_OPENAI": "Azure OpenAI",
+      "BEDROCK": "AWS Bedrock",
+      "OPENROUTER": "OpenRouter",
+      "OLLAMA": "Ollama / OpenAI-compatible",
+      "MOCK": "Mock (development)"
+    },
+    "dependencyType": {
+      "FS": "Finish to start",
+      "SS": "Start to start",
+      "FF": "Finish to finish",
+      "SF": "Start to finish"
+    },
+    "scheduleBasis": {
+      "MOST_LIKELY": "Most likely",
+      "PERT": "PERT estimate"
+    },
+    "templateVisibility": {
+      "PRIVATE": "Private",
+      "ORG_SHARED": "Shared with the organization",
+      "BUILT_IN": "Built in"
+    },
+    "auditAction": {
+      "CREATE": "Created",
+      "UPDATE": "Updated",
+      "DELETE": "Deleted"
+    }
   }
 }

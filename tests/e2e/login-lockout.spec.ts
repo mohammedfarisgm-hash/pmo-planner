@@ -41,6 +41,10 @@ test.afterAll(async () => {
 
 // The form clears itself after a failed attempt: fill both fields every time.
 async function attempt(page: Page, password: string, as = email) {
+  // The previous attempt is over when its response has come back and React has reset the form (empty email, button free).
+  // Typing before that lets the reset wipe what was typed and the next submit is empty: nothing is sent, nothing is recorded.
+  await expect(page.getByLabel("Email")).toHaveValue("");
+  await expect(page.getByRole("button", { name: "Sign in" })).toBeEnabled();
   await page.getByLabel("Email").fill(as);
   await page.getByLabel("Password").fill(password);
   await page.getByRole("button", { name: "Sign in" }).click();

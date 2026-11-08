@@ -15,6 +15,7 @@ const SELECT = {
   ragAmberPct: true,
   ragRedPct: true,
   allowChangeSelfApproval: true,
+  defaultLocale: true,
   onboardingCompletedAt: true,
 } as const;
 

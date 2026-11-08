@@ -174,6 +174,8 @@ model Organization {
   ragRedPct               Int       @default(85)
   // Small teams: lets the person who raised a change request also approve it (with a written justification).
   allowChangeSelfApproval Boolean   @default(false)
+  // The language people see until they choose their own ("en" or "ar").
+  defaultLocale           String    @default("en")
   // Set when an Org Admin finishes or skips the first-run onboarding.
   onboardingCompletedAt   DateTime?
   createdAt               DateTime  @default(now())
@@ -203,7 +205,8 @@ model User {
   email          String       @unique
   passwordHash   String?
   image          String?
-  locale         String       @default("en")
+  // The language this person chose ("en" or "ar"); null = follow the organization default.
+  locale         String?
   createdAt      DateTime     @default(now())
   updatedAt      DateTime     @updatedAt
 

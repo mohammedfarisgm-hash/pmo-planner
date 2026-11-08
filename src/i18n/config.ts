@@ -1,0 +1,37 @@
+/**
+ * Languages. No language segment in the URL: the language is a per-person choice (`User.locale`), with the organization's
+ * default (`Organization.defaultLocale`) until they choose, and a cookie for people who are not signed in.
+ * Digits are always Western (0-9) and dates always Gregorian, in both languages: `intlTag` carries that into every
+ * `Intl` formatter.
+ */
+export const LOCALES = ["en", "ar"] as const;
+export type Locale = (typeof LOCALES)[number];
+export const DEFAULT_LOCALE: Locale = "en";
+export const LOCALE_COOKIE = "pmo_locale";
+
+/** Each language in its own script, for the language switch. */
+export const LOCALE_NAMES: Record<Locale, string> = { en: "English", ar: "العربية" };
+
+export const isLocale = (v: unknown): v is Locale =>
+  typeof v === "string" && (LOCALES as readonly string[]).includes(v);
+
+export const dirOf = (locale: Locale): "ltr" | "rtl" => (locale === "ar" ? "rtl" : "ltr");
+
+/** The tag every formatter uses: the language, Western digits, Gregorian calendar. */
+export const intlTag = (locale: Locale): string => `${locale}-u-nu-latn-ca-gregory`;
+
+/**
+ * The language of a request: a signed-in person's own saved choice, else the language they picked on this browser (the
+ * cookie: it is also what a visitor on the sign-in page has), else the organization's default (signed in), else English.
+ */
+export function chooseLocale(input: {
+  signedIn: boolean;
+  userLocale?: string | null;
+  orgLocale?: string | null;
+  cookie?: string | null;
+}): Locale {
+  if (input.signedIn && isLocale(input.userLocale)) return input.userLocale;
+  if (isLocale(input.cookie)) return input.cookie;
+  if (input.signedIn && isLocale(input.orgLocale)) return input.orgLocale;
+  return DEFAULT_LOCALE;
+}
