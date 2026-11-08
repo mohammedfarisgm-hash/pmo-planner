@@ -11,7 +11,9 @@ export type EnumGroup =
   | "dependencyType"
   | "scheduleBasis"
   | "templateVisibility"
-  | "auditAction";
+  | "auditAction"
+  | "progressStatus"
+  | "projectType";
 
 interface Translator {
   (key: string): string;

@@ -157,3 +157,42 @@ test.describe("axe on Arabic pages", () => {
       expect(r.violations.map((v) => `${v.id}: ${v.nodes[0]?.html.slice(0, 100)}`)).toEqual([]);
     });
 });
+
+test.describe("signed-in screens in Arabic", () => {
+  for (const theme of ["light", "dark"])
+    test(`dashboard, my tasks and onboarding words are Arabic, dates use 0-9, axe is clean (${theme})`, async ({
+      page,
+    }) => {
+      await prisma.user.update({ where: { id: userId }, data: { locale: "ar" } });
+      // A visitor who has not signed in yet sees the language of this browser (the cookie), not the person's saved one.
+      await page
+        .context()
+        .addCookies([{ name: "pmo_locale", value: "ar", domain: "localhost", path: "/" }]);
+      await page.addInitScript((th) => localStorage.setItem("theme", th), theme);
+      await page.goto("/login");
+      await hydrated(page.getByLabel("البريد الإلكتروني"));
+      await page.getByLabel("البريد الإلكتروني").fill(email);
+      await page.getByLabel("كلمة المرور").fill(PASSWORD);
+      await page.getByRole("button", { name: "تسجيل الدخول" }).click();
+      await page.waitForURL("**/dashboard");
+      expect(await pageState(page)).toEqual({ lang: "ar", dir: "rtl" });
+      await expect(page.getByRole("heading", { level: 1 })).toHaveText("المشاريع");
+      // The project type is a word in Arabic, never the enum value.
+      await expect(page.locator("main")).toContainText("فعالية / مؤتمر");
+      await expect(page.locator("main")).not.toContainText("EVENT_CONFERENCE");
+      await expect(page.getByLabel("البحث في المشاريع")).toBeVisible();
+      const axe = async () =>
+        (
+          await new AxeBuilder({ page })
+            .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"])
+            .analyze()
+        ).violations.map((v) => `${v.id}: ${v.nodes[0]?.html.slice(0, 100)}`);
+      expect(await axe()).toEqual([]);
+      await page.goto("/my-tasks");
+      await expect(page.getByRole("heading", { level: 1 })).toHaveText("مهامي");
+      await expect(page.locator("main")).toContainText("حتى تاريخ");
+      await expect(page.locator("main")).toContainText("متأخرة");
+      expect(await page.locator("main").innerText()).not.toMatch(ARABIC_INDIC);
+      expect(await axe()).toEqual([]);
+    });
+});

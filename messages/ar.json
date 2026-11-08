@@ -112,6 +112,72 @@
       "CREATE": "أُنشئ",
       "UPDATE": "حُدّث",
       "DELETE": "حُذف"
+    },
+    "progressStatus": {
+      "NOT_STARTED": "لم يبدأ",
+      "IN_PROGRESS": "قيد التنفيذ",
+      "BLOCKED": "متوقف",
+      "DONE": "مكتمل"
+    },
+    "projectType": {
+      "EVENT_CONFERENCE": "فعالية / مؤتمر",
+      "PRODUCT_LAUNCH": "إطلاق منتج",
+      "MARKETING_CAMPAIGN": "حملة تسويقية",
+      "IT_IMPLEMENTATION": "تنفيذ نظام / تقنية معلومات",
+      "DIGITAL_TRANSFORMATION": "التحول الرقمي",
+      "OFFICE_RELOCATION": "نقل المكاتب",
+      "PROCESS_IMPROVEMENT": "تحسين العمليات",
+      "ORGANIZATIONAL_CHANGE": "التغيير التنظيمي",
+      "PROCUREMENT_ONBOARDING": "المشتريات / تأهيل الموردين",
+      "CONSTRUCTION_FITOUT": "الإنشاءات / التجهيز",
+      "TRAINING_PROGRAM": "برنامج تدريبي",
+      "MA_INTEGRATION": "الاستحواذ والدمج",
+      "CUSTOM": "مخصص / أخرى"
     }
+  },
+  "dashboard": {
+    "finishSetup": "أكمل إعداد مساحة العمل.",
+    "continueSetup": "متابعة الإعداد",
+    "title": "المشاريع",
+    "searchLabel": "البحث في المشاريع",
+    "searchPlaceholder": "البحث بالاسم",
+    "statusLabel": "الحالة",
+    "allStatuses": "جميع الحالات",
+    "typeLabel": "نوع المشروع",
+    "allTypes": "جميع الأنواع",
+    "filter": "تصفية",
+    "clear": "مسح",
+    "noMatch": "لا توجد مشاريع تطابق هذه المرشحات.",
+    "noneYet": "لا توجد مشاريع بعد. استخدم «مشروع جديد» لبدء معالج التخطيط.",
+    "continuePlanning": "متابعة التخطيط (الخطوة {step})",
+    "open": "فتح المشروع",
+    "team": "الفريق"
+  },
+  "rag": {
+    "GREEN": "أخضر: على المسار",
+    "AMBER": "برتقالي: معرّض للخطر",
+    "RED": "أحمر: خارج المسار",
+    "notTracked": "لم تبدأ المتابعة بعد"
+  },
+  "myTasks": {
+    "title": "مهامي",
+    "asOf": "حتى تاريخ {date}.",
+    "overdue": "متأخرة",
+    "dueWindow": "مستحقة خلال {days, plural, one {يوم} two {يومين} few {# أيام} other {# يوماً}} القادمة",
+    "later": "لاحقاً",
+    "nothing": "لا شيء هنا.",
+    "in": "في",
+    "due": "تاريخ الاستحقاق {date}"
+  },
+  "onboarding": {
+    "welcome": "مرحباً بك في {name}",
+    "intro": "خطوتان اختياريتان لتجهيز مساحة العمل. يمكنك تنفيذهما لاحقاً من قائمة الإدارة.",
+    "aiTitle": "1. ربط مزوّد ذكاء اصطناعي",
+    "aiBody": "يتيح للمخطِّط صياغة الأسئلة وهياكل تقسيم العمل بنموذجك الخاص. إن تخطيت هذه الخطوة يعمل المعالج بالقوالب المدمجة.",
+    "aiLink": "فتح إعدادات مزوّد الذكاء الاصطناعي",
+    "settingsTitle": "2. مراجعة إعدادات المؤسسة",
+    "settingsBody": "الاسم والعملة الافتراضية والشعار وعتبة أصحاب المصلحة، إضافة إلى تقويم العمل والعطلات.",
+    "finish": "إنهاء الإعداد",
+    "skip": "تخطّي الآن"
   }
 }

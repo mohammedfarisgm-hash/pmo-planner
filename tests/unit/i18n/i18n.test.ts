@@ -4,6 +4,9 @@ import ar from "../../../messages/ar.json";
 import { DEFAULT_LOCALE, LOCALES, chooseLocale, dirOf, intlTag, isLocale } from "@/i18n/config";
 import { enumLabel } from "@/i18n/enum-label";
 import * as labels from "@/lib/labels";
+import { PROJECT_TYPE_LABELS } from "@/lib/plan/project-types";
+import { PROGRESS_STATUS_LABEL } from "@/lib/progress/rules";
+import { DUE_WINDOW_DAYS, DUE_WINDOW_LABEL } from "@/lib/progress/metrics";
 
 describe("which language a request gets", () => {
   it("a signed-in person's own saved choice wins over everything", () => {
@@ -108,6 +111,8 @@ describe("the enum words mirror src/lib/labels.ts", () => {
     scheduleBasis: labels.SCHEDULE_BASIS_LABELS,
     templateVisibility: labels.TEMPLATE_VISIBILITY_LABELS,
     auditAction: labels.AUDIT_ACTION_LABELS,
+    progressStatus: PROGRESS_STATUS_LABEL,
+    projectType: PROJECT_TYPE_LABELS,
   } as const;
 
   it("English equals the label maps, value for value, and Arabic has every value", () => {
@@ -126,5 +131,15 @@ describe("the enum words mirror src/lib/labels.ts", () => {
     });
     expect(enumLabel(t, "orgRole", "ORG_ADMIN")).toBe("Org Admin");
     expect(enumLabel(t, "orgRole", "NEW_ROLE")).toBe("New role");
+  });
+});
+
+describe("words that exist twice (a constant for exports, a message for screens) say the same in English", () => {
+  it("the due window", () => {
+    const msg = enFlat["myTasks.dueWindow"].replace(
+      "{days, plural, one {# day} other {# days}}",
+      `${DUE_WINDOW_DAYS} ${Number(DUE_WINDOW_DAYS) === 1 ? "day" : "days"}`
+    );
+    expect(msg).toBe(DUE_WINDOW_LABEL);
   });
 });

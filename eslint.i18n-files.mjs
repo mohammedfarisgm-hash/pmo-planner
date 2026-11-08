@@ -8,4 +8,8 @@ export const CONVERTED_FILES = [
   "src/app/(app)/layout.tsx",
   "src/components/language-switch.tsx",
   "src/components/theme-toggle.tsx",
+  "src/components/tracking/format.tsx",
+  "src/app/(app)/dashboard/page.tsx",
+  "src/app/(app)/my-tasks/page.tsx",
+  "src/app/(app)/onboarding/page.tsx",
 ];

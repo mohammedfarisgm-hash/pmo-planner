@@ -111,6 +111,72 @@
       "CREATE": "Created",
       "UPDATE": "Updated",
       "DELETE": "Deleted"
+    },
+    "progressStatus": {
+      "NOT_STARTED": "Not started",
+      "IN_PROGRESS": "In progress",
+      "BLOCKED": "Blocked",
+      "DONE": "Done"
+    },
+    "projectType": {
+      "EVENT_CONFERENCE": "Event / Conference",
+      "PRODUCT_LAUNCH": "Product Launch",
+      "MARKETING_CAMPAIGN": "Marketing Campaign",
+      "IT_IMPLEMENTATION": "IT / System Implementation",
+      "DIGITAL_TRANSFORMATION": "Digital Transformation",
+      "OFFICE_RELOCATION": "Office Relocation",
+      "PROCESS_IMPROVEMENT": "Process Improvement",
+      "ORGANIZATIONAL_CHANGE": "Organizational Change",
+      "PROCUREMENT_ONBOARDING": "Procurement / Vendor Onboarding",
+      "CONSTRUCTION_FITOUT": "Construction / Fit-out",
+      "TRAINING_PROGRAM": "Training Program",
+      "MA_INTEGRATION": "M&A / Integration",
+      "CUSTOM": "Custom / Other"
     }
+  },
+  "dashboard": {
+    "finishSetup": "Finish setting up your workspace.",
+    "continueSetup": "Continue setup",
+    "title": "Projects",
+    "searchLabel": "Search projects",
+    "searchPlaceholder": "Search by name",
+    "statusLabel": "Status",
+    "allStatuses": "All statuses",
+    "typeLabel": "Project type",
+    "allTypes": "All types",
+    "filter": "Filter",
+    "clear": "Clear",
+    "noMatch": "No projects match these filters.",
+    "noneYet": "No projects yet. Use \"New project\" to start the planning wizard.",
+    "continuePlanning": "Continue planning (step {step})",
+    "open": "Open project",
+    "team": "Team"
+  },
+  "rag": {
+    "GREEN": "Green: on track",
+    "AMBER": "Amber: at risk",
+    "RED": "Red: off track",
+    "notTracked": "Not tracked yet"
+  },
+  "myTasks": {
+    "title": "My tasks",
+    "asOf": "As of {date}.",
+    "overdue": "Overdue",
+    "dueWindow": "Due in the next {days, plural, one {# day} other {# days}}",
+    "later": "Later",
+    "nothing": "Nothing here.",
+    "in": "in",
+    "due": "Due {date}"
+  },
+  "onboarding": {
+    "welcome": "Welcome to {name}",
+    "intro": "Two optional steps get your workspace ready. You can do both later from the Admin menu.",
+    "aiTitle": "1. Connect an AI provider",
+    "aiBody": "Lets the planner draft questions and work breakdowns with your own model. Skip this and the wizard still works using built-in templates.",
+    "aiLink": "Open AI provider settings",
+    "settingsTitle": "2. Review organization settings",
+    "settingsBody": "Name, default currency, logo and the stakeholder threshold, plus your working calendar and holidays.",
+    "finish": "Finish setup",
+    "skip": "Skip for now"
   }
 }
