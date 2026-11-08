@@ -1,7 +1,7 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useEffect, useMemo, useRef, useState, useTransition } from "react";
+import { memo, useCallback, useEffect, useMemo, useRef, useState, useTransition } from "react";
 import {
   DndContext,
   KeyboardSensor,
@@ -40,7 +40,6 @@ import {
   childrenOf,
   deleteActivity,
   deleteWorkstream,
-  hasChildren,
   hasErrors,
   idRemap,
   indentActivity,
@@ -77,38 +76,265 @@ import { WizardShell } from "./wizard-shell";
 
 const num = "w-16 text-right";
 
-function depthOf(plan: Plan, a: PlanActivity): number {
-  let d = 0;
-  for (let cur = a.parentId; cur; cur = plan.activities.find((x) => x.id === cur)?.parentId ?? null)
-    d++;
-  return d;
-}
-
 interface RowProps {
-  plan: Plan;
+  /** Only given to the row that is open (its details need the whole plan). */
+  plan?: Plan;
   a: PlanActivity;
+  summary: boolean;
+  depth: number;
   canEdit: boolean;
   expanded: boolean;
   issues: string[];
-  onToggle: () => void;
+  onToggle: (id: string) => void;
   onChange: (id: string, patch: Partial<PlanActivity>) => void;
   onOp: (fn: (p: Plan) => Plan) => void;
 }
 
-function Row({ plan, a, canEdit, expanded, issues, onToggle, onChange, onOp }: RowProps) {
+/** The expanded part of a row. Its lists (the activity index and the possible predecessors) cost O(n^2) at 1,000 rows, so they are built only here, for the one row that is open. */
+function Details({
+  plan,
+  a,
+  canEdit,
+  onChange,
+  onOp,
+}: {
+  plan: Plan;
+  a: PlanActivity;
+  canEdit: boolean;
+  onChange: RowProps["onChange"];
+  onOp: RowProps["onOp"];
+}) {
+  const byId = useMemo(() => new Map(plan.activities.map((x) => [x.id, x])), [plan]);
+  const candidates = useMemo(
+    () =>
+      plan.activities.filter(
+        (c) =>
+          c.id !== a.id &&
+          !a.dependencies.some((d) => d.predecessorId === c.id) &&
+          !wouldCreateCycle(plan.activities, c.id, a.id)
+      ),
+    [plan, a]
+  );
+  return (
+    <div className="bg-muted/30 grid gap-3 p-3 pl-12 sm:grid-cols-2">
+      <label className="grid gap-1 text-sm sm:col-span-2">
+        Description
+        <Textarea
+          rows={2}
+          value={a.description}
+          disabled={!canEdit}
+          onChange={(e) => onChange(a.id, { description: e.target.value })}
+        />
+      </label>
+      <label className="grid gap-1 text-sm">
+        Deliverable
+        <Input
+          value={a.deliverable}
+          disabled={!canEdit}
+          onChange={(e) => onChange(a.id, { deliverable: e.target.value })}
+        />
+      </label>
+      <label className="grid gap-1 text-sm">
+        Effort (person-hours)
+        <Input
+          type="number"
+          min={0}
+          value={a.effortHours ?? ""}
+          disabled={!canEdit}
+          onChange={(e) =>
+            onChange(a.id, {
+              effortHours: e.target.value === "" ? null : Math.max(0, Number(e.target.value)),
+            })
+          }
+        />
+      </label>
+      <div className="grid gap-1 text-sm">
+        <label htmlFor={`snet-${a.id}`}>Start no earlier than</label>
+        <div className="flex items-center gap-2">
+          <Input
+            id={`snet-${a.id}`}
+            type="date"
+            value={a.startNoEarlierThan ?? ""}
+            disabled={!canEdit}
+            onChange={(e) => onChange(a.id, { startNoEarlierThan: e.target.value || null })}
+          />
+          {a.startNoEarlierThan && canEdit && (
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => onChange(a.id, { startNoEarlierThan: null })}
+            >
+              Remove
+            </Button>
+          )}
+        </div>
+        <span className="text-muted-foreground text-xs">
+          Optional. Work will not be scheduled before this day (links can still hold it later).
+          Dragging a bar on the Gantt sets it too.
+        </span>
+      </div>
+      <label className="grid gap-1 text-sm">
+        Process group
+        <select
+          className="rounded-md border bg-transparent px-3 py-2"
+          value={a.processGroup}
+          disabled={!canEdit}
+          onChange={(e) => onChange(a.id, { processGroup: e.target.value as ProcessGroup })}
+        >
+          {PROCESS_GROUPS.map((g) => (
+            <option key={g} value={g}>
+              {PROCESS_GROUP_LABELS[g]}
+            </option>
+          ))}
+        </select>
+      </label>
+      <div className="flex items-end gap-4 text-sm">
+        <label className="flex items-center gap-2">
+          <input
+            type="checkbox"
+            checked={a.isMilestone}
+            disabled={!canEdit || a.isGate}
+            onChange={(e) => onChange(a.id, { isMilestone: e.target.checked })}
+          />
+          Milestone
+        </label>
+        <label className="flex items-center gap-2">
+          <input
+            type="checkbox"
+            checked={a.isGate}
+            disabled={!canEdit}
+            onChange={(e) => onChange(a.id, { isGate: e.target.checked })}
+          />
+          Approval gate
+        </label>
+        <label className="flex items-center gap-2">
+          <input
+            type="checkbox"
+            checked={!!a.finishBeforeEvent}
+            disabled={!canEdit || a.isGate}
+            onChange={(e) => onChange(a.id, { finishBeforeEvent: e.target.checked })}
+          />
+          As late as possible (finish just before Event Day 1)
+        </label>
+        <label className="flex items-center gap-2">
+          <input
+            type="checkbox"
+            checked={!!a.heldToLastEventDay}
+            disabled={!canEdit || a.isGate}
+            onChange={(e) => onChange(a.id, { heldToLastEventDay: e.target.checked })}
+          />
+          On the last event day (like an Execute Day)
+        </label>
+      </div>
+      <div className="space-y-2 sm:col-span-2">
+        <div className="text-sm font-medium">Predecessors</div>
+        {a.dependencies.length === 0 && <div className="text-muted-foreground text-sm">None</div>}
+        {a.dependencies.map((d) => {
+          const pred = byId.get(d.predecessorId);
+          return (
+            <div key={d.predecessorId} className="flex flex-wrap items-center gap-2 text-sm">
+              <span className="min-w-48">
+                {pred?.wbsCode} {pred?.name}
+              </span>
+              <select
+                aria-label={`Dependency type from ${pred?.wbsCode}`}
+                className="rounded-md border bg-transparent px-2 py-1"
+                value={d.type}
+                disabled={!canEdit}
+                onChange={(e) =>
+                  onOp((p) =>
+                    setDependency(p, a.id, { ...d, type: e.target.value as DependencyType })
+                  )
+                }
+              >
+                {DEPENDENCY_TYPES.map((t) => (
+                  <option key={t}>{t}</option>
+                ))}
+              </select>
+              <label className="flex items-center gap-1">
+                Lag (days)
+                <Input
+                  type="number"
+                  step={1}
+                  className="w-20"
+                  aria-label={`Lag from ${pred?.wbsCode}`}
+                  value={d.lagDays}
+                  disabled={!canEdit}
+                  onChange={(e) =>
+                    onOp((p) =>
+                      setDependency(p, a.id, {
+                        ...d,
+                        lagDays: Math.trunc(Number(e.target.value) || 0),
+                      })
+                    )
+                  }
+                />
+              </label>
+              {canEdit && (
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="ghost"
+                  onClick={() => onOp((p) => removeDependency(p, a.id, d.predecessorId))}
+                >
+                  Remove
+                </Button>
+              )}
+            </div>
+          );
+        })}
+        {canEdit && (
+          <select
+            aria-label={`Add predecessor to ${a.wbsCode}`}
+            className="rounded-md border bg-transparent px-2 py-1 text-sm"
+            value=""
+            onChange={(e) =>
+              e.target.value &&
+              onOp((p) =>
+                setDependency(p, a.id, {
+                  predecessorId: e.target.value,
+                  type: "FS",
+                  lagDays: 0,
+                })
+              )
+            }
+          >
+            <option value="">Add predecessor...</option>
+            {candidates.map((c) => (
+              <option key={c.id} value={c.id}>
+                {c.wbsCode} {c.name}
+              </option>
+            ))}
+          </select>
+        )}
+        <div className="text-muted-foreground text-xs">
+          Links that would create a circular dependency are not offered.
+        </div>
+      </div>
+    </div>
+  );
+}
+
+const NO_ISSUES: string[] = [];
+
+/** Memoised: typing in one row re-renders that row, not all 1,000 (the parent passes stable handlers and a shared empty issue list). */
+const Row = memo(function Row({
+  plan,
+  a,
+  summary,
+  depth,
+  canEdit,
+  expanded,
+  issues,
+  onToggle,
+  onChange,
+  onOp,
+}: RowProps) {
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({
     id: a.id,
     disabled: !canEdit,
   });
-  const summary = hasChildren(plan, a.id);
-  const depth = depthOf(plan, a);
-  const byId = new Map(plan.activities.map((x) => [x.id, x]));
-  const candidates = plan.activities.filter(
-    (c) =>
-      c.id !== a.id &&
-      !a.dependencies.some((d) => d.predecessorId === c.id) &&
-      !wouldCreateCycle(plan.activities, c.id, a.id)
-  );
   const locked = !!a.standardKey;
   return (
     <li
@@ -135,7 +361,7 @@ function Row({ plan, a, canEdit, expanded, issues, onToggle, onChange, onOp }: R
         </button>
         <button
           type="button"
-          onClick={onToggle}
+          onClick={() => onToggle(a.id)}
           aria-expanded={expanded}
           aria-label={`${expanded ? "Hide" : "Show"} details for ${a.name}`}
           className="text-muted-foreground"
@@ -252,210 +478,12 @@ function Row({ plan, a, canEdit, expanded, issues, onToggle, onChange, onOp }: R
           ))}
         </ul>
       )}
-      {expanded && (
-        <div className="bg-muted/30 grid gap-3 p-3 pl-12 sm:grid-cols-2">
-          <label className="grid gap-1 text-sm sm:col-span-2">
-            Description
-            <Textarea
-              rows={2}
-              value={a.description}
-              disabled={!canEdit}
-              onChange={(e) => onChange(a.id, { description: e.target.value })}
-            />
-          </label>
-          <label className="grid gap-1 text-sm">
-            Deliverable
-            <Input
-              value={a.deliverable}
-              disabled={!canEdit}
-              onChange={(e) => onChange(a.id, { deliverable: e.target.value })}
-            />
-          </label>
-          <label className="grid gap-1 text-sm">
-            Effort (person-hours)
-            <Input
-              type="number"
-              min={0}
-              value={a.effortHours ?? ""}
-              disabled={!canEdit}
-              onChange={(e) =>
-                onChange(a.id, {
-                  effortHours: e.target.value === "" ? null : Math.max(0, Number(e.target.value)),
-                })
-              }
-            />
-          </label>
-          <div className="grid gap-1 text-sm">
-            <label htmlFor={`snet-${a.id}`}>Start no earlier than</label>
-            <div className="flex items-center gap-2">
-              <Input
-                id={`snet-${a.id}`}
-                type="date"
-                value={a.startNoEarlierThan ?? ""}
-                disabled={!canEdit}
-                onChange={(e) => onChange(a.id, { startNoEarlierThan: e.target.value || null })}
-              />
-              {a.startNoEarlierThan && canEdit && (
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  onClick={() => onChange(a.id, { startNoEarlierThan: null })}
-                >
-                  Remove
-                </Button>
-              )}
-            </div>
-            <span className="text-muted-foreground text-xs">
-              Optional. Work will not be scheduled before this day (links can still hold it later).
-              Dragging a bar on the Gantt sets it too.
-            </span>
-          </div>
-          <label className="grid gap-1 text-sm">
-            Process group
-            <select
-              className="rounded-md border bg-transparent px-3 py-2"
-              value={a.processGroup}
-              disabled={!canEdit}
-              onChange={(e) => onChange(a.id, { processGroup: e.target.value as ProcessGroup })}
-            >
-              {PROCESS_GROUPS.map((g) => (
-                <option key={g} value={g}>
-                  {PROCESS_GROUP_LABELS[g]}
-                </option>
-              ))}
-            </select>
-          </label>
-          <div className="flex items-end gap-4 text-sm">
-            <label className="flex items-center gap-2">
-              <input
-                type="checkbox"
-                checked={a.isMilestone}
-                disabled={!canEdit || a.isGate}
-                onChange={(e) => onChange(a.id, { isMilestone: e.target.checked })}
-              />
-              Milestone
-            </label>
-            <label className="flex items-center gap-2">
-              <input
-                type="checkbox"
-                checked={a.isGate}
-                disabled={!canEdit}
-                onChange={(e) => onChange(a.id, { isGate: e.target.checked })}
-              />
-              Approval gate
-            </label>
-            <label className="flex items-center gap-2">
-              <input
-                type="checkbox"
-                checked={!!a.finishBeforeEvent}
-                disabled={!canEdit || a.isGate}
-                onChange={(e) => onChange(a.id, { finishBeforeEvent: e.target.checked })}
-              />
-              As late as possible (finish just before Event Day 1)
-            </label>
-            <label className="flex items-center gap-2">
-              <input
-                type="checkbox"
-                checked={!!a.heldToLastEventDay}
-                disabled={!canEdit || a.isGate}
-                onChange={(e) => onChange(a.id, { heldToLastEventDay: e.target.checked })}
-              />
-              On the last event day (like an Execute Day)
-            </label>
-          </div>
-          <div className="space-y-2 sm:col-span-2">
-            <div className="text-sm font-medium">Predecessors</div>
-            {a.dependencies.length === 0 && (
-              <div className="text-muted-foreground text-sm">None</div>
-            )}
-            {a.dependencies.map((d) => {
-              const pred = byId.get(d.predecessorId);
-              return (
-                <div key={d.predecessorId} className="flex flex-wrap items-center gap-2 text-sm">
-                  <span className="min-w-48">
-                    {pred?.wbsCode} {pred?.name}
-                  </span>
-                  <select
-                    aria-label={`Dependency type from ${pred?.wbsCode}`}
-                    className="rounded-md border bg-transparent px-2 py-1"
-                    value={d.type}
-                    disabled={!canEdit}
-                    onChange={(e) =>
-                      onOp((p) =>
-                        setDependency(p, a.id, { ...d, type: e.target.value as DependencyType })
-                      )
-                    }
-                  >
-                    {DEPENDENCY_TYPES.map((t) => (
-                      <option key={t}>{t}</option>
-                    ))}
-                  </select>
-                  <label className="flex items-center gap-1">
-                    Lag (days)
-                    <Input
-                      type="number"
-                      step={1}
-                      className="w-20"
-                      aria-label={`Lag from ${pred?.wbsCode}`}
-                      value={d.lagDays}
-                      disabled={!canEdit}
-                      onChange={(e) =>
-                        onOp((p) =>
-                          setDependency(p, a.id, {
-                            ...d,
-                            lagDays: Math.trunc(Number(e.target.value) || 0),
-                          })
-                        )
-                      }
-                    />
-                  </label>
-                  {canEdit && (
-                    <Button
-                      type="button"
-                      size="sm"
-                      variant="ghost"
-                      onClick={() => onOp((p) => removeDependency(p, a.id, d.predecessorId))}
-                    >
-                      Remove
-                    </Button>
-                  )}
-                </div>
-              );
-            })}
-            {canEdit && (
-              <select
-                aria-label={`Add predecessor to ${a.wbsCode}`}
-                className="rounded-md border bg-transparent px-2 py-1 text-sm"
-                value=""
-                onChange={(e) =>
-                  e.target.value &&
-                  onOp((p) =>
-                    setDependency(p, a.id, {
-                      predecessorId: e.target.value,
-                      type: "FS",
-                      lagDays: 0,
-                    })
-                  )
-                }
-              >
-                <option value="">Add predecessor...</option>
-                {candidates.map((c) => (
-                  <option key={c.id} value={c.id}>
-                    {c.wbsCode} {c.name}
-                  </option>
-                ))}
-              </select>
-            )}
-            <div className="text-muted-foreground text-xs">
-              Links that would create a circular dependency are not offered.
-            </div>
-          </div>
-        </div>
+      {expanded && plan && (
+        <Details plan={plan} a={a} canEdit={canEdit} onChange={onChange} onOp={onOp} />
       )}
     </li>
   );
-}
+});
 
 export function WbsEditor({
   projectId,
@@ -496,6 +524,36 @@ export function WbsEditor({
   }, [errors]);
   const globalErrors = errors.filter((i) => !i.activityId);
   const stats = useMemo(() => planStats(plan), [plan]);
+  // Which rows are summaries and how deep each one is, worked out ONCE per change of the plan (it was per row, per render).
+  const layout = useMemo(() => {
+    const byId = new Map(plan.activities.map((x) => [x.id, x]));
+    const summary = new Set(plan.activities.map((x) => x.parentId).filter((v): v is string => !!v));
+    const depth = new Map<string, number>();
+    const depthOf = (id: string): number => {
+      const known = depth.get(id);
+      if (known !== undefined) return known;
+      const parent = byId.get(id)?.parentId;
+      const d = parent && byId.has(parent) ? depthOf(parent) + 1 : 0;
+      depth.set(id, d);
+      return d;
+    };
+    for (const x of plan.activities) depthOf(x.id);
+    return { summary, depth };
+  }, [plan]);
+  // The list of ids handed to dnd-kit must keep its identity while the ids do not change: a new array on every keystroke
+  // re-renders every sortable row (the context value changes), however well the rows are memoised.
+  const idKey = plan.activities.map((a) => a.id).join("|");
+  const sortableIds = useMemo(() => idKey.split("|"), [idKey]);
+  const toggleExpanded = useCallback(
+    (id: string) =>
+      setExpanded((s) => {
+        const n = new Set(s);
+        if (n.has(id)) n.delete(id);
+        else n.add(id);
+        return n;
+      }),
+    []
+  );
   // Duplicate standard items or a separate "Project Management" workstream (what older plans have): offered to be cleaned up.
   const cleanup = useMemo(() => cleanUpStandardItems(plan), [plan]);
   const [cleanedUp, setCleanedUp] = useState<string[] | null>(null);
@@ -572,20 +630,27 @@ export function WbsEditor({
 
   // All edits go through here. Ops are evaluated eagerly against the latest plan so an invalid
   // operation (e.g. a circular dependency) shows a message instead of throwing inside a state updater.
-  const op = (fn: (p: Plan) => Plan) => {
+  // Stable handlers: the rows are memoised, so a handler that changed on every render would re-render all of them.
+  const autosaveRef = useRef(autosave);
+  useEffect(() => {
+    autosaveRef.current = autosave;
+  });
+  const op = useCallback((fn: (p: Plan) => Plan) => {
     try {
       const next = fn(latest.current);
       latest.current = next;
       setPlan(next);
       setOpError(null);
-      autosave.schedule();
+      autosaveRef.current.schedule();
     } catch (e) {
       if (e instanceof PlanOpError) setOpError(e.message);
       else throw e;
     }
-  };
-  const change = (id: string, patch: Partial<PlanActivity>) =>
-    op((p) => updateActivity(p, id, patch));
+  }, []);
+  const change = useCallback(
+    (id: string, patch: Partial<PlanActivity>) => op((p) => updateActivity(p, id, patch)),
+    [op]
+  );
 
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 6 } }),
@@ -733,10 +798,7 @@ export function WbsEditor({
               collisionDetection={closestCenter}
               onDragEnd={onDragEnd}
             >
-              <SortableContext
-                items={plan.activities.map((a) => a.id)}
-                strategy={verticalListSortingStrategy}
-              >
+              <SortableContext items={sortableIds} strategy={verticalListSortingStrategy}>
                 {plan.workstreams.map((w, wi) => {
                   const rows = plan.activities.filter((a) => a.workstreamId === w.id);
                   return (
@@ -827,19 +889,14 @@ export function WbsEditor({
                         {rows.map((a) => (
                           <Row
                             key={a.id}
-                            plan={plan}
+                            plan={expanded.has(a.id) ? plan : undefined}
                             a={a}
+                            summary={layout.summary.has(a.id)}
+                            depth={layout.depth.get(a.id) ?? 0}
                             canEdit={canEdit}
                             expanded={expanded.has(a.id)}
-                            issues={byActivity.get(a.id) ?? []}
-                            onToggle={() =>
-                              setExpanded((s) => {
-                                const n = new Set(s);
-                                if (n.has(a.id)) n.delete(a.id);
-                                else n.add(a.id);
-                                return n;
-                              })
-                            }
+                            issues={byActivity.get(a.id) ?? NO_ISSUES}
+                            onToggle={toggleExpanded}
                             onChange={change}
                             onOp={op}
                           />

@@ -101,7 +101,9 @@ export function renumber(plan: Plan): Plan {
       i += 1;
       seen.add(a.id);
       const code = `${prefix}.${i}`;
-      ordered.push({ ...byId.get(a.id)!, wbsCode: code });
+      // An activity whose code did not change stays the SAME object, so a screen that memoises rows re-renders only what changed.
+      const own = byId.get(a.id)!;
+      ordered.push(own.wbsCode === code ? own : { ...own, wbsCode: code });
       walk(a.id, wsId, code);
     }
   };
