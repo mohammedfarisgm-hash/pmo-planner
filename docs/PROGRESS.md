@@ -499,7 +499,7 @@ Items 1, 2, 7, 8, 9, 13 from the earlier list are fixed (see section 1a). What r
 **Phase 10 to-do**
 - **Deferred 2026-11-08 (needs our own SVG Gantt, see section 1af):** Today vertical line, weekend/holiday shading, drag cancel over the task list. Gantt: "Show meetings" toggle (off by default) overlaying comm-plan recurring meetings as small markers with tooltips, same working-day dates as the Communication tab, setting remembered per user.
 - Gantt: weekend/holiday shading overlay (the library has none; build a custom overlay).
-- Per-workstream buffer (SPEC section 3, Step 5); only a project-level buffer exists today.
+- Per-workstream buffer (SPEC section 3, Step 5); only a project-level buffer exists today. **Deferred 2026-11-08, NEEDS DECISION on the meaning.** Proposed: a workstream's own percentage adds lead-in working days before that workstream's last activity (its percentage of that workstream's own critical chain), counted in the contingency total (so in the fixed-event preparation numbers, the contingency frozen in the baseline snapshot, `BufferView` in every export and `tests/unit/exports/consistency.test.ts`); the project percentage stays as it is. Touches numbers shown on every screen and export: confirm before building.
 - Gantt Today marker as a vertical line instead of a row.
 - Gantt drag released over the task list leaves the drag waiting; cancel it cleanly.
 - Arabic/RTL exports: bundle an Arabic font for PDF and PPTX, translate export labels, right-to-left layout.
