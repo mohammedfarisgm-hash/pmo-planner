@@ -300,7 +300,7 @@ Detailed history, decisions, known bugs and the next-phase starting point are in
 - [x] Phase 7 — Approve & Baseline, progress tracking, dashboard, auto re-planning diff, drag-to-reschedule, Milestones and Gates tab (see section 21)
 - [x] Phase 8 — exports (Excel with Change Log, PDF plan, PowerPoint status deck, MS Project XML, CSV; see section 23)
 - [x] Phase 9 — template library (save as template, library page, start from template with optional AI tailoring, JSON export and import; see section 26)
-- [ ] Phase 10 — Arabic/RTL, accessibility, performance, Playwright E2E for full flow
+- [~] Phase 10 — accessibility, performance, full-flow E2E, sign-in lockout, Arabic exports and housekeeping are done (sections 27-33); Arabic for the wizard, workspace, admin and template screens is NOT (see docs/PROGRESS.md "RESUME HERE")
 
 ## 13. Phase 1 notes
 
