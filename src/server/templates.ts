@@ -47,6 +47,7 @@ import {
   previewOf,
   type TemplatePreview,
   type TemplateSummary,
+  type TemplateVersionView,
 } from "@/lib/templates/view";
 
 /**
@@ -594,6 +595,200 @@ export async function duplicateTemplate(
 
 // ---------------------------------------------------------------------------------------------------------------
 // JSON export and import
+
+// ---------------------------------------------------------------------------------------------------------------
+// Version history
+// ---------------------------------------------------------------------------------------------------------------
+
+/**
+ * A template's content can be replaced (from a project, or by restoring an older version). The content it had is kept as a
+ * version first, append-only (a DB trigger refuses to change a version), so nothing is lost and any version can be brought
+ * back; bringing one back is itself a new version. Who may do it: whoever may manage the template (its owner or an Org Admin).
+ * Built-in templates have no history (they live in code). History lists show counts and notes, never content.
+ */
+const noteSchema = z
+  .string()
+  .trim()
+  .max(300, "The note is too long (300 characters at most)")
+  .refine(noEmail, "A note cannot contain an e-mail address");
+
+function parseNote(note: unknown): string | null {
+  const r = noteSchema.safeParse(note ?? "");
+  if (!r.success) throw new TemplateError(r.error.issues[0]?.message ?? "Invalid note");
+  return r.data || null;
+}
+
+function assertEditable(row: Row) {
+  if (row.archivedAt) throw new TemplateError("Restore the template before changing its content.");
+}
+
+/** Replaces the content with a new one, keeping the old as a version. Refuses if someone else changed it in between. */
+async function replaceContent(
+  actor: Actor,
+  row: Row,
+  next: { structure: Prisma.InputJsonValue; schemaVersion: number },
+  note: string | null,
+  audit: Record<string, unknown>
+): Promise<TemplateSummary> {
+  const saved = await prisma
+    .$transaction(async (tx) => {
+      await tx.templateVersion.create({
+        data: {
+          templateId: row.id,
+          version: row.version,
+          structure: row.structure as Prisma.InputJsonValue,
+          schemaVersion: row.schemaVersion,
+          note,
+          createdById: actor.userId,
+        },
+      });
+      const r = await tx.template.updateMany({
+        where: { id: row.id, version: row.version },
+        data: {
+          structure: next.structure,
+          schemaVersion: next.schemaVersion,
+          version: row.version + 1,
+        },
+      });
+      if (r.count !== 1)
+        throw new TemplateError(
+          "Someone else changed this template a moment ago. Reload and try again."
+        );
+      const after = await tx.template.findUniqueOrThrow({ where: { id: row.id } });
+      await writeAudit(
+        {
+          organizationId: actor.organizationId,
+          userId: actor.userId,
+          entityType: "Template",
+          entityId: row.id,
+          action: "UPDATE",
+          before: { ...metaOf(row), version: row.version },
+          after: { ...metaOf(after), version: after.version, ...audit },
+        },
+        tx
+      );
+      return after;
+    })
+    .catch((e: unknown) => {
+      // Two people replacing the same version at once: the second one hits the unique (template, version) key.
+      if (typeof e === "object" && e !== null && (e as { code?: string }).code === "P2002")
+        throw new TemplateError(
+          "Someone else changed this template a moment ago. Reload and try again."
+        );
+      throw e;
+    });
+  const uses = await usageCounts(actor);
+  return summarize(actor, saved, uses.byId, new Map());
+}
+
+/** "Update from a project": the template's content becomes this project's structure; the old content is kept as a version. */
+export async function updateTemplateFromProject(
+  actor: Actor,
+  id: string,
+  projectId: string,
+  note?: string
+): Promise<TemplateSummary> {
+  const row = await findManageable(actor, id);
+  assertEditable(row);
+  const n = parseNote(note);
+  const content = buildTemplateContent(await loadSource(actor, projectId));
+  assertSize(content);
+  return replaceContent(
+    actor,
+    row,
+    {
+      structure: content as unknown as Prisma.InputJsonValue,
+      schemaVersion: TEMPLATE_SCHEMA_VERSION,
+    },
+    n ?? "Replaced from a project",
+    { via: "update-from-project", counts: countsOf(content) }
+  );
+}
+
+/** Brings an older version back as the current content (a NEW version: the history only grows). */
+export async function restoreTemplateVersion(
+  actor: Actor,
+  id: string,
+  version: number,
+  note?: string
+): Promise<TemplateSummary> {
+  const row = await findManageable(actor, id);
+  assertEditable(row);
+  if (!Number.isInteger(version) || version < 1)
+    throw new TemplateError("That version does not exist.");
+  if (version === row.version) throw new TemplateError("That is already the current version.");
+  const old = await prisma.templateVersion.findUnique({
+    where: { templateId_version: { templateId: row.id, version } },
+  });
+  if (!old) throw new TemplateError("That version does not exist.");
+  // Read with the same strict schema as everything else: an unreadable or too-new version is refused, never half-restored.
+  let content: TemplateContent;
+  try {
+    content = parseTemplateContent(old.structure);
+  } catch (e) {
+    throw new TemplateError(
+      e instanceof TemplateFormatError
+        ? `Version ${version} cannot be restored: ${e.message}`
+        : "That version cannot be read."
+    );
+  }
+  const n = parseNote(note);
+  return replaceContent(
+    actor,
+    row,
+    { structure: old.structure as Prisma.InputJsonValue, schemaVersion: old.schemaVersion },
+    n ?? `Replaced by a restore of version ${version}`,
+    { via: "restore-version", restoredVersion: version, counts: countsOf(content) }
+  );
+}
+
+/** The history: the current version first, then the earlier ones. Visible to whoever can see the template. */
+export async function listTemplateVersions(
+  actor: Actor,
+  id: string
+): Promise<TemplateVersionView[]> {
+  const row = await findVisible(actor, id);
+  const old = await prisma.templateVersion.findMany({
+    where: { templateId: row.id },
+    orderBy: { version: "desc" },
+  });
+  const people = await prisma.user.findMany({
+    where: {
+      organizationId: actor.organizationId,
+      id: { in: old.map((v) => v.createdById).filter((v): v is string => !!v) },
+    },
+    select: { id: true, name: true },
+  });
+  const names = new Map(people.map((p) => [p.id, p.name]));
+  const countsOrEmpty = (structure: unknown) => {
+    try {
+      return countsOf(parseTemplateContent(structure));
+    } catch {
+      return EMPTY_COUNTS;
+    }
+  };
+  return [
+    {
+      version: row.version,
+      current: true,
+      note: null,
+      changedByName: null,
+      at: row.updatedAt.toISOString(),
+      counts: countsOrEmpty(row.structure),
+      canRestore: false,
+    },
+    ...old.map((v) => ({
+      version: v.version,
+      current: false,
+      note: v.note,
+      changedByName: v.createdById ? (names.get(v.createdById) ?? null) : null,
+      at: v.createdAt.toISOString(),
+      counts: countsOrEmpty(v.structure),
+      canRestore: canManageRow(actor, row) && !row.archivedAt,
+    })),
+  ];
+}
+
 // ---------------------------------------------------------------------------------------------------------------
 
 export interface TemplateDownload {

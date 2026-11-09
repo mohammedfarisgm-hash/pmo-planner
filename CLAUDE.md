@@ -539,6 +539,10 @@ Detailed history, decisions, known bugs and the next-phase starting point are in
 - **The PDF imports no React context or hooks** (the module is built for server components): the language is a closure variable of `buildDocument`. Arabic letters are joined by `reshapeArabic` before they reach the PDF library; look at a rendered page after any change there (`exports/render.mjs`-style: pdf.js + @napi-rs/canvas), because text extraction does not show the damage. The Arabic font is in `assets/fonts/noto-sans-arabic` (OFL); everything that is not Arabic stays in built-in Helvetica (a custom Latin font made the export 30x slower).
 - Limits (people-written text and figure sentences stay English; Gantt snapshot left to right): docs/PROGRESS.md section 1ai.
 
+## 33. Housekeeping and procedures (Phase 10)
+
+- **Template history:** a template's content is replaced only through `replaceContent` (`src/server/templates.ts`), which keeps the old content as an append-only `TemplateVersion` first; do not update `Template.structure` anywhere else. **Demo data:** `npm run demo:data` (dry run by default; never production, never a remote database without `--allow-remote`; `src/lib/demo/data.ts`). **Procedures written for a person:** `docs/DOCKER-VERIFY.md` (script never run: no Docker here), `docs/LIVE-PROVIDER-TESTS.md`, `docs/EXPORT-CHECKLIST.md`; `tests/unit/ops-docs.test.ts` keeps them in step with the files they name. Details: docs/PROGRESS.md section 1aj.
+
 ## 28. Sign-in rate limit and lockout (Phase 10)
 
 - **One choke point:** `authorizeCredentials` (`src/server/sign-in.ts`), called by Auth.js's `authorize`, so the login form and a direct POST to the credentials endpoint are both covered. It refuses BEFORE the password is looked at and records the outcome after. A refused attempt is not recorded (trying again does not extend the wait). SSO sign-ins do not use passwords and are not counted.

@@ -11,9 +11,11 @@ import {
   duplicateTemplate,
   importTemplate,
   renameTemplate,
+  restoreTemplateVersion,
   saveProjectAsTemplate,
   setTemplateArchived,
   setTemplatePublished,
+  updateTemplateFromProject,
 } from "@/server/templates";
 
 function go(fd: FormData, kind: "saved" | "error", msg: string): never {
@@ -95,5 +97,21 @@ export async function saveAsTemplateAction(fd: FormData): Promise<void> {
       name: text(fd, "name"),
       description: text(fd, "description"),
     })
+  );
+}
+
+/** "Update from a project" on a template: its content becomes that project's structure; the old content is kept as a version. */
+export async function updateTemplateFromProjectAction(fd: FormData): Promise<void> {
+  const actor = await requireActor();
+  await run(fd, "Template updated. The earlier content is kept in its version history.", () =>
+    updateTemplateFromProject(actor, text(fd, "ref"), text(fd, "projectId"), text(fd, "note"))
+  );
+}
+
+/** Brings an older version back as the current content (a new version). */
+export async function restoreTemplateVersionAction(fd: FormData): Promise<void> {
+  const actor = await requireActor();
+  await run(fd, "Version restored as the current content.", () =>
+    restoreTemplateVersion(actor, text(fd, "ref"), Number(text(fd, "version")), text(fd, "note"))
   );
 }

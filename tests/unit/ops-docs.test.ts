@@ -1,0 +1,94 @@
+import { describe, expect, it } from "vitest";
+import { existsSync, readFileSync, readdirSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+
+/**
+ * The procedures written for a person to follow (Docker verification, live provider tests, export samples) must not drift
+ * from the files they refer to: a script that has a syntax error, a variable the example file does not have, a font path that
+ * moved, would only be found by someone following the steps.
+ */
+const read = (p: string) => readFileSync(p, "utf8");
+
+describe("scripts/verify-docker.sh", () => {
+  const script = read("scripts/verify-docker.sh");
+
+  it("is valid Bash", () => {
+    const r = spawnSync("bash", ["-n", "scripts/verify-docker.sh"], { encoding: "utf8" });
+    expect(r.stderr).toBe("");
+    expect(r.status).toBe(0);
+  });
+
+  it("refers to services and files that exist", () => {
+    const compose = read("docker-compose.yml");
+    expect(compose).toMatch(/^ {2}postgres:/m);
+    expect(compose).toMatch(/^ {2}app:/m);
+    expect(script).toContain("dc exec -T postgres");
+    expect(script).toContain("dc build app");
+    expect(existsSync("assets/fonts/noto-sans-arabic/arabic-400.woff")).toBe(true);
+    expect(script).toContain("assets/fonts/noto-sans-arabic/arabic-400.woff");
+    expect(
+      readdirSync("prisma/migrations").filter((d) => !d.endsWith(".toml")).length
+    ).toBeGreaterThan(10);
+    // the page text it greps for is what the sign-in page says
+    expect(read("messages/en.json")).toContain('"signInTitle": "Sign in to PMO Planner"');
+  });
+
+  it("uses its own compose project and never deletes the volumes of a normal run", () => {
+    expect(script).toContain('PROJECT="pmo-verify"');
+    expect(script).toContain('docker compose -p "$PROJECT"');
+    expect(script).not.toMatch(/docker compose down/); // only through dc (the pmo-verify project)
+  });
+});
+
+describe("docs/LIVE-PROVIDER-TESTS.md", () => {
+  it("names only environment variables that .env.example has, and every provider of the live test", () => {
+    const doc = read("docs/LIVE-PROVIDER-TESTS.md");
+    const example = read(".env.example");
+    const names = new Set([...doc.matchAll(/`([A-Z][A-Z0-9_]{3,})`/g)].map((m) => m[1]));
+    const vars = [...names].filter((n) =>
+      /_(KEY|MODEL|ENDPOINT|DEPLOYMENT|VERSION|REGION|URL|ID)$|^AWS_|^AI_DEFAULT/.test(n)
+    );
+    expect(vars.length).toBeGreaterThan(10);
+    for (const v of vars) expect(example, v).toContain(`${v}=`);
+    for (const provider of [
+      "Anthropic",
+      "OpenAI",
+      "Gemini",
+      "Azure OpenAI",
+      "Bedrock",
+      "OpenRouter",
+      "Ollama",
+    ])
+      expect(doc).toContain(provider);
+  });
+
+  it("the command it gives exists", () => {
+    const pkg = JSON.parse(read("package.json")) as { scripts: Record<string, string> };
+    expect(pkg.scripts["test:live"]).toBeTruthy();
+    expect(existsSync("tests/live/providers.live.test.ts")).toBe(true);
+  });
+});
+
+describe("docs/EXPORT-CHECKLIST.md", () => {
+  it("lists every sample file the sample script writes, and the command exists", () => {
+    const doc = read("docs/EXPORT-CHECKLIST.md");
+    const script = read("tests/unit/exports/samples.test.ts");
+    for (const f of [
+      "plan-workbook-en.xlsx",
+      "plan-workbook-ar.xlsx",
+      "schedule-en.csv",
+      "schedule-ar.csv",
+      "project-plan-en.pdf",
+      "project-plan-ar.pdf",
+      "status-deck-en.pptx",
+      "status-deck-ar.pptx",
+      "ms-project.xml",
+    ]) {
+      expect(doc, f).toContain(f);
+      const stem = f.replace(/-(en|ar)(\.\w+)$/, "$2");
+      expect(script, stem).toContain(stem.replace(/(\.\w+)$/, ""));
+    }
+    const pkg = JSON.parse(read("package.json")) as { scripts: Record<string, string> };
+    expect(pkg.scripts["samples:exports"]).toBe("node scripts/samples-exports.mjs");
+  });
+});

@@ -26,6 +26,19 @@ export const EMPTY_COUNTS: TemplateCounts = {
   eventDays: 0,
 };
 
+/** One line of a template's version history: counts and a note, never content. */
+export interface TemplateVersionView {
+  version: number;
+  current: boolean;
+  /** Why it was replaced (null for the current one). */
+  note: string | null;
+  changedByName: string | null;
+  at: string;
+  counts: TemplateCounts;
+  /** The actor may bring this version back (an older one, a template they manage, not archived). */
+  canRestore: boolean;
+}
+
 /** What a library row shows, and nothing that could carry a person. */
 export interface TemplateSummary {
   /** `builtin:<PROJECT_TYPE>` for a built-in template, the template id otherwise. */

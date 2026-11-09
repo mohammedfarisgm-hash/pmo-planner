@@ -730,6 +730,8 @@ model Template {
   /// Structure only: no dates, no people, no ids of a project. Validated on save and on read.
   structure      Json
   schemaVersion  Int                @default(1)
+  /// The version of the CONTENT now stored in `structure` (1 until it is replaced from a project or an older version is restored).
+  version        Int                @default(1)
   /// Set when this is a copy of a built-in template (the project type it came from). Later changes to the built-in do not flow in.
   sourceBuiltIn  String?
   archivedAt     DateTime?
@@ -737,9 +739,28 @@ model Template {
   createdAt      DateTime           @default(now())
   updatedAt      DateTime           @updatedAt
 
-  uses TemplateUse[]
+  uses     TemplateUse[]
+  versions TemplateVersion[]
 
   @@index([organizationId])
+}
+
+/// The content a template had BEFORE it was replaced (from a project, or by restoring an older version). Append-only: a row is
+/// written when the content is superseded and never changed; the current content is `Template.structure`. Deleted with its template.
+model TemplateVersion {
+  id            String   @id @default(cuid())
+  templateId    String
+  template      Template @relation(fields: [templateId], references: [id], onDelete: Cascade)
+  version       Int
+  structure     Json
+  schemaVersion Int      @default(1)
+  /// Why it was superseded, in the person's words ("Updated from the 2027 run", "Restored version 2").
+  note          String?
+  /// Who superseded it.
+  createdById   String?
+  createdAt     DateTime @default(now())
+
+  @@unique([templateId, version])
 }
 
 /// One project started from a template (a stored template or a built-in one). The usage count is the number of rows.

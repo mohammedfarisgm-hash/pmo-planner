@@ -4,7 +4,12 @@ import { requireActor } from "@/lib/auth/session";
 import { ForbiddenError, hasOrgPermission } from "@/lib/auth/permissions";
 import { PROJECT_TYPE_LABELS, isProjectType } from "@/lib/plan/project-types";
 import { TemplateFormatError } from "@/lib/templates/schema";
-import { getTemplate } from "@/server/templates";
+import { getTemplate, listTemplateVersions } from "@/server/templates";
+import { listProjects } from "@/server/projects";
+import { isBuiltInRef } from "@/lib/templates/view";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { restoreTemplateVersionAction, updateTemplateFromProjectAction } from "../actions";
 import { Badge } from "@/components/ui/badge";
 import { TemplateActions } from "@/components/templates/template-actions";
 import { CountsLine } from "@/components/templates/counts-line";
@@ -44,6 +49,9 @@ export default async function TemplatePreviewPage({
   }
   const { summary: t, preview } = detail;
   const back = `/templates/${encodeURIComponent(t.ref)}`;
+  const versions = isBuiltInRef(t.ref) ? [] : await listTemplateVersions(actor, t.ref);
+  const canUpdate = t.canManage && !t.archived && !isBuiltInRef(t.ref) && !t.invalid;
+  const projects = canUpdate ? await listProjects(actor) : [];
   return (
     <section className="space-y-6" data-testid="template-preview">
       <div className="space-y-2">
@@ -150,6 +158,86 @@ export default async function TemplatePreviewPage({
               </li>
             ))}
           </ul>
+        </section>
+      )}
+
+      {!isBuiltInRef(t.ref) && (
+        <section className="space-y-3" aria-labelledby="versions-h" data-testid="template-versions">
+          <h2 id="versions-h" className="text-lg font-semibold">
+            Version history
+          </h2>
+          <p className="text-muted-foreground max-w-prose text-sm">
+            The content a template had before it was replaced is kept here. Restoring an older
+            version makes it the current content again (as a new version); nothing is ever deleted.
+          </p>
+          <ul className="divide-y rounded-md border text-sm">
+            {versions.map((v) => (
+              <li
+                key={v.version}
+                className="flex flex-wrap items-center justify-between gap-2 px-3 py-2"
+                data-testid="version-row"
+                data-version={v.version}
+              >
+                <span>
+                  <strong>Version {v.version}</strong>
+                  {v.current ? " (current)" : ""}
+                  <span className="text-muted-foreground">
+                    {" "}
+                    · {new Date(v.at).toISOString().slice(0, 10)}
+                    {v.changedByName ? ` · replaced by ${v.changedByName}` : ""}
+                    {v.note ? ` · ${v.note}` : ""}
+                  </span>
+                </span>
+                <span className="flex items-center gap-3">
+                  <span className="text-muted-foreground text-xs">
+                    {v.counts.activities} activities, {v.counts.stakeholders} roles,{" "}
+                    {v.counts.risks} risks
+                  </span>
+                  {v.canRestore && (
+                    <form action={restoreTemplateVersionAction}>
+                      <input type="hidden" name="ref" value={t.ref} />
+                      <input type="hidden" name="back" value={back} />
+                      <input type="hidden" name="version" value={v.version} />
+                      <Button type="submit" size="sm" variant="outline">
+                        Restore version {v.version}
+                      </Button>
+                    </form>
+                  )}
+                </span>
+              </li>
+            ))}
+          </ul>
+          {canUpdate && projects.length > 0 && (
+            <form
+              action={updateTemplateFromProjectAction}
+              className="grid max-w-xl gap-2 rounded-md border p-3"
+              data-testid="update-from-project"
+            >
+              <input type="hidden" name="ref" value={t.ref} />
+              <input type="hidden" name="back" value={back} />
+              <p role="note" className="text-muted-foreground text-xs">
+                Replaces the content of this template with the structure of a project (never dates,
+                names or progress). The current content is kept as version {versions[0]?.version}.
+              </p>
+              <label className="grid gap-1 text-sm">
+                Project
+                <select name="projectId" className="rounded border px-2 py-2" required>
+                  {projects.map((p) => (
+                    <option key={p.id} value={p.id}>
+                      {p.name}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label className="grid gap-1 text-sm">
+                Note (optional)
+                <Input name="note" maxLength={300} placeholder="Why it changed" />
+              </label>
+              <Button type="submit" size="sm" variant="outline" className="justify-self-start">
+                Update from this project
+              </Button>
+            </form>
+          )}
         </section>
       )}
     </section>
