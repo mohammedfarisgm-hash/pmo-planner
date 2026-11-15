@@ -110,26 +110,41 @@ const isMark = (cp: number) => cp >= 0x064b && cp <= 0x065f;
 const joinsNext = (cp: number) => !!FORMS[cp]?.[2];
 const isLetter = (cp: number) => cp in FORMS;
 
+/**
+ * Joins the letters of Arabic text into Presentation Forms-B. A mark (short vowel, tanween, shadda) is transparent to the
+ * joining of the letters around it and is kept right after its letter; the font places it (GPOS "mark" feature).
+ */
 export function reshapeArabic(text: string): string {
-  // Marks (short vowels) do not break a connection; they are dropped here (the document has none of its own).
-  const cps = [...text].map((c) => c.codePointAt(0)!).filter((cp) => !isMark(cp));
+  const cps = [...text].map((c) => c.codePointAt(0)!);
+  // the letters only, with the index of each in `cps`: marks do not break a connection
+  const base = cps.map((cp, i) => (isMark(cp) ? -1 : i)).filter((i) => i >= 0);
   const out: number[] = [];
+  let bi = 0; // position in `base` of the next non-mark character
   for (let i = 0; i < cps.length; i++) {
     const cp = cps[i];
+    if (isMark(cp)) {
+      out.push(cp);
+      continue;
+    }
+    const prev = bi > 0 ? cps[base[bi - 1]] : 0;
+    const next = bi + 1 < base.length ? cps[base[bi + 1]] : 0;
+    bi++;
     if (!isLetter(cp)) {
       out.push(cp);
       continue;
     }
-    const prev = i > 0 ? cps[i - 1] : 0;
     const joinPrev = joinsNext(prev);
-    // lam + alef is one ligature glyph
-    if (cp === 0x0644 && cps[i + 1] in LAM_ALEF) {
-      const [iso, fin] = LAM_ALEF[cps[i + 1]];
+    // lam + alef is one ligature glyph (a mark between them is moved after the ligature)
+    if (cp === 0x0644 && next in LAM_ALEF) {
+      const [iso, fin] = LAM_ALEF[next];
       out.push(joinPrev ? fin : iso);
-      i++;
+      // the alef is consumed: skip it, keeping any marks that sit between the two letters
+      bi++;
+      let j = i + 1;
+      while (j < cps.length && isMark(cps[j])) out.push(cps[j++]);
+      i = j; // cps[j] is the alef
       continue;
     }
-    const next = cps[i + 1] ?? 0;
     const joinNext = joinsNext(cp) && isLetter(next);
     const [iso, fin, ini, med] = FORMS[cp];
     let form = iso;
@@ -140,3 +155,31 @@ export function reshapeArabic(text: string): string {
   }
   return String.fromCodePoint(...out);
 }
+
+/**
+ * The text is already in its final shapes, so the layout library's own shaping is switched off for Arabic runs. This matters:
+ * its "ccmp" step splits the hamza-bearing presentation forms (أ إ ئ ...) into a bare letter plus a separate mark, and the PDF
+ * ended up with the mark alone and the letter's glyph missing or wrong. Marks keep their positioning ("mark"/"mkmk").
+ */
+export const ARABIC_FEATURES: Record<string, boolean> = {
+  ccmp: false,
+  locl: false,
+  isol: false,
+  init: false,
+  medi: false,
+  fina: false,
+  med2: false,
+  fin2: false,
+  fin3: false,
+  rlig: false,
+  liga: false,
+  clig: false,
+  dlig: false,
+  calt: false,
+  rclt: false,
+  mset: false,
+  curs: false,
+};
+
+/** U+200E: keeps a date's hyphens European after an Arabic word (it lives in the ARABIC run: Helvetica has no glyph for it). */
+export const LRM = String.fromCharCode(0x200e);

@@ -16,7 +16,7 @@ import { exportFileName } from "@/lib/exports/sanitize";
 import { TABLE_IDS, buildTable, type TableId } from "@/lib/exports/tables";
 import { tableToCsv } from "@/lib/exports/csv/csv";
 import { buildWorkbook } from "@/lib/exports/excel/excel";
-import type { ExportLang } from "@/lib/exports/lang";
+import { labeller, type ExportLang } from "@/lib/exports/lang";
 import { buildStatusDeck } from "@/lib/exports/pptx/status-deck";
 import { applyDecisionPhrasing, statusFacts, templateStatusText } from "@/lib/exports/status-facts";
 import { statusSummary, type StatusSummaryResult } from "@/lib/ai/capabilities/status-summary";
@@ -61,7 +61,11 @@ export async function loadExportsHeader(actor: Actor, projectId: string) {
   };
 }
 
-export async function loadExportModel(actor: Actor, projectId: string): Promise<ExportModel> {
+export async function loadExportModel(
+  actor: Actor,
+  projectId: string,
+  lang: ExportLang = "en"
+): Promise<ExportModel> {
   const { project, ctx } = await loadProjectAccess(actor, projectId);
   assertProjectPermission(ctx, "project:export");
   const [tracking, plan, stakeholders, raci, risks, comms, control, readiness, org] =
@@ -102,6 +106,7 @@ export async function loadExportModel(actor: Actor, projectId: string): Promise<
     },
     organization: org,
     exportDate: todayDay(),
+    lang,
     tracking,
     plan,
     stakeholders: stakeholders.rows,
@@ -118,13 +123,23 @@ export async function loadExportModel(actor: Actor, projectId: string): Promise<
  * no-AI text when no provider is configured or every one fails). Whatever else goes wrong with it (a rate limit,
  * an unexpected error) must never stop a person getting their report: the no-AI text is used and the audit entry
  * says so.
+ *
+ * An ARABIC deck is never worded by the AI: the model phrases in English, and a deck that mixes the two languages in its
+ * sentences is worse than one built from the facts. It uses the no-AI text, written in Arabic from the same facts.
  */
 async function deckSummary(
   actor: Actor,
   projectId: string,
-  model: ExportModel
+  model: ExportModel,
+  lang: ExportLang
 ): Promise<StatusSummaryResult> {
   const facts = statusFacts(model);
+  if (lang !== "en")
+    return {
+      text: templateStatusText(facts, labeller(lang)),
+      decisions: applyDecisionPhrasing(facts, []),
+      source: "template",
+    };
   try {
     return await statusSummary(facts, {
       organizationId: actor.organizationId,
@@ -168,8 +183,8 @@ export async function createExport(
   format: ExportFormat,
   opts: ExportOptions = {}
 ): Promise<ExportFile> {
-  const model = await loadExportModel(actor, projectId);
   const lang: ExportLang = opts.lang ?? "en";
+  const model = await loadExportModel(actor, projectId, lang);
   // An Arabic file says so in its name, so it never replaces an English one of the same day.
   const suffix = lang === "ar" ? "-ar" : "";
   const base = {
@@ -195,7 +210,7 @@ export async function createExport(
       };
       break;
     case "pptx": {
-      const summary = await deckSummary(actor, projectId, model);
+      const summary = await deckSummary(actor, projectId, model, lang);
       file = {
         fileName: exportFileName({ ...base, kind: `status-deck${suffix}`, ext: "pptx" }),
         contentType: "application/vnd.openxmlformats-officedocument.presentationml.presentation",

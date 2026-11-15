@@ -306,4 +306,219 @@ export const LABELS_AR: Record<string, string> = {
   "Green: on track": "أخضر: على المسار",
   "Amber: at risk": "برتقالي: معرّض للخطر",
   "Red: off track": "أحمر: خارج المسار",
+
+  // sentences the application writes from figures (src/lib/progress, status-facts, model, change-lines)
+  "Event at risk: preparation finishes {days} after Event Day 1.":
+    "الفعالية معرّضة للخطر: ينتهي التحضير بعد {days} من اليوم الأول للفعالية.",
+  "Ready in time with {spare} to spare, but the contingency needs {needed}. Short by {short}.":
+    "جاهز في الوقت المناسب مع فائض قدره {spare}، لكن الاحتياطي يحتاج إلى {needed} من أيام العمل. النقص: {short}.",
+  "The preparation needs {needed} ({withc} with the contingency); {avail} are available before Event Day 1.":
+    "يحتاج التحضير إلى {needed} ({withc} مع الاحتياطي)؛ والمتاح قبل اليوم الأول للفعالية {avail}.",
+  "Ready in time: {spare} spare, {after} after contingency.":
+    "جاهز في الوقت المناسب: فائض {spare}، و{after} بعد الاحتياطي.",
+  "Counted from the earliest start (or from today, if that day has passed) to the day before Event Day 1, up to Go-Live Approval. The event days and the work after them (closing, survey, settlement) are not counted.":
+    "تُحسب من أبكر بداية (أو من اليوم إذا كان ذلك اليوم قد مضى) حتى اليوم السابق لليوم الأول للفعالية، وحتى اعتماد الإطلاق. أيام الفعالية والأعمال التي تليها (الإغلاق والاستبيان والتسوية) غير محسوبة.",
+  "No contingency buffer.": "لا يوجد احتياطي للطوارئ.",
+  "{total} of contingency ({pct}% of the {of}): {parts}.":
+    "{total} من الاحتياطي ({pct}% من {of}): {parts}.",
+  "critical path": "المسار الحرج",
+  "preparation path": "مسار التحضير",
+  "{n} before approval gates ({list})": "{n} قبل بوابات الاعتماد ({list})",
+  "{days} before {name}": "{days} قبل {name}",
+  "{n} at the end of the project, {start} to {finish}":
+    "{n} في نهاية المشروع، من {start} إلى {finish}",
+  "{n} at the end of the project": "{n} في نهاية المشروع",
+  "Schedule performance is {spi} (below {limit}).": "أداء الجدول {spi} (أقل من {limit}).",
+  "Schedule performance is {spi} (below {limit}). The forecast finish is still on the baseline.":
+    "أداء الجدول {spi} (أقل من {limit}). ما زالت النهاية المتوقعة على خط الأساس.",
+  "The forecast finish {forecast} is after the requested finish {requested}.":
+    "النهاية المتوقعة {forecast} بعد النهاية المطلوبة {requested}.",
+  "The forecast finish {forecast} is after the baseline finish {baseline}.":
+    "النهاية المتوقعة {forecast} بعد نهاية خط الأساس {baseline}.",
+  "The plan finishes on {finish}, {late} after the requested finish of {requested}.":
+    "تنتهي الخطة في {finish}، أي بعد {late} من النهاية المطلوبة {requested}.",
+  "The project is red until this is decided: move the date, add resources or time, or cut scope.":
+    "يبقى المشروع أحمر حتى يُتخذ قرار: نقل الموعد، أو إضافة موارد أو وقت، أو تقليص النطاق.",
+  'Change request #{n} "{title}" is waiting for a decision (finish {shift}).':
+    'طلب التغيير رقم {n} "{title}" بانتظار القرار (النهاية {shift}).',
+  unchanged: "دون تغيير",
+  "{count} later": "بعد {count}",
+  "{count} earlier": "قبل {count}",
+  "Re-plan needs confirming: {message}": "إعادة الجدولة بحاجة إلى تأكيد: {message}",
+  "{count} moved since the plan was last accepted: review and confirm the re-plan.":
+    "{count} تغيّرت مواعيدها منذ آخر اعتماد للخطة: راجعوا إعادة الجدولة وأكدوها.",
+  "The plan has {count} that must be fixed.": "في الخطة {count} يجب إصلاحها.",
+  "{label}: choose who approves this gate.": "{label}: اختاروا من يعتمد هذه البوابة.",
+  "Baseline blocker: {message}": "عائق أمام خط الأساس: {message}",
+  "The plan has errors that must be fixed.": "في الخطة أخطاء يجب إصلاحها.",
+  "The RACI matrix has gaps: every activity needs one accountable person and at least one responsible person.":
+    "في مصفوفة RACI نواقص: يحتاج كل نشاط إلى شخص واحد مسؤول أمام الجهة وإلى شخص واحد على الأقل مسؤول عن التنفيذ.",
+  "An approval gate has no approver chosen.": "لم يُحدد معتمِد لإحدى بوابات الاعتماد.",
+  "There is no schedule yet.": "لا يوجد جدول زمني بعد.",
+  "The schedule has a conflict that must be resolved.": "في الجدول الزمني تعارض يجب حله.",
+  "The plan misses its finish date.": "الخطة تفوّت تاريخ النهاية.",
+  "Activities have moved since the plan was last accepted: review and confirm the re-plan.":
+    "تحركت أنشطة منذ آخر اعتماد للخطة: راجعوا إعادة الجدولة وأكدوها.",
+  "The event dates are not set.": "لم تُحدد تواريخ الفعالية.",
+  "The plan cannot be baselined yet.": "لا يمكن اعتماد خط الأساس للخطة بعد.",
+  'Critical risk "{title}" (score {score}) has no owner.':
+    'الخطر الحرج "{title}" (الدرجة {score}) بلا مالك.',
+  "Gate {code} {name} was due on {date} and is not approved.":
+    "كان موعد البوابة {code} {name} في {date} ولم تُعتمد.",
+  "on track": "يسير وفق الخطة",
+  "at risk": "معرّض للخطر",
+  "off track": "خارج المسار",
+  baselined: "له خط أساس معتمد",
+  "still being planned": "ما زال قيد التخطيط",
+  "{project} is {state}": "المشروع {project} {state}",
+  "{project} is {n}% complete.": "نسبة إنجاز المشروع {project} {n}%.",
+  "The forecast finish is {date}, {variance}.": "النهاية المتوقعة هي {date}، {variance}.",
+  "The forecast finish is {date}.": "النهاية المتوقعة هي {date}.",
+  "on the baseline finish": "وفق نهاية خط الأساس",
+  "{count} later than the baseline finish": "بعد نهاية خط الأساس بمقدار {count}",
+  "{count} earlier than the baseline finish": "قبل نهاية خط الأساس بمقدار {count}",
+  "The requested finish is {date}.": "النهاية المطلوبة هي {date}.",
+  "The Schedule Performance Index is {spi}.": "مؤشر أداء الجدول هو {spi}.",
+  "{count} is overdue.": "المتأخر: {count}.",
+  "{count} are overdue.": "المتأخر: {count}.",
+  "{count} complete: {names}.": "اكتمل {count}: {names}.",
+  "{name} leads at {n}% complete.": "{name} في الصدارة بنسبة إنجاز {n}%.",
+  "{count} approved so far.": "تم اعتماد {count} حتى الآن.",
+  "Baseline version {v} is the reference for this report.":
+    "نسخة خط الأساس {v} هي مرجع هذا التقرير.",
+  "The risk register is empty.": "سجل المخاطر فارغ.",
+  "Reach {code} {name}.": "بلوغ {code} {name}.",
+  "Reach {code} {name} (overdue since {date}).": "بلوغ {code} {name} (متأخر منذ {date}).",
+  "Reach {code} {name} by {date}.": "بلوغ {code} {name} بحلول {date}.",
+  "Take the {count} listed on the previous slide.":
+    "اتخاذ القرارات المدرجة في الشريحة السابقة ({count}).",
+  "Clear the {count}.": "معالجة الأنشطة المتأخرة ({count}).",
+  "Keep progress updates current so the forecast stays reliable.":
+    "حافظوا على تحديث التقدم لتبقى التوقعات موثوقة.",
+  "Needs {needed} ({withc} with contingency); {avail} available before Event Day 1":
+    "يحتاج {needed} ({withc} مع الاحتياطي)؛ والمتاح قبل اليوم الأول للفعالية {avail}",
+  "{days} ({tail} at the end: {start} to {finish})":
+    "{days} ({tail} في النهاية: من {start} إلى {finish})",
+  "On the baseline finish": "وفق نهاية خط الأساس",
+  "{count} later than baseline": "بعد خط الأساس بمقدار {count}",
+  "{count} earlier than baseline": "قبل خط الأساس بمقدار {count}",
+  "status report": "تقرير الحالة",
+  "Baseline version {v}": "نسخة خط الأساس {v}",
+  "exported {date}": "صُدّر في {date}",
+  "Summary source: {source}.": "مصدر الملخص: {source}.",
+  "written by the AI from the facts in this report":
+    "كتبه الذكاء الاصطناعي من الوقائع الواردة في هذا التقرير",
+  "built from the facts without AI": "بُني من الوقائع دون ذكاء اصطناعي",
+  "No work has started yet: the only workstream is at 0%.":
+    "لم يبدأ أي عمل بعد: مسار العمل الوحيد عند 0%.",
+  "No work has started yet: all {n} workstreams are at 0%.":
+    "لم يبدأ أي عمل بعد: جميع مسارات العمل البالغ عددها {n} عند 0%.",
+  "There are no open risks: the only risk in the register is closed.":
+    "لا توجد مخاطر مفتوحة: الخطر الوحيد في السجل مغلق.",
+  "There are no open risks: all {n} risks in the register are closed.":
+    "لا توجد مخاطر مفتوحة: جميع المخاطر البالغ عددها {n} في السجل مغلقة.",
+  "and {n} more (see the project's Changes tab and dashboard).":
+    "و{n} أخرى (انظر تبويب التغييرات ولوحة المشروع).",
+  "Facts behind this slide:": "الوقائع وراء هذه الشريحة:",
+  "late plan": "خطة متأخرة",
+  "change request": "طلب تغيير",
+  "baseline blocker": "عائق أمام خط الأساس",
+  "re-plan to confirm": "إعادة جدولة بانتظار التأكيد",
+  "critical risk without owner": "خطر حرج بلا مالك",
+  "overdue gate": "بوابة متأخرة",
+  gate: "بوابة",
+  milestone: "معلم",
+  activity: "نشاط",
+  'Add {kind} "{name}" ({code})': 'إضافة {kind} "{name}" ({code})',
+  'Remove "{name}" ({code})': 'حذف "{name}" ({code})',
+  " and {n} under it": " و{n} تحته",
+  "Add link: {succ} waits for {pred} ({detail})": "إضافة رابط: {succ} ينتظر {pred} ({detail})",
+  "Change link: {succ} waits for {pred} ({detail})": "تعديل رابط: {succ} ينتظر {pred} ({detail})",
+  "{lag}d": "{lag} يوم",
+  "Remove link: {succ} no longer waits for {pred}": "حذف رابط: {succ} لم يعد ينتظر {pred}",
+  "Move the event from {a} - {b} to {c} - {d}": "نقل الفعالية من {a} - {b} إلى {c} - {d}",
+  "Execution activities: {parts}": "أنشطة التنفيذ: {parts}",
+  "add {list}": "إضافة {list}",
+  "remove {list}": "حذف {list}",
+  'Add stakeholder "{name}"': 'إضافة صاحب مصلحة "{name}"',
+  " (linked to a user)": " (مرتبط بمستخدم)",
+  'Edit stakeholder "{name}": {fields}': 'تعديل صاحب المصلحة "{name}": {fields}',
+  name: "الاسم",
+  role: "الدور",
+  "internal/external": "داخلي/خارجي",
+  power: "القوة",
+  interest: "الاهتمام",
+  attitude: "الموقف",
+  concerns: "المخاوف",
+  "engagement strategy": "استراتيجية المشاركة",
+  "linked user": "المستخدم المرتبط",
+  email: "البريد الإلكتروني",
+  'Remove stakeholder "{name}"': 'حذف صاحب المصلحة "{name}"',
+  "RACI: {name} is {letter} on {label}": "RACI: {name} هو {letter} في {label}",
+  "RACI: {name} no longer has a role on {label}": "RACI: لم يعد لـ{name} دور في {label}",
+  "Gate {label} is now approved by {name}": "البوابة {label} يعتمدها الآن {name}",
+  "This changes who counts as the project sponsor, and so who can approve change requests.":
+    "هذا يغيّر من يُعدّ راعي المشروع، وبالتالي من يستطيع اعتماد طلبات التغيير.",
+  "Event conference": "مؤتمر أو فعالية",
+  "Product launch": "إطلاق منتج",
+  "Marketing campaign": "حملة تسويقية",
+  "It implementation": "تنفيذ نظام معلومات",
+  "Digital transformation": "التحول الرقمي",
+  "Office relocation": "نقل المكاتب",
+  "Process improvement": "تحسين العمليات",
+  "Organizational change": "التغيير المؤسسي",
+  "Procurement onboarding": "التعاقد والتهيئة مع المورّدين",
+  "Construction fitout": "أعمال التشطيب والإنشاء",
+  "Training program": "برنامج تدريب",
+  "Ma integration": "دمج الاستحواذ",
+  Custom: "مخصص",
+  Small: "صغير",
+  Large: "كبير",
+  Enterprise: "على مستوى المؤسسة",
+};
+
+/** The Gregorian months in Arabic (the Gantt snapshot of the PDF names them); the years stay in Western digits. */
+export const MONTHS_AR = [
+  "يناير",
+  "فبراير",
+  "مارس",
+  "أبريل",
+  "مايو",
+  "يونيو",
+  "يوليو",
+  "أغسطس",
+  "سبتمبر",
+  "أكتوبر",
+  "نوفمبر",
+  "ديسمبر",
+] as const;
+
+/**
+ * A count with its noun, for `countOf` (lang.ts): the shapes of Arabic (one, two, three to ten, eleven and more).
+ * DRAFTED ARABIC: needs native review.
+ */
+export const UNITS_AR: Record<string, { one: string; two: string; few: string; many: string }> = {
+  "working day": {
+    one: "{n} يوم عمل",
+    two: "{n} يوم عمل",
+    few: "{n} أيام عمل",
+    many: "{n} يوم عمل",
+  },
+  activity: { one: "{n} نشاط", two: "{n} نشاط", few: "{n} أنشطة", many: "{n} نشاطاً" },
+  workstream: {
+    one: "{n} مسار عمل",
+    two: "{n} مسار عمل",
+    few: "{n} مسارات عمل",
+    many: "{n} مساراً",
+  },
+  "change request": {
+    one: "{n} طلب تغيير",
+    two: "{n} طلب تغيير",
+    few: "{n} طلبات تغيير",
+    many: "{n} طلب تغيير",
+  },
+  decision: { one: "{n} قرار", two: "{n} قرار", few: "{n} قرارات", many: "{n} قراراً" },
+  link: { one: "{n} رابط", two: "{n} رابط", few: "{n} روابط", many: "{n} رابطاً" },
+  error: { one: "{n} خطأ", two: "{n} خطأ", few: "{n} أخطاء", many: "{n} خطأً" },
+  "overdue activity": { one: "{n} نشاط", two: "{n} نشاط", few: "{n} أنشطة", many: "{n} نشاطاً" },
 };

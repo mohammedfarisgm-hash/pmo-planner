@@ -1,5 +1,5 @@
 import type { Day, Feasibility, ScheduleChange, ScheduleConflict } from "@/lib/scheduler";
-import type { Rag } from "./metrics";
+import type { Rag, RagInput } from "./metrics";
 import type { ProgressStatus } from "./rules";
 import type { Blocker, ReadinessWarning } from "@/lib/baseline/readiness";
 import type { BufferView } from "./buffer";
@@ -108,6 +108,8 @@ export interface TrackingView {
     earnedValue: number;
     rag: Rag | null;
     ragReasons: string[];
+    /** The inputs of the RAG rules (set while the project is tracked): an export builds the reasons again in its own language. */
+    ragInput?: RagInput | null;
     forecastFinish: Day | null;
     baselineFinish: Day | null;
     requestedFinish: Day | null;

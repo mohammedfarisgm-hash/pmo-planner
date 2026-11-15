@@ -1,7 +1,9 @@
 import { createCalendar, workingDaysInclusive, type Day } from "@/lib/scheduler";
 import { eventAtRiskText, type PreparationCount } from "@/lib/progress/feasibility-text";
 import type { Plan, DependencyType } from "@/lib/plan/types";
-import { finishVarianceDays, type Rag } from "@/lib/progress/metrics";
+import { finishVarianceDays, ragStatus, type Rag } from "@/lib/progress/metrics";
+import { ENGLISH, countOf, labeller, type ExportLang, type L } from "@/lib/exports/lang";
+import { changeLine } from "@/lib/exports/change-lines";
 import type { BufferView } from "@/lib/progress/buffer";
 import type { BaselineInfo, ReadinessView, TrackingView } from "@/lib/progress/view-types";
 import type { ChangeRequestView, ChangeStatus } from "@/lib/change/view-types";
@@ -271,6 +273,8 @@ export interface RawExportInputs {
   };
   organization: { name: string; logoUrl: string | null };
   exportDate: Day;
+  /** The language the model's own sentences are written in (default English). */
+  lang?: ExportLang;
   tracking: TrackingView;
   plan: Plan;
   stakeholders: {
@@ -337,54 +341,130 @@ const LETTER: Record<string, "R" | "A" | "A/R" | "C" | "I"> = {
 const titleCase = (s: string) =>
   s.length === 0 ? "" : s.charAt(0) + s.slice(1).toLowerCase().replace(/_/g, " ");
 
-const plural = (n: number, one: string) => `${n} ${n === 1 ? one : `${one}s`}`;
+/**
+ * What a baseline blocker says in an Arabic export. The blocker's own sentence is written by the readiness check in English
+ * (many shapes, with names and figures from several modules), so an Arabic export states the KIND of blocker in a sentence of
+ * its own instead; the details are one click away in the application.
+ */
+export const BLOCKER_SENTENCES: Record<string, string> = {
+  PLAN_INVALID: "The plan has errors that must be fixed.",
+  RACI: "The RACI matrix has gaps: every activity needs one accountable person and at least one responsible person.",
+  GATE_APPROVER: "An approval gate has no approver chosen.",
+  NO_SCHEDULE: "There is no schedule yet.",
+  SCHEDULE_CONFLICT: "The schedule has a conflict that must be resolved.",
+  MISSED_FINISH: "The plan misses its finish date.",
+  PENDING_REPLAN:
+    "Activities have moved since the plan was last accepted: review and confirm the re-plan.",
+  NO_EVENT_DATES: "The event dates are not set.",
+};
+/**
+ * A blocker's sentence in the export's language. English is the readiness check's own sentence. For the kinds whose sentence
+ * carries a figure or a name the shape is read back (so the figure is the same in Arabic); any other sentence is replaced by
+ * the one for its kind.
+ */
+function blockerText(b: { kind: string; message: string }, L: L): string {
+  if (L.lang === "en") return b.message;
+  const m = b.message;
+  let hit: RegExpMatchArray | null;
+  if (b.kind === "PENDING_REPLAN" && (hit = m.match(/^(\d+) activit(?:y has|ies have) moved/)))
+    return L("{count} moved since the plan was last accepted: review and confirm the re-plan.", {
+      count: countOf(L, Number(hit[1]), "activity", "activities"),
+    });
+  if (b.kind === "PLAN_INVALID" && (hit = m.match(/^The plan has (\d+) errors?/)))
+    return L("The plan has {count} that must be fixed.", {
+      count: countOf(L, Number(hit[1]), "error"),
+    });
+  if (b.kind === "GATE_APPROVER" && (hit = m.match(/^(.+): choose who approves this gate\.$/)))
+    return L("{label}: choose who approves this gate.", { label: hit[1] });
+  if (b.kind === "MISSED_FINISH") {
+    if (
+      (hit = m.match(
+        /^Event at risk: preparation finishes (\d+) working days? after Event Day 1\.$/
+      ))
+    )
+      return eventAtRiskText(Number(hit[1]), L);
+    if (
+      (hit = m.match(
+        /^The plan finishes on (\S+), (\d+) working days? after the requested finish of (\S+)\.$/
+      ))
+    )
+      return L("The plan finishes on {finish}, {late} after the requested finish of {requested}.", {
+        finish: hit[1],
+        late: countOf(L, Number(hit[2]), "working day"),
+        requested: hit[3],
+      });
+  }
+  return L(BLOCKER_SENTENCES[b.kind] ?? "The plan cannot be baselined yet.");
+}
 
 /** The decisions a sponsor has to take, as facts. Nothing here comes from a model. */
-export function decisionFacts(input: {
-  /** The plan misses its date: a decision for the sponsor, whether or not it was baselined that way. */
-  late?: {
-    lateByDays: number | null;
-    eventAtRiskDays: number;
-    requestedFinish: Day | null;
-    forecastFinish: Day | null;
-  };
-  today: Day;
-  changes: readonly ExportChange[];
-  readiness: RawExportInputs["readiness"];
-  risks: readonly ExportRisk[];
-  activities: readonly ExportActivity[];
-}): DecisionFact[] {
+export function decisionFacts(
+  input: {
+    /** The plan misses its date: a decision for the sponsor, whether or not it was baselined that way. */
+    late?: {
+      lateByDays: number | null;
+      eventAtRiskDays: number;
+      requestedFinish: Day | null;
+      forecastFinish: Day | null;
+    };
+    today: Day;
+    changes: readonly ExportChange[];
+    readiness: RawExportInputs["readiness"];
+    risks: readonly ExportRisk[];
+    activities: readonly ExportActivity[];
+  },
+  L: L = ENGLISH
+): DecisionFact[] {
   const out: DecisionFact[] = [];
   const late = input.late;
   if (late && ((late.lateByDays ?? 0) > 0 || late.eventAtRiskDays > 0)) {
     const parts: string[] = [];
-    if (late.eventAtRiskDays > 0) parts.push(eventAtRiskText(late.eventAtRiskDays));
+    if (late.eventAtRiskDays > 0) parts.push(eventAtRiskText(late.eventAtRiskDays, L));
     if ((late.lateByDays ?? 0) > 0)
       parts.push(
-        `The plan finishes on ${late.forecastFinish}, ${plural(late.lateByDays!, "working day")} after the requested finish of ${late.requestedFinish}.`
+        L("The plan finishes on {finish}, {late} after the requested finish of {requested}.", {
+          finish: late.forecastFinish ?? "",
+          late: countOf(L, late.lateByDays!, "working day"),
+          requested: late.requestedFinish ?? "",
+        })
       );
     out.push({
       kind: "PLAN_LATE",
       ref: "Finish",
-      text: `${parts.join(" ")} The project is red until this is decided: move the date, add resources or time, or cut scope.`,
+      text: `${parts.join(" ")} ${L("The project is red until this is decided: move the date, add resources or time, or cut scope.")}`,
     });
   }
-  for (const c of input.changes.filter((x) => x.status === "PENDING"))
+  for (const c of input.changes.filter((x) => x.status === "PENDING")) {
+    const shift = c.finishShiftWorkingDays;
     out.push({
       kind: "CHANGE_REQUEST",
       ref: `#${c.number}`,
-      text: `Change request #${c.number} "${c.title}" is waiting for a decision (finish ${
-        c.finishShiftWorkingDays === 0
-          ? "unchanged"
-          : `${Math.abs(c.finishShiftWorkingDays)} working day${Math.abs(c.finishShiftWorkingDays) === 1 ? "" : "s"} ${c.finishShiftWorkingDays > 0 ? "later" : "earlier"}`
-      }).`,
+      text: L('Change request #{n} "{title}" is waiting for a decision (finish {shift}).', {
+        n: c.number,
+        title: c.title,
+        shift:
+          shift === 0
+            ? L("unchanged")
+            : L(shift > 0 ? "{count} later" : "{count} earlier", {
+                count: countOf(L, Math.abs(shift), "working day"),
+              }),
+      }),
     });
+  }
   for (const b of input.readiness?.blockers ?? [])
     // Drift on a baselined project is not blocking a baseline: it is a re-plan waiting to be confirmed.
     out.push(
       b.kind === "PENDING_REPLAN"
-        ? { kind: "REPLAN_CONFIRM", ref: b.kind, text: `Re-plan needs confirming: ${b.message}` }
-        : { kind: "BASELINE_BLOCKER", ref: b.kind, text: `Baseline blocker: ${b.message}` }
+        ? {
+            kind: "REPLAN_CONFIRM",
+            ref: b.kind,
+            text: L("Re-plan needs confirming: {message}", { message: blockerText(b, L) }),
+          }
+        : {
+            kind: "BASELINE_BLOCKER",
+            ref: b.kind,
+            text: L("Baseline blocker: {message}", { message: blockerText(b, L) }),
+          }
     );
   for (const r of input.risks.filter(
     (x) => x.level === "CRITICAL" && x.status !== "CLOSED" && x.ownerRole.trim() === ""
@@ -392,7 +472,10 @@ export function decisionFacts(input: {
     out.push({
       kind: "RED_RISK_NO_OWNER",
       ref: r.title,
-      text: `Critical risk "${r.title}" (score ${r.score}) has no owner.`,
+      text: L('Critical risk "{title}" (score {score}) has no owner.', {
+        title: r.title,
+        score: r.score,
+      }),
     });
   for (const g of input.activities.filter(
     (a) =>
@@ -404,13 +487,25 @@ export function decisionFacts(input: {
     out.push({
       kind: "OVERDUE_GATE",
       ref: g.code,
-      text: `Gate ${g.code} ${g.name} was due on ${(g.forecastFinish ?? g.plannedFinish)!} and is not approved.`,
+      text: L("Gate {code} {name} was due on {date} and is not approved.", {
+        code: g.code,
+        name: g.name,
+        date: (g.forecastFinish ?? g.plannedFinish)!,
+      }),
     });
   return out;
 }
 
 export function assembleExportModel(i: RawExportInputs): ExportModel {
   const t = i.tracking;
+  // The language the sentences of this model are written in (the fixed words are the writers' own business).
+  const lang: ExportLang = i.lang ?? "en";
+  const L = labeller(lang);
+  // The RAG reasons are built again from their inputs in an Arabic model; English keeps what the tracking view says.
+  const ragReasons =
+    lang !== "en" && t.metrics.rag && t.metrics.ragInput
+      ? ragStatus(t.metrics.ragInput, L).reasons
+      : t.metrics.ragReasons;
   const cal = createCalendar({ weekendDays: t.weekendDays, holidays: t.holidayDates });
   const codeOf = new Map(t.rows.map((r) => [r.id, r.code]));
   const depsOf = new Map(i.plan.activities.map((a) => [a.id, a.dependencies]));
@@ -519,7 +614,7 @@ export function assembleExportModel(i: RawExportInputs): ExportModel {
       selfApproved: c.selfApproved,
       selfApprovalReason: c.selfApprovalReason ?? "",
       acknowledgementReason: c.acknowledgementReason ?? "",
-      summary: c.impact.summary,
+      summary: c.impact.summary.map((line) => changeLine(line, L)),
       activitiesAdded: c.impact.activities.added,
       activitiesRemoved: c.impact.activities.removed,
       stakeholdersChanged:
@@ -529,19 +624,22 @@ export function assembleExportModel(i: RawExportInputs): ExportModel {
       raciChanges: c.impact.governance.raciChanges,
     }));
 
-  const decisions = decisionFacts({
-    late: {
-      lateByDays,
-      eventAtRiskDays: t.metrics.eventAtRiskDays,
-      requestedFinish: t.metrics.requestedFinish,
-      forecastFinish: t.metrics.forecastFinish,
+  const decisions = decisionFacts(
+    {
+      late: {
+        lateByDays,
+        eventAtRiskDays: t.metrics.eventAtRiskDays,
+        requestedFinish: t.metrics.requestedFinish,
+        forecastFinish: t.metrics.forecastFinish,
+      },
+      today: i.exportDate,
+      changes,
+      readiness: i.readiness,
+      risks: riskFacts,
+      activities,
     },
-    today: i.exportDate,
-    changes,
-    readiness: i.readiness,
-    risks: riskFacts,
-    activities,
-  });
+    L
+  );
 
   return {
     meta: {
@@ -580,7 +678,7 @@ export function assembleExportModel(i: RawExportInputs): ExportModel {
       eventAtRiskDays: t.metrics.eventAtRiskDays,
       preparation: t.metrics.preparation,
       rag: t.metrics.rag,
-      ragReasons: t.metrics.ragReasons,
+      ragReasons,
       spi: t.metrics.spi,
       overallPercent: t.metrics.overallPercent,
     },

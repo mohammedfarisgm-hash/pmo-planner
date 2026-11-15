@@ -508,6 +508,7 @@ export async function loadTracking(actor: Actor, projectId: string): Promise<Tra
       earnedValue: ev.ev,
       rag: rag?.rag ?? null,
       ragReasons: rag?.reasons ?? [],
+      ragInput: rag ? health.ragInput : null,
       forecastFinish,
       baselineFinish,
       requestedFinish,

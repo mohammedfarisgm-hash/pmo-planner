@@ -1,4 +1,5 @@
 import { addCalendarDays, nextWorkingDay, type Day, type WorkCalendar } from "@/lib/scheduler";
+import { ENGLISH, comma, countOf, semicolon, type L } from "@/lib/exports/lang";
 
 /**
  * The project's contingency, as something a reader can see. Pure.
@@ -62,18 +63,34 @@ export function bufferView(input: {
 }
 
 /** One plain sentence about the buffer, the same in every export. */
-export function bufferText(b: BufferView | null): string {
-  if (!b) return "No contingency buffer.";
-  const days = (n: number) => `${n} working day${n === 1 ? "" : "s"}`;
+export function bufferText(b: BufferView | null, L: L = ENGLISH): string {
+  if (!b) return L("No contingency buffer.");
+  const days = (n: number) => countOf(L, n, "working day");
   const parts: string[] = [];
   const before = b.beforeGates.reduce((n, g) => n + g.days, 0);
   if (before > 0)
     parts.push(
-      `${days(before)} before approval gates (${b.beforeGates.map((g) => `${g.days} before ${g.name}`).join(", ")})`
+      L("{n} before approval gates ({list})", {
+        n: days(before),
+        list: b.beforeGates
+          .map((g) => L("{days} before {name}", { days: g.days, name: g.name }))
+          .join(comma(L)),
+      })
     );
   if (b.tailDays > 0)
     parts.push(
-      `${days(b.tailDays)} at the end of the project${b.tailStart && b.tailFinish ? `, ${b.tailStart} to ${b.tailFinish}` : ""}`
+      b.tailStart && b.tailFinish
+        ? L("{n} at the end of the project, {start} to {finish}", {
+            n: days(b.tailDays),
+            start: b.tailStart,
+            finish: b.tailFinish,
+          })
+        : L("{n} at the end of the project", { n: days(b.tailDays) })
     );
-  return `${days(b.totalDays)} of contingency (${b.pct}% of the ${b.of}): ${parts.join("; ")}.`;
+  return L("{total} of contingency ({pct}% of the {of}): {parts}.", {
+    total: days(b.totalDays),
+    pct: b.pct,
+    of: L(b.of),
+    parts: parts.join(semicolon(L)),
+  });
 }

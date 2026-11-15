@@ -65,7 +65,7 @@ export const isGovernanceOp = (op: ChangeOp) =>
   op.op === "SET_RACI" ||
   op.op === "SET_GATE_APPROVER";
 
-const FIELD_TEXT: Record<string, string> = {
+export const FIELD_TEXT: Record<string, string> = {
   name: "name",
   roleTitle: "role",
   isExternal: "internal/external",

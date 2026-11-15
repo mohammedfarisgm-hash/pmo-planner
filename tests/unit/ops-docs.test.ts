@@ -72,7 +72,7 @@ describe("docs/LIVE-PROVIDER-TESTS.md", () => {
 describe("docs/EXPORT-CHECKLIST.md", () => {
   it("lists every sample file the sample script writes, and the command exists", () => {
     const doc = read("docs/EXPORT-CHECKLIST.md");
-    const script = read("tests/unit/exports/samples.test.ts");
+    const script = read("tests/integration/export-samples.test.ts");
     for (const f of [
       "plan-workbook-en.xlsx",
       "plan-workbook-ar.xlsx",

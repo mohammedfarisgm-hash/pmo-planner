@@ -1,4 +1,4 @@
-import { PREPARATION_COUNT_EXPLAINED, preparationCountText } from "@/lib/progress/feasibility-text";
+import { preparationCountText, preparationExplained } from "@/lib/progress/feasibility-text";
 import { createCalendar, workingDaysBetween, type Day } from "@/lib/scheduler";
 import type { ExportActivity, ExportModel } from "@/lib/exports/model";
 import { bufferText } from "@/lib/progress/buffer";
@@ -432,7 +432,7 @@ function timelineTable(m: ExportModel, L: L): ExportTable {
     rows.push({
       item: L("Preparation (working days)"),
       date: null,
-      note: `${preparationCountText(t.preparation)} ${PREPARATION_COUNT_EXPLAINED}`,
+      note: `${preparationCountText(t.preparation, L)} ${preparationExplained(L)}`,
     });
   // A fixed-date event has no finish target: its finish is only calculated, so no "Requested finish" row.
   if (t.dateMode !== "event") add(L("Requested finish"), t.requestedFinish);
@@ -449,7 +449,7 @@ function timelineTable(m: ExportModel, L: L): ExportTable {
     t.baselineBuffer && t.baselineBuffer.tailDays > 0 ? L("Includes the contingency buffer") : ""
   );
   if (t.buffer)
-    rows.push({ item: L("Contingency buffer"), date: null, note: bufferText(t.buffer) });
+    rows.push({ item: L("Contingency buffer"), date: null, note: bufferText(t.buffer, L) });
   return {
     id: "timeline",
     sheet: L("Timeline"),

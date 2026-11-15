@@ -13,7 +13,7 @@ import {
   Line,
   renderToBuffer,
 } from "@react-pdf/renderer";
-import { PREPARATION_COUNT_EXPLAINED, preparationCountText } from "@/lib/progress/feasibility-text";
+import { preparationCountText, preparationExplained } from "@/lib/progress/feasibility-text";
 import { balancedPages, raciHeaders } from "@/lib/exports/raci-layout";
 import { stripControl } from "@/lib/exports/sanitize";
 import type { ExportActivity, ExportModel } from "@/lib/exports/model";
@@ -21,8 +21,11 @@ import { predecessorText } from "@/lib/exports/tables";
 import { addCalendarDays, type Day } from "@/lib/scheduler";
 import { bufferText } from "@/lib/progress/buffer";
 import { exportDirOf, labeller, type ExportLang, type L } from "@/lib/exports/lang";
+import { MONTHS_AR } from "@/lib/exports/labels-ar";
 import {
+  ARABIC_FEATURES,
   ARABIC_FONT,
+  LRM,
   LATIN_FONT,
   LATIN_FONT_BOLD,
   registerArabicFonts,
@@ -133,14 +136,20 @@ function buildDocument(model: ExportModel, lang: ExportLang): ReactElement {
           key={`${ci}-${i}`}
           style={
             r.arabic
-              ? { fontFamily: ARABIC_FONT, ...weight }
+              ? { fontFamily: ARABIC_FONT, fontFeatureSettings: ARABIC_FEATURES, ...weight }
               : { fontFamily: bold ? LATIN_FONT_BOLD : LATIN_FONT }
           }
         >
           {/* Digits that follow an Arabic word are "Arabic numbers" to the bidi rules, which makes a date's hyphens
-              neutral and writes 2027-05-22 as 22-05-2027: a left-to-right mark in front keeps them European. */}
-          {!r.arabic && i > 0 && all[i - 1].arabic && /\d[-:]\d/.test(r.text) ? "‎" : ""}
-          {r.arabic ? reshapeArabic(r.text) : r.text}
+              neutral and writes 2027-05-22 as 22-05-2027: a left-to-right mark keeps them European. The mark is the
+              LAST character of the Arabic run before the date (the Arabic font has a glyph for it; Helvetica has not,
+              and it showed as a stray "(cid:14)" before every date). */}
+          {r.arabic
+            ? reshapeArabic(r.text) +
+              (i + 1 < all.length && !all[i + 1].arabic && /\d[-:]\d/.test(all[i + 1].text)
+                ? LRM
+                : "")
+            : r.text}
         </PdfText>
       ));
     const kids: ReactNode[] = Children.toArray(props.children).flatMap((c, ci): ReactNode[] =>
@@ -149,7 +158,15 @@ function buildDocument(model: ExportModel, lang: ExportLang): ReactElement {
     return (
       <PdfText
         {...props}
-        style={[props.style as never, { fontFamily: ARABIC_FONT, textAlign: align, ...weight }]}
+        style={[
+          props.style as never,
+          {
+            fontFamily: ARABIC_FONT,
+            fontFeatureSettings: ARABIC_FEATURES,
+            textAlign: align,
+            ...weight,
+          },
+        ]}
       >
         {kids as never}
       </PdfText>
@@ -327,8 +344,8 @@ function buildDocument(model: ExportModel, lang: ExportLang): ReactElement {
     return (
       <Section title={L("Charter summary")} m={m} dir={dir} landscape={false}>
         <Fact k="Project" v={m.projectName} />
-        <Fact k="Type" v={m.projectType} />
-        <Fact k="Scale" v={m.scale} />
+        <Fact k="Type" v={L(m.projectType)} />
+        <Fact k="Scale" v={L(m.scale)} />
         <Fact k="Project manager" v={m.projectManager} />
         <Fact k="Budget" v={fmtMoney(m.budgetAmount, m.currency, L("Not set"))} />
         <Fact k="Earliest start" v={m.startDate ?? ""} />
@@ -336,13 +353,13 @@ function buildDocument(model: ExportModel, lang: ExportLang): ReactElement {
         {m.dateMode !== "event" && <Fact k="Requested finish" v={m.requestedFinish ?? ""} />}
         {m.preparation && (
           <>
-            <Fact k="Preparation (working days)" v={preparationCountText(m.preparation)} />
-            <Text style={s.p}>{PREPARATION_COUNT_EXPLAINED}</Text>
+            <Fact k="Preparation (working days)" v={preparationCountText(m.preparation, L)} />
+            <Text style={s.p}>{preparationExplained(L)}</Text>
           </>
         )}
         <Fact k="Baseline finish" v={m.baselineFinish ?? ""} />
         <Fact k="Forecast finish" v={m.forecastFinish ?? ""} />
-        <Fact k="Contingency buffer" v={bufferText(m.buffer)} />
+        <Fact k="Contingency buffer" v={bufferText(m.buffer, L)} />
         <Text style={s.h2}>{L("Purpose")}</Text>
         <Text style={s.p}>{t(m.description) || L("No description.")}</Text>
         <Text style={s.h2}>{L("Constraints")}</Text>
@@ -449,7 +466,7 @@ function buildDocument(model: ExportModel, lang: ExportLang): ReactElement {
               v: model.meta.baselineVersion ?? L("(none yet)"),
             }
           )}{" "}
-          {bufferText(model.meta.buffer)}
+          {bufferText(model.meta.buffer, L)}
         </Text>
         <Table
           dir={dir}
@@ -494,11 +511,14 @@ function buildDocument(model: ExportModel, lang: ExportLang): ReactElement {
       if (day >= from)
         out.push({
           day,
-          label: d.toLocaleDateString("en-GB", {
-            month: "short",
-            year: "2-digit",
-            timeZone: "UTC",
-          }),
+          label:
+            lang === "ar"
+              ? `${MONTHS_AR[d.getUTCMonth()]} ${String(d.getUTCFullYear()).slice(2)}`
+              : d.toLocaleDateString("en-GB", {
+                  month: "short",
+                  year: "2-digit",
+                  timeZone: "UTC",
+                }),
         });
       d.setUTCMonth(d.getUTCMonth() + 1);
     }
@@ -536,13 +556,27 @@ function buildDocument(model: ExportModel, lang: ExportLang): ReactElement {
             </Text>
             <View style={{ flexDirection: "row" }}>
               <View style={{ width: 200 }} />
-              <Svg width={GANTT_W} height={14}>
-                {ticks.map((tk) => (
-                  <Text key={tk.day} x={x(tk.day) + 2} y={10} style={{ fontSize: 6.5 }}>
-                    {tk.label}
-                  </Text>
-                ))}
-              </Svg>
+              {lang === "ar" ? (
+                // SVG text cannot use the Arabic font setup: the month names are ordinary text, placed by hand.
+                <View style={{ width: GANTT_W, height: 14, position: "relative" }}>
+                  {ticks.map((tk) => (
+                    <Text
+                      key={tk.day}
+                      style={{ position: "absolute", left: x(tk.day) + 2, top: 2, fontSize: 6.5 }}
+                    >
+                      {tk.label}
+                    </Text>
+                  ))}
+                </View>
+              ) : (
+                <Svg width={GANTT_W} height={14}>
+                  {ticks.map((tk) => (
+                    <Text key={tk.day} x={x(tk.day) + 2} y={10} style={{ fontSize: 6.5 }}>
+                      {tk.label}
+                    </Text>
+                  ))}
+                </Svg>
+              )}
             </View>
             {chunk.map((a) => (
               <View
@@ -726,7 +760,7 @@ function buildDocument(model: ExportModel, lang: ExportLang): ReactElement {
             L(r.levelLabel),
             L(r.strategy),
             r.mitigationActions,
-            r.ownerRole,
+            r.ownerRole.trim() || L("No owner"),
             L(r.status),
           ])}
         />

@@ -6,19 +6,36 @@
  *  - the PREPARATION is late (RED): it finishes after Event Day 1;
  *  - the preparation is in time but the CONTINGENCY does not fully fit (AMBER): the plan is ready, with less room for delay
  *    than the buffer asks for.
+ *
+ * Every sentence takes an optional labeller (`L`, src/lib/exports/lang.ts): without one the text is English, exactly as it
+ * always was; an Arabic export passes its own and gets the same sentence in Arabic with the same figures.
  */
+import { ENGLISH, countOf, type L } from "@/lib/exports/lang";
+
 export const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? "" : "s"}`;
 
-export function eventAtRiskText(lateDays: number): string {
-  return `Event at risk: preparation finishes ${plural(lateDays, "working day")} after Event Day 1.`;
+export function eventAtRiskText(lateDays: number, L: L = ENGLISH): string {
+  return L("Event at risk: preparation finishes {days} after Event Day 1.", {
+    days: countOf(L, lateDays, "working day"),
+  });
 }
 
-export function contingencyShortText(c: {
-  spareDays: number;
-  neededDays: number;
-  shortDays: number;
-}): string {
-  return `Ready in time with ${plural(c.spareDays, "working day")} to spare, but the contingency needs ${c.neededDays}. Short by ${c.shortDays}.`;
+export function contingencyShortText(
+  c: {
+    spareDays: number;
+    neededDays: number;
+    shortDays: number;
+  },
+  L: L = ENGLISH
+): string {
+  return L(
+    "Ready in time with {spare} to spare, but the contingency needs {needed}. Short by {short}.",
+    {
+      spare: countOf(L, c.spareDays, "working day"),
+      needed: c.neededDays,
+      short: c.shortDays,
+    }
+  );
 }
 
 /**
@@ -40,20 +57,26 @@ export function targetText(
 }
 
 /** What is wrong when a fixed date does not fit: the late-preparation sentence or the short-contingency sentence. */
-export function fixedDateProblemText(f: {
-  bareFits: boolean;
-  preparationLateDays: number;
-  spareDays: number;
-  contingencyDays: number;
-  contingencyShortDays: number;
-}): string {
+export function fixedDateProblemText(
+  f: {
+    bareFits: boolean;
+    preparationLateDays: number;
+    spareDays: number;
+    contingencyDays: number;
+    contingencyShortDays: number;
+  },
+  L: L = ENGLISH
+): string {
   return f.bareFits
-    ? contingencyShortText({
-        spareDays: f.spareDays,
-        neededDays: f.contingencyDays,
-        shortDays: f.contingencyShortDays,
-      })
-    : eventAtRiskText(f.preparationLateDays);
+    ? contingencyShortText(
+        {
+          spareDays: f.spareDays,
+          neededDays: f.contingencyDays,
+          shortDays: f.contingencyShortDays,
+        },
+        L
+      )
+    : eventAtRiskText(f.preparationLateDays, L);
 }
 
 export type FeasibilityState = "ok" | "contingency" | "late";
@@ -71,9 +94,16 @@ export interface PreparationCount {
 }
 
 /** The numbers, in one sentence. The same on Step 5, Step 6, the dashboard and every export. */
-export function preparationCountText(p: PreparationCount): string {
-  const counts = `The preparation needs ${plural(p.neededDays, "working day")} (${p.neededWithContingencyDays} with the contingency); ${p.availableDays} are available before Event Day 1.`;
-  const ready = readyInTimeText(p);
+export function preparationCountText(p: PreparationCount, L: L = ENGLISH): string {
+  const counts = L(
+    "The preparation needs {needed} ({withc} with the contingency); {avail} are available before Event Day 1.",
+    {
+      needed: countOf(L, p.neededDays, "working day"),
+      withc: p.neededWithContingencyDays,
+      avail: p.availableDays,
+    }
+  );
+  const ready = readyInTimeText(p, L);
   return ready ? `${counts} ${ready}` : counts;
 }
 
@@ -81,16 +111,22 @@ export function preparationCountText(p: PreparationCount): string {
  * The GREEN wording: both spare figures, before and after the contingency. Null unless the preparation AND the whole
  * contingency fit (late is RED and a short contingency is AMBER; they have their own sentences).
  */
-export function readyInTimeText(p: PreparationCount): string | null {
+export function readyInTimeText(p: PreparationCount, L: L = ENGLISH): string | null {
   const spare = p.availableDays - p.neededDays;
   const after = p.availableDays - p.neededWithContingencyDays;
   if (spare < 0 || after < 0) return null;
-  return `Ready in time: ${plural(spare, "working day")} spare, ${after} after contingency.`;
+  return L("Ready in time: {spare} spare, {after} after contingency.", {
+    spare: countOf(L, spare, "working day"),
+    after,
+  });
 }
 
 /** What those numbers measure, so nobody reads them as the length of the whole project. */
 export const PREPARATION_COUNT_EXPLAINED =
   "Counted from the earliest start (or from today, if that day has passed) to the day before Event Day 1, up to Go-Live Approval. The event days and the work after them (closing, survey, settlement) are not counted.";
+
+/** The same note in the language of an export (the English text is the key of the Arabic one). */
+export const preparationExplained = (L: L = ENGLISH) => L(PREPARATION_COUNT_EXPLAINED);
 
 /**
  * The note shown when the earliest start has passed: work cannot begin in the past, so everything is counted from today.

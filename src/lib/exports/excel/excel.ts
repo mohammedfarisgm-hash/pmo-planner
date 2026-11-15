@@ -1,5 +1,5 @@
 import ExcelJS from "exceljs";
-import { PREPARATION_COUNT_EXPLAINED, readyInTimeText } from "@/lib/progress/feasibility-text";
+import { preparationExplained, readyInTimeText } from "@/lib/progress/feasibility-text";
 import { safeText } from "@/lib/exports/sanitize";
 import type { ExportModel } from "@/lib/exports/model";
 import { buildTables, type CellValue, type ExportColumn } from "@/lib/exports/tables";
@@ -71,10 +71,10 @@ export async function buildWorkbook(model: ExportModel, lang: ExportLang = "en")
             m.preparation.neededWithContingencyDays,
           ],
           [L("Available before Event Day 1 (working days)"), m.preparation.availableDays],
-          ...(readyInTimeText(m.preparation)
-            ? ([[L("Ready in time"), readyInTimeText(m.preparation)]] as [string, CellValue][])
+          ...(readyInTimeText(m.preparation, L)
+            ? ([[L("Ready in time"), readyInTimeText(m.preparation, L)]] as [string, CellValue][])
             : []),
-          [L("What these count"), PREPARATION_COUNT_EXPLAINED],
+          [L("What these count"), preparationExplained(L)],
         ] as [string, CellValue][])
       : []),
     [L("Baseline finish"), m.baselineFinish],

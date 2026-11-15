@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { fixToday, resetClock } from "@/lib/clock";
 import { prisma } from "@/lib/db/prisma";
 import { createOrgUser, signupOrganization, type Actor } from "@/server/accounts";
 import { createProjectFromIntake, generatePlan, loadPlan, type IntakeInput } from "@/server/wizard";
@@ -100,6 +101,8 @@ async function schedule(
 }
 
 beforeAll(async () => {
+  // The earliest starts below are 8 and 15 November 2026: work cannot begin in the past, so the clock must be before them.
+  fixToday("2026-11-01");
   process.env.AI_DEFAULT_PROVIDER = "none"; // the built-in templates answer
   admin = await org("taa");
   adminB = await org("tab");
@@ -127,6 +130,7 @@ beforeAll(async () => {
 }, 240_000);
 
 afterAll(async () => {
+  resetClock();
   if (originalProvider === undefined) delete process.env.AI_DEFAULT_PROVIDER;
   else process.env.AI_DEFAULT_PROVIDER = originalProvider;
   for (const o of orgIds) {

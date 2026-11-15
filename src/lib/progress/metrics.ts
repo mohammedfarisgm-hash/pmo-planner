@@ -1,6 +1,7 @@
 import { addCalendarDays, workingDaysBetween, type Day, type WorkCalendar } from "@/lib/scheduler";
 import type { ProgressStatus } from "./rules";
 import { contingencyShortText, eventAtRiskText } from "./feasibility-text";
+import { ENGLISH, type L } from "@/lib/exports/lang";
 
 /**
  * Dashboard numbers. Pure; "today" is always a parameter (see `src/lib/clock.ts`), so every figure is
@@ -110,7 +111,7 @@ export interface RagResult {
  * (`MIN_PV_FOR_SPI`); for a fixed event it never decides the state (the forecast against the event and the spare days do);
  * and a project whose forecast is on its baseline is never called "off track" because of the SPI alone.
  */
-export function ragStatus(i: RagInput): RagResult {
+export function ragStatus(i: RagInput, L: L = ENGLISH): RagResult {
   const red: string[] = [];
   const amber: string[] = [];
   const forecastOnBaseline =
@@ -120,24 +121,39 @@ export function ragStatus(i: RagInput): RagResult {
   if (spiMeans && i.spi !== null) {
     const pct = Math.round(i.spi * 100);
     if (pct < i.redPct) {
-      const text = `Schedule performance is ${i.spi.toFixed(2)} (below ${(i.redPct / 100).toFixed(2)}).`;
+      const vars = { spi: i.spi.toFixed(2), limit: (i.redPct / 100).toFixed(2) };
       // The forecast is still on the baseline: behind the plan so far, but not off track.
-      if (forecastOnBaseline) amber.push(`${text} The forecast finish is still on the baseline.`);
-      else red.push(text);
+      if (forecastOnBaseline)
+        amber.push(
+          L(
+            "Schedule performance is {spi} (below {limit}). The forecast finish is still on the baseline.",
+            vars
+          )
+        );
+      else red.push(L("Schedule performance is {spi} (below {limit}).", vars));
     } else if (pct < i.amberPct)
       amber.push(
-        `Schedule performance is ${i.spi.toFixed(2)} (below ${(i.amberPct / 100).toFixed(2)}).`
+        L("Schedule performance is {spi} (below {limit}).", {
+          spi: i.spi.toFixed(2),
+          limit: (i.amberPct / 100).toFixed(2),
+        })
       );
   }
-  if ((i.eventAtRiskDays ?? 0) > 0) red.push(eventAtRiskText(i.eventAtRiskDays as number));
-  if (i.contingencyShort) amber.push(contingencyShortText(i.contingencyShort));
+  if ((i.eventAtRiskDays ?? 0) > 0) red.push(eventAtRiskText(i.eventAtRiskDays as number, L));
+  if (i.contingencyShort) amber.push(contingencyShortText(i.contingencyShort, L));
   if (i.forecastFinish && i.requestedFinish && i.forecastFinish > i.requestedFinish)
     red.push(
-      `The forecast finish ${i.forecastFinish} is after the requested finish ${i.requestedFinish}.`
+      L("The forecast finish {forecast} is after the requested finish {requested}.", {
+        forecast: i.forecastFinish,
+        requested: i.requestedFinish,
+      })
     );
   else if (i.forecastFinish && i.baselineFinish && i.forecastFinish > i.baselineFinish)
     amber.push(
-      `The forecast finish ${i.forecastFinish} is after the baseline finish ${i.baselineFinish}.`
+      L("The forecast finish {forecast} is after the baseline finish {baseline}.", {
+        forecast: i.forecastFinish,
+        baseline: i.baselineFinish,
+      })
     );
   if (red.length) return { rag: "RED", reasons: [...red, ...amber] };
   if (amber.length) return { rag: "AMBER", reasons: amber };

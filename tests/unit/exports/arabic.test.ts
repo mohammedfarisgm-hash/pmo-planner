@@ -16,6 +16,14 @@ import { CATEGORY_LABELS, LEVEL_LABELS, STATUS_LABELS, STRATEGY_LABELS } from "@
 import { COMM_FREQUENCIES } from "@/lib/comms/model";
 import { ATTITUDE_LABELS, QUADRANT_LABELS } from "@/lib/stakeholders/model";
 import { PROJECT_STATUS_LABELS } from "@/lib/labels";
+import { BLOCKER_SENTENCES } from "@/lib/exports/model";
+import { RAG_WORD } from "@/lib/exports/status-facts";
+import { DECISION_KIND_WORD } from "@/lib/exports/pptx/status-deck";
+import { FIELD_TEXT } from "@/lib/change/governance";
+import { PREPARATION_COUNT_EXPLAINED } from "@/lib/progress/feasibility-text";
+import { PROJECT_SCALE_LABELS, PROJECT_TYPES } from "@/lib/plan/project-types";
+import { UNITS_AR } from "@/lib/exports/labels-ar";
+import { countOf } from "@/lib/exports/lang";
 import { sampleModel } from "../../helpers/export-model";
 import { parsePdf } from "../../helpers/pdf-text";
 import { parsePptx } from "../../helpers/pptx-text";
@@ -35,6 +43,12 @@ describe("the Arabic dictionary and what the writers ask for", () => {
     "src/lib/exports/excel/excel.ts",
     "src/lib/exports/pdf/plan-document.tsx",
     "src/lib/exports/pptx/status-deck.ts",
+    "src/lib/progress/feasibility-text.ts",
+    "src/lib/progress/buffer.ts",
+    "src/lib/progress/metrics.ts",
+    "src/lib/exports/status-facts.ts",
+    "src/lib/exports/model.ts",
+    "src/lib/exports/change-lines.ts",
   ];
   // Every plain string passed to the labeller: L("..."), also over several lines.
   const asked = new Set<string>();
@@ -101,6 +115,35 @@ describe("the Arabic dictionary and what the writers ask for", () => {
     "keep satisfied",
     "keep informed",
     "monitor",
+    // sentences the application builds from figures: the words and the ternaries the pattern above cannot see
+    PREPARATION_COUNT_EXPLAINED,
+    "critical path",
+    "preparation path",
+    'Change request #{n} "{title}" is waiting for a decision (finish {shift}).',
+    "{count} later",
+    "{count} earlier",
+    ...Object.values(BLOCKER_SENTENCES),
+    "The plan cannot be baselined yet.",
+    'Critical risk "{title}" (score {score}) has no owner.',
+    ...Object.values(RAG_WORD),
+    "{count} later than the baseline finish",
+    "{count} earlier than the baseline finish",
+    "{count} is overdue.",
+    "{count} are overdue.",
+    "{count} later than baseline",
+    "{count} earlier than baseline",
+    ...Object.values(DECISION_KIND_WORD),
+    "gate",
+    "milestone",
+    "activity",
+    'Add {kind} "{name}" ({code})',
+    'Remove "{name}" ({code})',
+    'Add stakeholder "{name}"',
+    'Edit stakeholder "{name}": {fields}',
+    ...Object.values(FIELD_TEXT),
+    'Remove stakeholder "{name}"',
+    ...PROJECT_TYPES.map((t) => t.charAt(0) + t.slice(1).toLowerCase().replace(/_/g, " ")),
+    ...Object.values(PROJECT_SCALE_LABELS),
   ]);
 
   it("has an Arabic text for everything a writer asks for, and for every word of the code's own tables", () => {
@@ -112,6 +155,22 @@ describe("the Arabic dictionary and what the writers ask for", () => {
     const known = new Set([...asked, ...fromTables]);
     const unused = Object.keys(LABELS_AR).filter((k) => !known.has(k));
     expect(unused).toEqual([]);
+  });
+
+  it("counts: every noun a sentence counts has its Arabic shapes, each with the figure, and English adds the plural", () => {
+    for (const [noun, f] of Object.entries(UNITS_AR))
+      for (const shape of [f.one, f.two, f.few, f.many]) expect(shape, noun).toContain("{n}");
+    const ar = labeller("ar");
+    const en = labeller("en");
+    expect(countOf(en, 1, "working day")).toBe("1 working day");
+    expect(countOf(en, 3, "working day")).toBe("3 working days");
+    expect(countOf(en, 3, "activity", "activities")).toBe("3 activities");
+    // the figure is always written, so a count reads the same in both languages
+    expect(countOf(ar, 1, "working day")).toBe("1 يوم عمل");
+    expect(countOf(ar, 2, "working day")).toBe("2 يوم عمل");
+    expect(countOf(ar, 5, "working day")).toBe("5 أيام عمل");
+    expect(countOf(ar, 12, "working day")).toBe("12 يوم عمل");
+    expect(countOf(ar, 0, "working day")).toBe("0 يوم عمل");
   });
 
   it("keeps the {values} of every text the same in Arabic as in English", () => {

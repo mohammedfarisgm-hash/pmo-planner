@@ -2,6 +2,7 @@ import type { ExportModel } from "@/lib/exports/model";
 import type { Day } from "@/lib/scheduler";
 import { stripControl } from "@/lib/exports/sanitize";
 import { topOpenRisks } from "@/lib/risks/model";
+import { ENGLISH, comma, countOf, type L } from "@/lib/exports/lang";
 
 /**
  * The facts a status report is written from, and the no-AI wording of it. Pure.
@@ -82,14 +83,15 @@ export function statusFacts(m: ExportModel): StatusFacts {
   };
 }
 
-const RAG_WORD = { GREEN: "on track", AMBER: "at risk", RED: "off track" } as const;
+export const RAG_WORD = { GREEN: "on track", AMBER: "at risk", RED: "off track" } as const;
 
-const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
-
-function varianceText(v: number | null): string {
+function varianceText(v: number | null, L: L): string {
   if (v === null) return "";
-  if (v === 0) return "on the baseline finish";
-  return `${plural(Math.abs(v), "working day")} ${v > 0 ? "later" : "earlier"} than the baseline finish`;
+  if (v === 0) return L("on the baseline finish");
+  return L(
+    v > 0 ? "{count} later than the baseline finish" : "{count} earlier than the baseline finish",
+    { count: countOf(L, Math.abs(v), "working day") }
+  );
 }
 
 /** What the deck says when no AI is configured, or when its answer is not usable: only the facts, in plain sentences. */
@@ -100,50 +102,90 @@ export interface DeckText {
   nextSteps: string[];
 }
 
-export function templateStatusText(f: StatusFacts): DeckText {
-  const state = f.rag ? RAG_WORD[f.rag] : f.baselineVersion ? "baselined" : "still being planned";
-  const headline = `${f.project} is ${state}`;
-  const parts: string[] = [`${f.project} is ${f.overallPercent}% complete.`];
+export function templateStatusText(f: StatusFacts, L: L = ENGLISH): DeckText {
+  const state = f.rag
+    ? L(RAG_WORD[f.rag])
+    : f.baselineVersion
+      ? L("baselined")
+      : L("still being planned");
+  const headline = L("{project} is {state}", { project: f.project, state });
+  const parts: string[] = [
+    L("{project} is {n}% complete.", { project: f.project, n: f.overallPercent }),
+  ];
   if (f.forecastFinish)
     parts.push(
-      `The forecast finish is ${f.forecastFinish}${f.finishVarianceDays !== null ? `, ${varianceText(f.finishVarianceDays)}` : ""}.`
+      f.finishVarianceDays !== null
+        ? L("The forecast finish is {date}, {variance}.", {
+            date: f.forecastFinish,
+            variance: varianceText(f.finishVarianceDays, L),
+          })
+        : L("The forecast finish is {date}.", { date: f.forecastFinish })
     );
-  if (f.requestedFinish) parts.push(`The requested finish is ${f.requestedFinish}.`);
-  if (f.spi !== null) parts.push(`The Schedule Performance Index is ${f.spi.toFixed(2)}.`);
+  if (f.requestedFinish)
+    parts.push(L("The requested finish is {date}.", { date: f.requestedFinish }));
+  if (f.spi !== null)
+    parts.push(L("The Schedule Performance Index is {spi}.", { spi: f.spi.toFixed(2) }));
   if (f.overdueCount > 0)
     parts.push(
-      `${plural(f.overdueCount, "activity", "activities")} ${f.overdueCount === 1 ? "is" : "are"} overdue.`
+      L(f.overdueCount === 1 ? "{count} is overdue." : "{count} are overdue.", {
+        count: countOf(L, f.overdueCount, "activity", "activities"),
+      })
     );
   const highlights: string[] = [];
   const done = f.workstreams.filter((w) => w.percentComplete >= 100);
   if (done.length)
     highlights.push(
-      `${plural(done.length, "workstream")} complete: ${done.map((w) => w.name).join(", ")}.`
+      L("{count} complete: {names}.", {
+        count: countOf(L, done.length, "workstream"),
+        names: done.map((w) => w.name).join(comma(L)),
+      })
     );
   const lead = [...f.workstreams].sort((a, b) => b.percentComplete - a.percentComplete)[0];
   if (lead && lead.percentComplete > 0 && lead.percentComplete < 100)
-    highlights.push(`${lead.name} leads at ${lead.percentComplete}% complete.`);
+    highlights.push(
+      L("{name} leads at {n}% complete.", { name: lead.name, n: lead.percentComplete })
+    );
   if (f.changeRequests.approved > 0)
-    highlights.push(`${plural(f.changeRequests.approved, "change request")} approved so far.`);
+    highlights.push(
+      L("{count} approved so far.", {
+        count: countOf(L, f.changeRequests.approved, "change request"),
+      })
+    );
   for (const r of f.ragReasons.slice(0, 2)) highlights.push(r);
   if (highlights.length < 2)
     highlights.push(
-      `Baseline version ${f.baselineVersion ?? "none yet"} is the reference for this report.`
+      L("Baseline version {v} is the reference for this report.", {
+        v: f.baselineVersion ?? L("none yet"),
+      })
     );
-  if (f.riskRegister.total === 0) highlights.push("The risk register is empty.");
+  if (f.riskRegister.total === 0) highlights.push(L("The risk register is empty."));
   const nextSteps: string[] = [];
   for (const m of f.upcomingMilestones.slice(0, 3))
-    nextSteps.push(`Reach ${m.code} ${m.name}${m.date ? ` by ${m.date}` : ""}.`);
+    nextSteps.push(
+      !m.date
+        ? L("Reach {code} {name}.", { code: m.code, name: m.name })
+        : m.date < f.exportDate
+          ? L("Reach {code} {name} (overdue since {date}).", {
+              code: m.code,
+              name: m.name,
+              date: m.date,
+            })
+          : L("Reach {code} {name} by {date}.", { code: m.code, name: m.name, date: m.date })
+    );
   if (f.decisions.length)
     nextSteps.push(
-      `Take the ${plural(f.decisions.length, "decision")} listed on the previous slide.`
+      L("Take the {count} listed on the previous slide.", {
+        count: countOf(L, f.decisions.length, "decision"),
+      })
     );
   if (f.overdueCount > 0)
     nextSteps.push(
-      `Clear the ${plural(f.overdueCount, "overdue activity", "overdue activities")}.`
+      L("Clear the {count}.", {
+        count: countOf(L, f.overdueCount, "overdue activity", "overdue activities"),
+      })
     );
   while (nextSteps.length < 2)
-    nextSteps.push("Keep progress updates current so the forecast stays reliable.");
+    nextSteps.push(L("Keep progress updates current so the forecast stays reliable."));
   return {
     headline,
     summary: parts.join(" "),

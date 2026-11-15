@@ -3,6 +3,7 @@ import {
   earnedValue,
   ragStatus,
   type EarnedValue,
+  type RagInput,
   type RagResult,
   type TrackedActivity,
 } from "@/lib/progress/metrics";
@@ -81,23 +82,23 @@ export interface HealthInput {
 export interface Health {
   ev: EarnedValue;
   rag: RagResult;
+  /** What the RAG rules were given: an export re-runs them with its own language (`ragStatus(input, L)`). */
+  ragInput: RagInput;
 }
 
 export function healthOf(i: HealthInput): Health {
   const ev = earnedValue(i.tracked, i.calendar, i.today);
-  return {
-    ev,
-    rag: ragStatus({
-      spi: ev.spi,
-      pv: ev.pv,
-      fixedEvent: i.fixedEvent,
-      forecastFinish: i.forecastFinish,
-      baselineFinish: i.baselineFinish,
-      requestedFinish: i.requestedFinish,
-      amberPct: i.amberPct,
-      redPct: i.redPct,
-      eventAtRiskDays: i.eventAtRiskDays,
-      contingencyShort: i.contingencyShort,
-    }),
+  const ragInput: RagInput = {
+    spi: ev.spi,
+    pv: ev.pv,
+    fixedEvent: i.fixedEvent,
+    forecastFinish: i.forecastFinish,
+    baselineFinish: i.baselineFinish,
+    requestedFinish: i.requestedFinish,
+    amberPct: i.amberPct,
+    redPct: i.redPct,
+    eventAtRiskDays: i.eventAtRiskDays,
+    contingencyShort: i.contingencyShort,
   };
+  return { ev, rag: ragStatus(ragInput), ragInput };
 }
