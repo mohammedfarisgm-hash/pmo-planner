@@ -10,6 +10,7 @@ import {
 import { loadProjectAccess } from "@/server/projects";
 import { loadEditable, loadPlan, savePlan } from "@/server/wizard";
 import { writePlanned } from "@/server/schedule-write";
+import { alignGateRaci } from "@/server/gate-raci";
 import type { Actor } from "@/server/accounts";
 import { todayDay } from "@/lib/clock";
 import { renumber } from "@/lib/plan/ops";
@@ -914,6 +915,8 @@ export async function commitSchedule(actor: Actor, projectId: string): Promise<S
       tx
     );
   });
+  // A gate's approver is its Accountable person: a matrix made before the approvers were chosen is brought in line.
+  if (gateSuggestions.size > 0) await alignGateRaci(actor, projectId, "gate-approver");
   return { ...view, hasSavedSchedule: true };
 }
 
@@ -1124,6 +1127,8 @@ export async function setGateApprover(
       tx
     );
   });
+  // The approver is the gate's Accountable person in the RACI too (when the matrix already covers the gate).
+  if (stakeholderId !== null) await alignGateRaci(actor, project.id, "gate-approver");
 }
 
 /**

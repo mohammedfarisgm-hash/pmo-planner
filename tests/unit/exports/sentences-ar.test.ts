@@ -19,7 +19,7 @@ import {
 import { statusFacts, templateStatusText, type StatusFacts } from "@/lib/exports/status-facts";
 import { labeller, type L } from "@/lib/exports/lang";
 import { sampleModel } from "../../helpers/export-model";
-import { leftoverEnglish } from "../../helpers/export-text";
+import { arabicFigures, leftoverEnglish } from "../../helpers/export-text";
 
 /**
  * Every sentence the application builds from figures, in English (exactly what it always said) and in Arabic (the same
@@ -28,8 +28,8 @@ import { leftoverEnglish } from "../../helpers/export-text";
 const EN = labeller("en");
 const AR = labeller("ar");
 const both = (f: (L: L) => string) => ({ en: f(EN), ar: f(AR) });
-const figures = (t: string) =>
-  (t.replace(/Event Day 1/g, "").match(/\d+(?:[-.:]\d+)*/g) ?? []).join(" ");
+// Arabic writes one and two as words ("يوم عمل واحد", "يوما عمل"): they are read back as 1 and 2.
+const figures = arabicFigures;
 const NAMES = [
   "Annual Conference 2027",
   "Charter Sign-off",

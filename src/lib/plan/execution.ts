@@ -1,6 +1,7 @@
 import { afterGoLive } from "@/lib/scheduler/event";
 import { findCycle } from "./graph";
 import { newId, renumber } from "./ops";
+import { reduceTransitive } from "./reduce";
 import { ensureStandardItems, GATE_KEYS } from "./standard";
 import type { Plan, PlanActivity } from "./types";
 
@@ -35,6 +36,9 @@ export interface ExecutionSync {
 }
 
 const EXECUTE_DAY = /^execute\s+day\s+(\d{1,2})\b/i;
+
+/** The words of one execution day for day `n`: "Event day 1 delivered" becomes "Event day 3 delivered". */
+const dayText = (text: string, n: number) => text.replace(/(\bday\s+)\d{1,2}\b/gi, `$1${n}`);
 
 /**
  * Recognises the execution days a model wrote itself ("Execute Day 1", "Execute Day 2", ... after Go-Live Approval) and
@@ -175,31 +179,64 @@ export function syncExecutionActivities(
       };
       plan = { ...plan, workstreams: [...plan.workstreams, ws] };
     }
+    // A day that is added is one more of the days the plan already has: the same owner, place and links as its first
+    // execution day (Execute Day 1 when there is one), not a stranger owned by the Project Manager at the end of the list.
+    const kept = marked
+      .filter((a) => !drop.has(a.id))
+      .sort((x, y) => (x.eventDay as number) - (y.eventDay as number));
+    const model = kept[0] ?? null;
     const fresh: PlanActivity[] = missing.map((n) => ({
       id: newId(),
-      workstreamId: ws!.id,
-      parentId: null,
+      workstreamId: model?.workstreamId ?? ws!.id,
+      parentId: model?.parentId ?? null,
       wbsCode: "",
       name: name(n),
-      description: "Runs on this day of the event, whatever day of the week it falls on.",
-      deliverable: "",
+      description: model
+        ? dayText(model.description, n)
+        : "Runs on this day of the event, whatever day of the week it falls on.",
+      deliverable: model ? dayText(model.deliverable, n) : "",
       processGroup: "EXECUTING",
       durationO: 1,
       durationM: 1,
       durationP: 1,
-      effortHours: null,
-      ownerRole: "Project Manager",
+      effortHours: model?.effortHours ?? null,
+      ownerRole: model?.ownerRole.trim() ? model.ownerRole : "Project Manager",
       isMilestone: false,
       isGate: false,
       standardKey: null,
-      dependencies: [{ predecessorId: goLive.id, type: "FS", lagDays: 0 }],
+      dependencies: model
+        ? model.dependencies.map((d) => ({ ...d }))
+        : [{ predecessorId: goLive.id, type: "FS", lagDays: 0 }],
       eventDay: n,
     }));
-    plan = { ...plan, activities: [...plan.activities, ...fresh] };
+    // Right after the last execution day the plan has, so the days are numbered together (6.2, 6.3, 6.4), not after
+    // the tear-down and the closing work.
+    const lastKept = Math.max(
+      -1,
+      ...kept.map((k) => plan.activities.findIndex((a) => a.id === k.id))
+    );
+    plan = {
+      ...plan,
+      activities:
+        lastKept >= 0
+          ? [
+              ...plan.activities.slice(0, lastKept + 1),
+              ...fresh,
+              ...plan.activities.slice(lastKept + 1),
+            ]
+          : [...plan.activities, ...fresh],
+    };
     added.push(...fresh.map((a) => a.name));
   }
-  // The closing items wait for the delivery; also renumbers.
+  // The closing items wait for the delivery; also renumbers. `ensureStandardItems` wires every gate again to all the work
+  // before it: of the links it has just ADDED, the ones that only repeat what other links already say are dropped again
+  // (a plan built by a model or a template was tidied when it was built; without this every change of the event's length
+  // brought the redundant links back). A link the plan already had is never taken away.
+  const had = new Set(
+    input.activities.flatMap((a) => a.dependencies.map((d) => `${a.id}|${d.predecessorId}`))
+  );
   plan = renumber(ensureStandardItems(normalizeExecutionLinks(plan)));
+  plan = reduceTransitive(plan, { only: (s, p) => !had.has(`${s}|${p}`) }).plan;
   return {
     plan,
     added,

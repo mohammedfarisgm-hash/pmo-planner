@@ -42,6 +42,7 @@ export async function pdfTexts(body: Buffer | Uint8Array): Promise<string[]> {
 }
 
 import type { ExportModel } from "@/lib/exports/model";
+import { UNITS_AR } from "@/lib/exports/labels-ar";
 
 /**
  * The text of an export model that a person (or a built-in plan or template) WROTE: it stays as written in an Arabic export.
@@ -120,4 +121,27 @@ export function leftoverEnglish(text: string, authored: readonly string[]): stri
     "Excel",
   ]);
   return (t.match(/[A-Za-z][A-Za-z'’-]+/g) ?? []).filter((w) => !KEEP.has(w));
+}
+
+/**
+ * The figures of a sentence, in order, with Arabic's counted words read back as numbers: "يوم عمل واحد" is 1 and
+ * "يوما عمل" is 2 (Arabic writes one and two as words, `UNITS_AR`). "Event Day 1" is a name, not a figure. Used to check
+ * that an Arabic sentence states the same figures and dates as the English one.
+ */
+export function arabicFigures(text: string): string {
+  const t = countsAsDigits(text.replace(/Event Day 1/g, ""));
+  return (t.match(/\d+(?:[-.:]\d+)*/g) ?? []).join(" ");
+}
+
+/** The text with Arabic's counted words for one and two written as the digits 1 and 2. */
+export function countsAsDigits(text: string): string {
+  let t = text;
+  const forms = Object.values(UNITS_AR).flatMap((f) => [
+    [f.one, "1"],
+    [f.two, "2"],
+  ]);
+  // longest first, so a shape that contains another is read whole
+  for (const [words, digit] of forms.sort((x, y) => y[0].length - x[0].length))
+    t = t.split(words).join(` ${digit} `);
+  return t;
 }

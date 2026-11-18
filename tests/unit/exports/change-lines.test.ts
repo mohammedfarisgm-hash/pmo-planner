@@ -8,7 +8,7 @@ import { templatePlan } from "@/lib/plan/templates";
 import { defaultRaciFor } from "@/lib/raci/model";
 import { quadrantFor, type StakeholderRowInput } from "@/lib/stakeholders/model";
 import type { Plan } from "@/lib/plan/types";
-import { leftoverEnglish } from "../../helpers/export-text";
+import { countsAsDigits, leftoverEnglish } from "../../helpers/export-text";
 
 /**
  * The lines that describe a change request are written in English when the request is raised and stored with it. An Arabic
@@ -256,7 +256,8 @@ describe("the lines that describe a change request", () => {
     expect(out).not.toBe(line);
     expect(out).toMatch(/[ء-ي]/);
     // every figure, code, link type and name is still there, in the same order of appearance of the figures
-    const figures = (t: string) => (t.match(/[+-]?\d+(?:\.\d+)*/g) ?? []).join(" ");
+    // (Arabic writes one and two as words: "رابط واحد", "يوما عمل"; they are read back as 1 and 2)
+    const figures = (t: string) => (countsAsDigits(t).match(/[+-]?\d+(?:\.\d+)*/g) ?? []).join(" ");
     expect(figures(out)).toBe(figures(line));
     for (const quoted of line.match(/"[^"]*"/g) ?? []) expect(out).toContain(quoted);
     for (const type of line.match(/\((FS|SS|FF|SF)\b/g) ?? []) expect(out).toContain(type);

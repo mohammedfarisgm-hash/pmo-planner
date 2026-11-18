@@ -153,8 +153,9 @@ export async function addMissingOwnerRoles(actor: Actor, projectId: string) {
       name: role,
       roleTitle: p.roleTitle,
       isExternal: false,
-      power: 3,
-      interest: 4,
+      // A working role sits at 3 / 4; a role with a place of its own (the Steering Committee: 5 / 4) says so.
+      power: p.power ?? 3,
+      interest: p.interest ?? 4,
       attitude: "NEUTRAL" as const,
       concerns: p.concerns,
       engagementStrategy: p.engagementStrategy,

@@ -79,7 +79,7 @@ export const DEFAULT_ROLES: DefaultRole[] = [
   },
   {
     name: "Steering Committee",
-    role: "Governs scope, risk and key decisions",
+    role: "Oversees the project and approves key decisions",
     external: false,
     power: 5,
     interest: 4,

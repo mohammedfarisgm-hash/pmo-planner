@@ -15,6 +15,7 @@ import {
 } from "@/server/wizard";
 import { saveStakeholders } from "@/server/stakeholders";
 import { fillRaciGaps, saveComms, saveRaci, saveRisks } from "@/server/governance";
+import { alignGateRaci } from "@/server/gate-raci";
 import { setGateApprover } from "@/server/schedule";
 import { loadTemplateContent } from "@/server/templates";
 import { instantiateTemplate } from "@/lib/templates/copy";
@@ -114,6 +115,8 @@ export async function applyTemplateToProject(
       );
     // Work the template's RACI does not cover (added by tailoring, or a PMBOK item it lacked) gets the default roles.
     await fillRaciGaps(actor, project.id, "template");
+    // A template's matrix may name another Accountable person for a gate than the approver found for it here.
+    await alignGateRaci(actor, project.id, "template");
     if (drafts.comms.length > 0)
       await saveComms(
         actor,

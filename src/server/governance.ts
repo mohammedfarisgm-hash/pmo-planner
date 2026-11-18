@@ -345,9 +345,25 @@ export async function fillRaciGaps(actor: Actor, projectId: string, via: string)
   const covered = new Set(cells.map((c) => c.activityId));
   const todo = items.filter((i) => !covered.has(i.id));
   if (todo.length === 0) return { added: 0 };
-  const done = completeRaci(todo, stakeholders, []);
-  await syncRaci(actor, project.id, [...cells, ...done.cells], via);
-  return { added: done.cells.length };
+  // A day of the event that is new takes the responsibilities of the days the plan already has (Execute Day 1 when it has
+  // one): the same people run every day of the event. Other work gets the deterministic default.
+  const modelDay = items
+    .filter((i) => i.eventDay && covered.has(i.id))
+    .sort((x, y) => (x.eventDay as number) - (y.eventDay as number))[0];
+  const copied: RaciCell[] = [];
+  const rest: typeof todo = [];
+  for (const item of todo) {
+    if (item.eventDay && modelDay)
+      copied.push(
+        ...cells
+          .filter((c) => c.activityId === modelDay.id)
+          .map((c) => ({ ...c, activityId: item.id }))
+      );
+    else rest.push(item);
+  }
+  const done = completeRaci(rest, stakeholders, []);
+  await syncRaci(actor, project.id, [...cells, ...copied, ...done.cells], via);
+  return { added: copied.length + done.cells.length };
 }
 
 /**

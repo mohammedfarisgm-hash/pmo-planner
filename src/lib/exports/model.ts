@@ -84,6 +84,8 @@ export interface ExportMeta {
 export interface ExportCalendar {
   weekendDays: number[];
   holidays: Day[];
+  /** What each holiday or blackout day is called, by day (MS Project names its calendar exceptions with it). */
+  holidayNames?: Record<Day, string>;
 }
 
 export interface ExportActivity {
@@ -273,6 +275,8 @@ export interface RawExportInputs {
   };
   organization: { name: string; logoUrl: string | null };
   exportDate: Day;
+  /** The names of the calendar's holidays and the project's blackout days, by day. */
+  holidayNames?: Record<Day, string>;
   /** The language the model's own sentences are written in (default English). */
   lang?: ExportLang;
   tracking: TrackingView;
@@ -682,7 +686,11 @@ export function assembleExportModel(i: RawExportInputs): ExportModel {
       spi: t.metrics.spi,
       overallPercent: t.metrics.overallPercent,
     },
-    calendar: { weekendDays: t.weekendDays, holidays: t.holidayDates },
+    calendar: {
+      weekendDays: t.weekendDays,
+      holidays: t.holidayDates,
+      holidayNames: i.holidayNames ?? {},
+    },
     workstreams: t.workstreams.map((w) => ({ ...w, description: wsText.get(w.id) ?? "" })),
     activities,
     stakeholders: i.stakeholders.map((s) => ({ ...s, contactEmail: s.contactEmail ?? "" })),

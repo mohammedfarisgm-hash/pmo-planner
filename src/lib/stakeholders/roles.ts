@@ -64,6 +64,9 @@ export interface RoleProfile {
   roleTitle: string;
   concerns: string;
   engagementStrategy: string;
+  /** Where the role sits on the power/interest grid when it is not the usual 3 / 4 of a working role. */
+  power?: number;
+  interest?: number;
 }
 
 const PROFILES: Record<string, RoleProfile> = {
@@ -163,6 +166,306 @@ const PROFILES: Record<string, RoleProfile> = {
       "Brief and prepare them before the first session; agree materials and timing.",
   },
 };
+
+/**
+ * The other owner roles the built-in plans name. Without an entry a role fell back to the sentence made from its name
+ * ("Owns the steering committee work in the plan and reports progress to the Project Manager"), which is wrong for a body
+ * that oversees the project, and says nothing for the rest. `tests/unit/stakeholders/owner-role-profiles.test.ts` checks that
+ * every owner role of every built-in plan has words of its own.
+ */
+const p = (
+  roleTitle: string,
+  concerns: string,
+  engagementStrategy: string,
+  power?: number,
+  interest?: number
+): RoleProfile => ({ roleTitle, concerns, engagementStrategy, power, interest });
+
+const MORE_PROFILES: [string, RoleProfile][] = [
+  [
+    "Steering Committee",
+    p(
+      "Oversees the project and approves key decisions",
+      "Governance, key decisions and risk exposure",
+      "Monthly steering meeting with a one-page status and a clear decision list.",
+      5,
+      4
+    ),
+  ],
+  [
+    "Project Sponsor",
+    p(
+      "Owns the business case and funds the project",
+      "Delivery against the business case, budget and timeline",
+      "Weekly check-in; involve in every gate decision and change request.",
+      5,
+      5
+    ),
+  ],
+  [
+    "Project Manager",
+    p(
+      "Plans and delivers the project",
+      "Delivering on time, within scope and budget",
+      "Runs the project day to day.",
+      4,
+      5
+    ),
+  ],
+  [
+    "Procurement",
+    p(
+      "Runs vendor selection and contracts",
+      "Vendor selection, contract terms and lead times",
+      "Share the vendor needs list early so lead times are planned, not rushed."
+    ),
+  ],
+  [
+    "Legal & Compliance",
+    p(
+      "Reviews contracts and compliance obligations",
+      "Contract risk and regulatory or policy compliance",
+      "Book review time in the schedule; send contracts with context, not at the last minute.",
+      4,
+      2
+    ),
+  ],
+  [
+    "IT / Security",
+    p(
+      "Provides and secures the systems the project depends on",
+      "Security, integrations, access and system capacity",
+      "Involve at design time; agree environments, access and security reviews in the plan.",
+      4,
+      3
+    ),
+  ],
+  [
+    "Product Manager",
+    p(
+      "Owns the product, its scope and its launch decisions",
+      "Product readiness, positioning and what is promised to customers",
+      "Weekly product review; agree launch criteria and scope changes together.",
+      4,
+      5
+    ),
+  ],
+  [
+    "Communications Lead",
+    p(
+      "Plans and writes the project's communications",
+      "Clear, timely and approved messages for each audience",
+      "Agree the message calendar and the approval path; weekly check-in."
+    ),
+  ],
+  [
+    "Customer Service Lead",
+    p(
+      "Prepares the customer service team for the change",
+      "Readiness of the team, expected contact volumes and answers to customer questions",
+      "Share what changes for customers early; agree briefing and escalation routes."
+    ),
+  ],
+  [
+    "Marketing Analyst",
+    p(
+      "Measures campaign results and audience response",
+      "Reliable tracking, clear targets and timely data",
+      "Agree the measures up front; share results every week.",
+      2,
+      4
+    ),
+  ],
+  [
+    "Digital Marketing Lead",
+    p(
+      "Runs the digital channels and paid campaigns",
+      "Channel budgets, creative deadlines and campaign performance",
+      "Weekly performance review; agree changes to spend and creative quickly."
+    ),
+  ],
+  [
+    "Media Planner",
+    p(
+      "Plans and books the media for the campaign",
+      "Booking deadlines, budgets and audience reach",
+      "Confirm the media plan and booking dates early; weekly check on delivery.",
+      2,
+      4
+    ),
+  ],
+  [
+    "Business Analyst",
+    p(
+      "Gathers and documents the requirements",
+      "Clear requirements, access to the right people and agreed priorities",
+      "Weekly requirements review; confirm sign-off of each set of requirements."
+    ),
+  ],
+  [
+    "Solution Architect",
+    p(
+      "Designs the solution and how its parts fit together",
+      "A sound design, technical risks and decisions made in time",
+      "Design reviews at each stage; raise technical decisions with options."
+    ),
+  ],
+  [
+    "Integration Engineer",
+    p(
+      "Builds and tests the integrations between systems",
+      "Stable interfaces, test environments and data from other systems",
+      "Weekly integration check; one shared list of interfaces and their status.",
+      2,
+      4
+    ),
+  ],
+  [
+    "Data Lead",
+    p(
+      "Owns data migration, quality and reporting",
+      "Data quality, migration rehearsals and cut-over timing",
+      "Agree migration rehearsals in the plan; report data issues weekly."
+    ),
+  ],
+  [
+    "Business Lead",
+    p(
+      "Represents the business area that will use the outcome",
+      "That the outcome fits how the business works, and the readiness of its people",
+      "Weekly check-in; involve in design decisions and acceptance.",
+      4,
+      4
+    ),
+  ],
+  [
+    "Training Lead",
+    p(
+      "Plans and delivers the training for the people affected",
+      "Training content, dates and attendance",
+      "Agree the training plan early; report readiness before go-live."
+    ),
+  ],
+  [
+    "Transformation Lead",
+    p(
+      "Leads the transformation across its workstreams",
+      "Benefits, the pace of change and alignment between workstreams",
+      "Weekly programme review; escalate conflicts between workstreams early.",
+      4,
+      5
+    ),
+  ],
+  [
+    "PMO Lead",
+    p(
+      "Sets the project standards and reports across the portfolio",
+      "Consistent reporting, governance and use of the method",
+      "Share status in the standard format; involve in gate reviews."
+    ),
+  ],
+  [
+    "Enterprise Architect",
+    p(
+      "Keeps the solution in line with the organisation's architecture",
+      "Fit with standards, reuse and long-term cost",
+      "Architecture review at design stage; agree exceptions in writing.",
+      4,
+      3
+    ),
+  ],
+  [
+    "Process Owner",
+    p(
+      "Owns the process being changed and its results",
+      "Process performance, the people who run it and a controlled change",
+      "Involve in every design decision; agree the measures of success.",
+      4,
+      5
+    ),
+  ],
+  [
+    "Process Analyst",
+    p(
+      "Maps and measures the process and its improvements",
+      "Access to data and to the people who run the process",
+      "Weekly working session; share findings as they come.",
+      2,
+      4
+    ),
+  ],
+  [
+    "Business Owner",
+    p(
+      "Owns the business outcome and accepts the result",
+      "Benefits delivered, cost and disruption to operations",
+      "Fortnightly review; involve in acceptance and go-live decisions.",
+      5,
+      4
+    ),
+  ],
+  [
+    "Evaluation Panel",
+    p(
+      "Evaluates the bids and recommends the supplier",
+      "A fair, documented evaluation against agreed criteria",
+      "Brief on criteria and scoring before bids arrive; book evaluation time in advance.",
+      4,
+      3
+    ),
+  ],
+  [
+    "Architect / Designer",
+    p(
+      "Designs the space and produces the drawings",
+      "A clear brief, timely approvals and design changes under control",
+      "Design reviews at each stage; confirm changes and approvals in writing."
+    ),
+  ],
+  [
+    "Engineer",
+    p(
+      "Designs and checks the technical and building services",
+      "Technical requirements, coordination with the design and site access",
+      "Coordinate through design reviews; confirm technical decisions in writing.",
+      3,
+      3
+    ),
+  ],
+  [
+    "Quantity Surveyor",
+    p(
+      "Estimates and controls the cost of the works",
+      "Accurate quantities, variations and payment valuations",
+      "Monthly cost report; agree every variation before the work is done."
+    ),
+  ],
+  [
+    "Instructional Designer",
+    p(
+      "Designs the learning content and materials",
+      "Clear learning outcomes, time from subject experts and review rounds",
+      "Agree outcomes and review rounds up front; weekly content check-in.",
+      2,
+      4
+    ),
+  ],
+  [
+    "Learning Coordinator",
+    p(
+      "Organises sessions, rooms, invitations and attendance",
+      "Dates, rooms or platforms and participant lists",
+      "Weekly logistics check; confirm each session a week ahead.",
+      2,
+      4
+    ),
+  ],
+];
+for (const [name, profile] of MORE_PROFILES) PROFILES[roleKey(name)] ??= profile;
+
+/** True when the words of a profile are the fallback made from the role's name (no entry of its own). */
+export const isGenericProfile = (profile: RoleProfile) =>
+  /reports progress to the Project Manager$/.test(profile.roleTitle);
 
 /**
  * A profile for a role the plan names but the register lacks. Known roles have their own words; any other gets a

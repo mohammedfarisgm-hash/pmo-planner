@@ -83,6 +83,20 @@ export async function loadExportModel(
         select: { name: true, logoUrl: true },
       }),
     ]);
+  // The names of the non-working days (the tracking view only needs their dates).
+  const calendars = await prisma.calendar.findMany({
+    where: { organizationId: actor.organizationId },
+    orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+    select: { id: true },
+  });
+  const calendarId = (calendars.find((c) => c.id === project.calendarId) ?? calendars[0])?.id;
+  const holidayRows = calendarId
+    ? await prisma.holiday.findMany({
+        where: { calendarId, OR: [{ projectId: null }, { projectId: project.id }] },
+        select: { date: true, name: true },
+      })
+    : [];
+  const holidayNames = Object.fromEntries(holidayRows.map((h) => [toDay(h.date), h.name]));
   const owner = await prisma.user.findUniqueOrThrow({
     where: { id: project.ownerId },
     select: { name: true },
@@ -106,6 +120,7 @@ export async function loadExportModel(
     },
     organization: org,
     exportDate: todayDay(),
+    holidayNames,
     lang,
     tracking,
     plan,

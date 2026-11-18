@@ -250,7 +250,7 @@ export const LABELS_AR: Record<string, string> = {
   "RACI matrix": "مصفوفة RACI",
   "RACI matrix (continued)": "مصفوفة RACI (تابع)",
   "R responsible, A accountable (one per activity), C consulted, I informed.":
-    "R مسؤول عن التنفيذ، A مسؤول أمام الجهة (واحد لكل نشاط)، C يُستشار، I يُبلَّغ.",
+    "R مسؤول عن التنفيذ، A المُساءَل (واحد لكل نشاط)، C يُستشار، I يُبلَّغ.",
   "Risk register": "سجل المخاطر",
   L: "ح",
   I: "أ",
@@ -352,7 +352,7 @@ export const LABELS_AR: Record<string, string> = {
   "Baseline blocker: {message}": "عائق أمام خط الأساس: {message}",
   "The plan has errors that must be fixed.": "في الخطة أخطاء يجب إصلاحها.",
   "The RACI matrix has gaps: every activity needs one accountable person and at least one responsible person.":
-    "في مصفوفة RACI نواقص: يحتاج كل نشاط إلى شخص واحد مسؤول أمام الجهة وإلى شخص واحد على الأقل مسؤول عن التنفيذ.",
+    "في مصفوفة RACI نواقص: يحتاج كل نشاط إلى شخص واحد مُساءَل وإلى شخص واحد على الأقل مسؤول عن التنفيذ.",
   "An approval gate has no approver chosen.": "لم يُحدد معتمِد لإحدى بوابات الاعتماد.",
   "There is no schedule yet.": "لا يوجد جدول زمني بعد.",
   "The schedule has a conflict that must be resolved.": "في الجدول الزمني تعارض يجب حله.",
@@ -494,31 +494,34 @@ export const MONTHS_AR = [
 ] as const;
 
 /**
- * A count with its noun, for `countOf` (lang.ts): the shapes of Arabic (one, two, three to ten, eleven and more).
+ * A count with its noun, for `countOf` (lang.ts), in the shapes Arabic grammar asks for: ONE and TWO are words (the noun
+ * with "واحد", and the dual), three to ten take the plural, eleven and more the singular. So "1 working day" is
+ * "يوم عمل واحد" and "2 working days" is "يوما عمل": the figure is in the words, not in digits (tests read them back as 1
+ * and 2 when they compare the figures of the two languages: `arabicFigures` in tests/helpers/export-text.ts).
  * DRAFTED ARABIC: needs native review.
  */
 export const UNITS_AR: Record<string, { one: string; two: string; few: string; many: string }> = {
   "working day": {
-    one: "{n} يوم عمل",
-    two: "{n} يوم عمل",
+    one: "يوم عمل واحد",
+    two: "يوما عمل",
     few: "{n} أيام عمل",
     many: "{n} يوم عمل",
   },
-  activity: { one: "{n} نشاط", two: "{n} نشاط", few: "{n} أنشطة", many: "{n} نشاطاً" },
+  activity: { one: "نشاط واحد", two: "نشاطان", few: "{n} أنشطة", many: "{n} نشاطاً" },
   workstream: {
-    one: "{n} مسار عمل",
-    two: "{n} مسار عمل",
+    one: "مسار عمل واحد",
+    two: "مسارا عمل",
     few: "{n} مسارات عمل",
-    many: "{n} مساراً",
+    many: "{n} مسار عمل",
   },
   "change request": {
-    one: "{n} طلب تغيير",
-    two: "{n} طلب تغيير",
+    one: "طلب تغيير واحد",
+    two: "طلبا تغيير",
     few: "{n} طلبات تغيير",
     many: "{n} طلب تغيير",
   },
-  decision: { one: "{n} قرار", two: "{n} قرار", few: "{n} قرارات", many: "{n} قراراً" },
-  link: { one: "{n} رابط", two: "{n} رابط", few: "{n} روابط", many: "{n} رابطاً" },
-  error: { one: "{n} خطأ", two: "{n} خطأ", few: "{n} أخطاء", many: "{n} خطأً" },
-  "overdue activity": { one: "{n} نشاط", two: "{n} نشاط", few: "{n} أنشطة", many: "{n} نشاطاً" },
+  decision: { one: "قرار واحد", two: "قراران", few: "{n} قرارات", many: "{n} قراراً" },
+  link: { one: "رابط واحد", two: "رابطان", few: "{n} روابط", many: "{n} رابطاً" },
+  error: { one: "خطأ واحد", two: "خطآن", few: "{n} أخطاء", many: "{n} خطأً" },
+  "overdue activity": { one: "نشاط واحد", two: "نشاطان", few: "{n} أنشطة", many: "{n} نشاطاً" },
 };

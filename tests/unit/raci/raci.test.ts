@@ -1,8 +1,11 @@
 import { describe, expect, it } from "vitest";
 import {
+  alignGateAccountable,
   completeRaci,
   dedupeCells,
   defaultRaciFor,
+  isAccountableRole,
+  isResponsibleRole,
   nextRole,
   roleOf,
   setRole,
@@ -29,6 +32,13 @@ const STAKEHOLDERS = [
   st("mkt", "Marketing & Communications", "KEEP_INFORMED"),
   st("legal", "Legal & Compliance", "MONITOR"),
 ];
+/** In the application a gate's approver is always in the register (it is cleared when that stakeholder is removed). */
+const inRegister = (items: RaciWorkItem[], register: { id: string }[]): RaciWorkItem[] =>
+  items.map((i) =>
+    register.some((s) => s.id === i.approverStakeholderId)
+      ? i
+      : { ...i, approverStakeholderId: null }
+  );
 const item = (id: string, over: Partial<RaciWorkItem> = {}): RaciWorkItem => ({
   id,
   wbsCode: id.toUpperCase(),
@@ -182,7 +192,8 @@ describe("defaultRaciFor (the no-AI matrix)", () => {
   });
   it("works with just a Project Manager and a Sponsor", () => {
     const small = [STAKEHOLDERS[0], STAKEHOLDERS[1]];
-    expect(validateRaci(ITEMS, defaultRaciFor(ITEMS, small))).toEqual([]);
+    const items = inRegister(ITEMS, small);
+    expect(validateRaci(items, defaultRaciFor(items, small))).toEqual([]);
   });
   it("cannot be valid with a single stakeholder (two different people are needed), and says so", () => {
     const v = validateRaci(ITEMS, defaultRaciFor(ITEMS, [STAKEHOLDERS[0]]));
@@ -190,6 +201,109 @@ describe("defaultRaciFor (the no-AI matrix)", () => {
   });
   it("with no stakeholders it produces nothing rather than failing", () => {
     expect(defaultRaciFor(ITEMS, [])).toEqual([]);
+  });
+});
+
+describe("a gate's approver is its Accountable person", () => {
+  const gate = item("g1", { isGate: true, approverStakeholderId: "fin", ownerRole: "" });
+  const A = (cells: RaciCell[], id = "g1") =>
+    cells
+      .filter((c) => c.activityId === id && isAccountableRole(c.role))
+      .map((c) => c.stakeholderId);
+
+  it("the default matrix makes the approver Accountable and the Project Manager Responsible", () => {
+    const cells = defaultRaciFor([gate], STAKEHOLDERS);
+    expect(A(cells)).toEqual(["fin"]);
+    expect(roleOf(cells, "g1", "pm")).toBe("RESPONSIBLE");
+    expect(validateRaci([gate], cells)).toEqual([]);
+  });
+
+  it("also when the approver is the Project Manager: someone else prepares the gate", () => {
+    const g = { ...gate, approverStakeholderId: "pm" };
+    const cells = defaultRaciFor([g], STAKEHOLDERS);
+    expect(A(cells)).toEqual(["pm"]);
+    expect(cells.some((c) => c.stakeholderId !== "pm" && isResponsibleRole(c.role))).toBe(true);
+    expect(validateRaci([g], cells)).toEqual([]);
+  });
+
+  it("with no approver chosen yet the Sponsor stands behind the gate, and nothing is flagged", () => {
+    const g = { ...gate, approverStakeholderId: null };
+    const cells = defaultRaciFor([g], STAKEHOLDERS);
+    expect(A(cells)).toEqual(["sp"]);
+    expect(validateRaci([g], cells)).toEqual([]);
+  });
+
+  it("a matrix that names someone else is flagged, by name of the gate", () => {
+    const cells = [cell("g1", "sp", "ACCOUNTABLE"), cell("g1", "pm", "RESPONSIBLE")];
+    const v = validateRaci([gate], cells);
+    expect(v.map((x) => x.kind)).toEqual(["APPROVER_NOT_ACCOUNTABLE"]);
+    expect(v[0].message).toMatch(
+      /G1 Activity g1: the gate's approver must be its Accountable person/
+    );
+    // an ordinary activity, or a gate with no approver, is never flagged for it
+    expect(validateRaci([{ ...gate, isGate: false }], cells)).toEqual([]);
+    expect(validateRaci([{ ...gate, approverStakeholderId: null }], cells)).toEqual([]);
+  });
+
+  it("alignGateAccountable: the old Accountable person becomes Consulted, the approver Accountable", () => {
+    const before = [
+      cell("g1", "sp", "ACCOUNTABLE"),
+      cell("g1", "pm", "RESPONSIBLE"),
+      cell("g1", "mkt", "INFORMED"),
+      cell("a1", "pm", "ACCOUNTABLE"), // other work is not touched
+    ];
+    const { cells, repairs } = alignGateAccountable([gate, ITEMS[0]], STAKEHOLDERS, before);
+    expect(roleOf(cells, "g1", "fin")).toBe("ACCOUNTABLE");
+    expect(roleOf(cells, "g1", "sp")).toBe("CONSULTED");
+    expect(roleOf(cells, "g1", "pm")).toBe("RESPONSIBLE");
+    expect(roleOf(cells, "g1", "mkt")).toBe("INFORMED");
+    expect(roleOf(cells, "a1", "pm")).toBe("ACCOUNTABLE");
+    expect(repairs).toEqual(["G1 Activity g1: the gate's approver is its Accountable person."]);
+    expect(validateRaci([gate], cells)).toEqual([]);
+  });
+
+  it("alignGateAccountable: an approver who was the only Responsible person is replaced as the one who prepares", () => {
+    const { cells } = alignGateAccountable([gate], STAKEHOLDERS, [
+      cell("g1", "sp", "ACCOUNTABLE"),
+      cell("g1", "fin", "RESPONSIBLE"),
+    ]);
+    expect(roleOf(cells, "g1", "fin")).toBe("ACCOUNTABLE");
+    expect(roleOf(cells, "g1", "pm")).toBe("RESPONSIBLE");
+    expect(validateRaci([gate], cells)).toEqual([]);
+  });
+
+  it("alignGateAccountable: 'A/R' steps down to Responsible; a matrix already right is returned as it is", () => {
+    const { cells } = alignGateAccountable([gate], STAKEHOLDERS, [
+      cell("g1", "pm", "ACCOUNTABLE_RESPONSIBLE"),
+    ]);
+    expect(roleOf(cells, "g1", "pm")).toBe("RESPONSIBLE");
+    expect(roleOf(cells, "g1", "fin")).toBe("ACCOUNTABLE");
+    const right = [cell("g1", "fin", "ACCOUNTABLE"), cell("g1", "pm", "RESPONSIBLE")];
+    const same = alignGateAccountable([gate], STAKEHOLDERS, right);
+    expect(same.cells).toEqual(right);
+    expect(same.repairs).toEqual([]);
+  });
+
+  it("alignGateAccountable: a gate with no cells yet, no approver, or an approver not in the register is left alone", () => {
+    const other = [cell("a1", "pm", "ACCOUNTABLE")];
+    expect(alignGateAccountable([gate], STAKEHOLDERS, other).cells).toEqual(other);
+    const cells = [cell("g1", "sp", "ACCOUNTABLE"), cell("g1", "pm", "RESPONSIBLE")];
+    expect(
+      alignGateAccountable([{ ...gate, approverStakeholderId: null }], STAKEHOLDERS, cells).cells
+    ).toEqual(cells);
+    expect(
+      alignGateAccountable([{ ...gate, approverStakeholderId: "gone" }], STAKEHOLDERS, cells).cells
+    ).toEqual(cells);
+  });
+
+  it("completeRaci applies it: a model's matrix that names the Sponsor is put right", () => {
+    const { cells, repairs } = completeRaci([gate], STAKEHOLDERS, [
+      cell("g1", "sp", "ACCOUNTABLE"),
+      cell("g1", "pm", "RESPONSIBLE"),
+    ]);
+    expect(A(cells)).toEqual(["fin"]);
+    expect(repairs.join(" ")).toMatch(/the gate's approver is its Accountable person/);
+    expect(validateRaci([gate], cells)).toEqual([]);
   });
 });
 
@@ -247,8 +361,9 @@ describe("completeRaci (repair after the AI)", () => {
           if (r.chance(0.3)) junk.push(cell(it.id, s.id, r.pick(roles)));
       const subset = STAKEHOLDERS.slice(0, r.int(2, STAKEHOLDERS.length));
       const usable = junk.filter((c) => subset.some((s) => s.id === c.stakeholderId));
-      const { cells } = completeRaci(ITEMS, subset, usable);
-      expect(validateRaci(ITEMS, cells), `trial ${trial}`).toEqual([]);
+      const items = inRegister(ITEMS, subset);
+      const { cells } = completeRaci(items, subset, usable);
+      expect(validateRaci(items, cells), `trial ${trial}`).toEqual([]);
       const keys = cells.map((c) => `${c.activityId}|${c.stakeholderId}`);
       expect(new Set(keys).size).toBe(keys.length);
     }

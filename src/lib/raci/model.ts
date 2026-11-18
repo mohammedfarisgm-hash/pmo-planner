@@ -69,7 +69,8 @@ export type RaciCell = z.infer<typeof raciCellSchema>;
 
 export const raciListSchema = z.array(raciCellSchema).max(MAX_RACI_CELLS);
 
-export type RaciViolationKind = "NO_ACCOUNTABLE" | "MULTIPLE_ACCOUNTABLE" | "NO_RESPONSIBLE";
+export type RaciViolationKind =
+  "NO_ACCOUNTABLE" | "MULTIPLE_ACCOUNTABLE" | "NO_RESPONSIBLE" | "APPROVER_NOT_ACCOUNTABLE";
 
 export interface RaciViolation {
   activityId: string;
@@ -81,6 +82,9 @@ export interface RaciActivity {
   id: string;
   wbsCode: string;
   name: string;
+  /** An approval gate, and the stakeholder chosen to approve it: that person must be its Accountable one. */
+  isGate?: boolean;
+  approverStakeholderId?: string | null;
 }
 
 /** Cells for one activity, one per stakeholder: later duplicates are ignored. */
@@ -130,8 +134,79 @@ export function validateRaci(
         kind: "NO_RESPONSIBLE",
         message: `${label}: needs at least one Responsible person.`,
       });
+    // A gate's approver is its Accountable person: the matrix and the gate must not name two different people.
+    if (a.isGate && a.approverStakeholderId && accountable === 1) {
+      const who = mine.find((c) => isAccountableRole(c.role))!.stakeholderId;
+      if (who !== a.approverStakeholderId)
+        out.push({
+          activityId: a.id,
+          kind: "APPROVER_NOT_ACCOUNTABLE",
+          message: `${label}: the gate's approver must be its Accountable person (the RACI names someone else).`,
+        });
+    }
   }
   return out;
+}
+
+/**
+ * A gate's approver is its Accountable person. For every gate that has an approver AND already has RACI cells, makes that
+ * true: whoever else was Accountable steps down (Accountable becomes Consulted; "A/R" becomes Responsible), the approver
+ * becomes Accountable, and if that leaves nobody Responsible the Project Manager (else the activity's owner, else the first
+ * other stakeholder) prepares the gate. Gates with no approver, or with no cells yet, are left alone. Pure.
+ */
+export function alignGateAccountable(
+  items: readonly RaciWorkItem[],
+  stakeholders: readonly RaciStakeholder[],
+  cells: readonly RaciCell[]
+): { cells: RaciCell[]; repairs: string[] } {
+  let next = [...cells];
+  const repairs: string[] = [];
+  const known = new Set(stakeholders.map((s) => s.id));
+  for (const item of items) {
+    const approver = item.approverStakeholderId;
+    if (!item.isGate || !approver || !known.has(approver)) continue;
+    const mine = next.filter((c) => c.activityId === item.id);
+    if (mine.length === 0) continue;
+    const accountable = mine.filter((c) => isAccountableRole(c.role));
+    if (accountable.length === 1 && accountable[0].stakeholderId === approver) continue;
+    const own = mine.find((c) => c.stakeholderId === approver)?.role ?? null;
+    const rest: RaciCell[] = mine
+      .filter((c) => c.stakeholderId !== approver)
+      .map((c) =>
+        c.role === "ACCOUNTABLE"
+          ? { ...c, role: "CONSULTED" as const }
+          : c.role === "ACCOUNTABLE_RESPONSIBLE"
+            ? { ...c, role: "RESPONSIBLE" as const }
+            : c
+      );
+    let mineNow: RaciCell[] = [
+      ...rest,
+      {
+        activityId: item.id,
+        stakeholderId: approver,
+        role: own === "ACCOUNTABLE_RESPONSIBLE" ? "ACCOUNTABLE_RESPONSIBLE" : "ACCOUNTABLE",
+      },
+    ];
+    if (!mineNow.some((c) => isResponsibleRole(c.role))) {
+      const owner = item.ownerRole.trim() ? pick(stakeholders, item.ownerRole) : undefined;
+      const prepares = [pick(stakeholders, PROJECT_MANAGER_NAME), owner, ...stakeholders].find(
+        (s) => s && s.id !== approver
+      );
+      mineNow = prepares
+        ? [
+            ...mineNow.filter((c) => c.stakeholderId !== prepares.id),
+            { activityId: item.id, stakeholderId: prepares.id, role: "RESPONSIBLE" },
+          ]
+        : mineNow.map((c) =>
+            c.stakeholderId === approver ? { ...c, role: "ACCOUNTABLE_RESPONSIBLE" as const } : c
+          );
+    }
+    next = [...next.filter((c) => c.activityId !== item.id), ...mineNow];
+    repairs.push(
+      `${`${item.wbsCode} ${item.name}`.trim()}: the gate's approver is its Accountable person.`
+    );
+  }
+  return { cells: next, repairs };
 }
 
 /** The role a stakeholder has on an activity, or null. */
@@ -349,17 +424,27 @@ export function defaultRaciFor(
       ? stakeholders.find((s) => s.id === item.approverStakeholderId)
       : undefined;
 
-    // Responsible first, so Accountable can never take its place.
-    const r = responsible ?? stakeholders.find((s) => s.id !== approver?.id) ?? stakeholders[0];
-    add(r?.id, "RESPONSIBLE");
+    if (item.isGate && approver) {
+      // A gate's approver is its Accountable person, always: whoever prepares the gate is someone else (the Project
+      // Manager, else the owner, else the first other stakeholder). Alone in the register, the approver does both.
+      const prepares = [pm, owner, ...stakeholders].find((s) => s && s.id !== approver.id);
+      if (prepares) {
+        add(prepares.id, "RESPONSIBLE");
+        add(approver.id, "ACCOUNTABLE");
+      } else add(approver.id, "ACCOUNTABLE_RESPONSIBLE");
+    } else {
+      // Responsible first, so Accountable can never take its place.
+      const r = responsible ?? stakeholders.find((s) => s.id !== approver?.id) ?? stakeholders[0];
+      add(r?.id, "RESPONSIBLE");
 
-    // Ordinary work: the Project Manager (or, when the PM is doing it, someone else who is not the Sponsor), and the
-    // Sponsor only as a last resort. Gates and the charter: the approver, then the Sponsor.
-    const candidates = isApprovalLevel(item)
-      ? [approver, sponsor, ...stakeholders]
-      : [...accountableCandidates(stakeholders), ...stakeholders];
-    const a = candidates.find((s) => s && s.id !== r?.id);
-    add(a?.id, "ACCOUNTABLE");
+      // Ordinary work: the Project Manager (or, when the PM is doing it, someone else who is not the Sponsor), and the
+      // Sponsor only as a last resort. A gate with no approver yet and the charter: the Sponsor.
+      const candidates = isApprovalLevel(item)
+        ? [approver, sponsor, ...stakeholders]
+        : [...accountableCandidates(stakeholders), ...stakeholders];
+      const a = candidates.find((s) => s && s.id !== r?.id);
+      add(a?.id, "ACCOUNTABLE");
+    }
 
     if (item.isGate || item.standardKey) {
       stakeholders
@@ -389,8 +474,10 @@ export function completeRaci(
   stakeholders: readonly RaciStakeholder[],
   cells: readonly RaciCell[]
 ): { cells: RaciCell[]; repairs: string[] } {
-  let next = dedupeCells(cells);
-  const repairs: string[] = [];
+  // First the rule that is not a matter of filling a gap: a gate's approver is its Accountable person.
+  const aligned = alignGateAccountable(items, stakeholders, dedupeCells(cells));
+  let next = aligned.cells;
+  const repairs: string[] = [...aligned.repairs];
   const fallback = defaultRaciFor(items, stakeholders);
   const pm = pick(stakeholders, PROJECT_MANAGER_NAME);
   const sponsor = pick(stakeholders, SPONSOR_NAME);

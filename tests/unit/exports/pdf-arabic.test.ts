@@ -5,7 +5,12 @@ import { LABELS_AR, MONTHS_AR } from "@/lib/exports/labels-ar";
 import { buildPlanPdf } from "@/lib/exports/pdf/plan-document";
 import { LRM, reshapeArabic, splitRuns } from "@/lib/exports/pdf/fonts";
 import { sampleModel } from "../../helpers/export-model";
-import { missingGlyphCount, parsePdf } from "../../helpers/pdf-text";
+import {
+  lineReadings,
+  missingGlyphCount,
+  parsePdf,
+  type LineReading,
+} from "../../helpers/pdf-text";
 
 /** Every text the Arabic PDF asked the labeller for while it was built. */
 const used = new Set<string>();
@@ -125,6 +130,61 @@ describe("the Arabic PDF, read back with pdf.js", () => {
     expect(at, "the Scope page says 'and N more'").toBeGreaterThan(-1);
     const near = norm.slice(Math.max(0, at - 14), at + 14);
     expect(near, near).toMatch(/\b3\b/);
+  });
+});
+
+/**
+ * The text layer is in DISPLAY order (pieces from the left edge to the right edge, one per font), so a line that mixes
+ * Arabic and Latin is not in reading order as it comes: "و3 أخرى" comes out as "أخرى 3 و", and a reader that turns every
+ * such line round loses "4.5 Registration closes" in front of "(معلم)". Nothing is missing from the file. These tests read
+ * each line the way it was written (`lineReadings`) and ask for the exact sentence.
+ */
+describe("mixed lines of the Arabic PDF, read in the order they were written", () => {
+  let lines: LineReading[] = [];
+  beforeAll(async () => {
+    lines = await lineReadings(bytes);
+  });
+
+  it("the Scope page says exactly 'و3 أخرى' (and 3 more): the word, the number and the conjunction", () => {
+    const expected = LABELS_AR["and {n} more"].replace("{n}", "3");
+    expect(expected).toBe("و3 أخرى");
+    const found = lines.filter((l) => l.rtl === expected);
+    expect(found.length, "one line reads و3 أخرى").toBe(1);
+    // the three pieces are there separately as well: nothing was dropped on the way to the text layer
+    const page = pages[found[0].page - 1].normalize("NFKC");
+    for (const piece of ["و", "3", "أخرى"]) expect(page).toContain(piece);
+  });
+
+  it("every activity's WBS number and name is on the WBS page as one line, with its Arabic tag after it", () => {
+    const wbsTitle = LABELS_AR["Work breakdown structure"];
+    const wbsPages = new Set(lines.filter((l) => l.rtl === wbsTitle).map((l) => l.page));
+    expect(wbsPages.size).toBeGreaterThan(0);
+    const onWbs = lines.filter((l) => wbsPages.has(l.page) || wbsPages.has(l.page - 1));
+    const tag = { milestone: LABELS_AR[" (milestone)"], gate: LABELS_AR[" (approval gate)"] };
+    const missing: string[] = [];
+    let milestones = 0;
+    for (const a of model.activities) {
+      const base = `${a.code} ${a.name}`;
+      const expected =
+        a.kind === "milestone" ? base + tag.milestone : a.kind === "gate" ? base + tag.gate : base;
+      if (a.kind === "milestone" || a.kind === "gate") milestones++;
+      if (!onWbs.some((l) => l.ltr === expected)) missing.push(expected);
+    }
+    expect(model.activities.length).toBeGreaterThan(30);
+    expect(
+      milestones,
+      "the plan has milestones and gates, whose lines mix the two scripts"
+    ).toBeGreaterThan(3);
+    expect(missing).toEqual([]);
+  });
+
+  it("an English line reads the same both ways, and an Arabic heading too", () => {
+    const plain = lines.find(
+      (l) => l.ltr === `${model.activities[0].code} ${model.activities[0].name}`
+    )!;
+    expect(plain.rtl).toBe(plain.ltr);
+    const heading = lines.find((l) => l.rtl === LABELS_AR["Work breakdown structure"])!;
+    expect(heading.ltr).toBe(heading.rtl);
   });
 });
 

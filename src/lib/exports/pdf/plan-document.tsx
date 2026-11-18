@@ -103,6 +103,12 @@ function flat(style: unknown): Record<string, unknown> {
   return style && typeof style === "object" ? (style as Record<string, unknown>) : {};
 }
 
+/** "Sponsors (Project Sponsor)", but never "Venue Manager (Venue Manager)": the stakeholder is named only when it adds something. */
+export function audienceText(audience: string, stakeholder: string): string {
+  const same = audience.trim().toLowerCase() === stakeholder.trim().toLowerCase();
+  return stakeholder && !same ? `${audience} (${stakeholder})` : audience;
+}
+
 /** APPROVED requests only: the Excel Change Log is the full audit copy. */
 export function approvedChanges(model: ExportModel) {
   return model.changes.filter((c) => c.status === "APPROVED");
@@ -503,23 +509,23 @@ function buildDocument(model: ExportModel, lang: ExportLang): ReactElement {
     Math.round((Date.parse(`${b}T00:00:00Z`) - Date.parse(`${a}T00:00:00Z`)) / 86_400_000);
 
   function monthTicks(from: Day, to: Day) {
+    // The year in full: "Apr 27" reads as the 27th of April.
+    const label = (d: Date) =>
+      lang === "ar"
+        ? `${MONTHS_AR[d.getUTCMonth()]} ${d.getUTCFullYear()}`
+        : d.toLocaleDateString("en-GB", { month: "short", year: "numeric", timeZone: "UTC" });
     const out: { day: Day; label: string }[] = [];
     const d = new Date(`${from}T00:00:00Z`);
+    // The chart starts on the project's first day, which is rarely the 1st of a month: that month is named at the start
+    // of the chart (it used to have no name at all), unless the next month begins so soon that the two names would overlap.
+    if (d.getUTCDate() !== 1) {
+      const next = Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, 1);
+      if ((next - d.getTime()) / 86_400_000 >= 10) out.push({ day: from, label: label(d) });
+    }
     d.setUTCDate(1);
     while (d.toISOString().slice(0, 10) <= to) {
       const day = d.toISOString().slice(0, 10);
-      if (day >= from)
-        out.push({
-          day,
-          label:
-            lang === "ar"
-              ? `${MONTHS_AR[d.getUTCMonth()]} ${String(d.getUTCFullYear()).slice(2)}`
-              : d.toLocaleDateString("en-GB", {
-                  month: "short",
-                  year: "2-digit",
-                  timeZone: "UTC",
-                }),
-        });
+      if (day >= from) out.push({ day, label: label(d) });
       d.setUTCMonth(d.getUTCMonth() + 1);
     }
     return out;
@@ -529,7 +535,9 @@ function buildDocument(model: ExportModel, lang: ExportLang): ReactElement {
     const acts = model.activities.filter((a) => a.kind !== "summary");
     const range = ganttRange(acts);
     if (!range) return null;
-    const from = range.from;
+    // From the project's own start (the earliest start), or the first dated activity if that is earlier.
+    const from =
+      model.meta.startDate && model.meta.startDate < range.from ? model.meta.startDate : range.from;
     const total = Math.max(1, daysBetween(from, addCalendarDays(range.to, 1)));
     const x = (d: Day) => (daysBetween(from, d) / total) * GANTT_W;
     const ticks = monthTicks(from, range.to);
@@ -782,7 +790,7 @@ function buildDocument(model: ExportModel, lang: ExportLang): ReactElement {
             { header: "Owner", weight: 1.1 },
           ]}
           rows={model.comms.map((c) => [
-            c.stakeholder ? `${c.audience} (${c.stakeholder})` : c.audience,
+            audienceText(c.audience, c.stakeholder),
             c.informationNeeded,
             c.format,
             L(c.frequency),

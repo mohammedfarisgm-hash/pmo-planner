@@ -25,6 +25,7 @@ import { PROJECT_SCALE_LABELS, PROJECT_TYPES } from "@/lib/plan/project-types";
 import { UNITS_AR } from "@/lib/exports/labels-ar";
 import { countOf } from "@/lib/exports/lang";
 import { sampleModel } from "../../helpers/export-model";
+import { arabicFigures } from "../../helpers/export-text";
 import { parsePdf } from "../../helpers/pdf-text";
 import { parsePptx } from "../../helpers/pptx-text";
 
@@ -157,20 +158,32 @@ describe("the Arabic dictionary and what the writers ask for", () => {
     expect(unused).toEqual([]);
   });
 
-  it("counts: every noun a sentence counts has its Arabic shapes, each with the figure, and English adds the plural", () => {
-    for (const [noun, f] of Object.entries(UNITS_AR))
-      for (const shape of [f.one, f.two, f.few, f.many]) expect(shape, noun).toContain("{n}");
+  it("counts follow Arabic grammar: one and two are words, three to ten the plural, eleven and more the singular", () => {
+    for (const [noun, f] of Object.entries(UNITS_AR)) {
+      // one and two are written out (no digit); the other shapes carry the figure
+      for (const shape of [f.one, f.two]) expect(shape, noun).not.toContain("{n}");
+      for (const shape of [f.few, f.many]) expect(shape, noun).toContain("{n}");
+      // no two shapes of one noun may be read as each other
+      expect(new Set([f.one, f.two]).size, noun).toBe(2);
+    }
     const ar = labeller("ar");
     const en = labeller("en");
     expect(countOf(en, 1, "working day")).toBe("1 working day");
     expect(countOf(en, 3, "working day")).toBe("3 working days");
     expect(countOf(en, 3, "activity", "activities")).toBe("3 activities");
-    // the figure is always written, so a count reads the same in both languages
-    expect(countOf(ar, 1, "working day")).toBe("1 يوم عمل");
-    expect(countOf(ar, 2, "working day")).toBe("2 يوم عمل");
-    expect(countOf(ar, 5, "working day")).toBe("5 أيام عمل");
-    expect(countOf(ar, 12, "working day")).toBe("12 يوم عمل");
+    expect(countOf(ar, 1, "working day")).toBe("يوم عمل واحد");
+    expect(countOf(ar, 2, "working day")).toBe("يوما عمل");
+    expect(countOf(ar, 3, "working day")).toBe("3 أيام عمل");
+    expect(countOf(ar, 10, "working day")).toBe("10 أيام عمل");
+    expect(countOf(ar, 11, "working day")).toBe("11 يوم عمل");
     expect(countOf(ar, 0, "working day")).toBe("0 يوم عمل");
+    expect(countOf(ar, 1, "link")).toBe("رابط واحد");
+    expect(countOf(ar, 2, "link")).toBe("رابطان");
+    expect(countOf(ar, 3, "link")).toBe("3 روابط");
+    // read back as figures, the Arabic states what the English states
+    expect(arabicFigures(countOf(ar, 1, "working day"))).toBe("1");
+    expect(arabicFigures(countOf(ar, 2, "link"))).toBe("2");
+    expect(arabicFigures(countOf(ar, 7, "activity"))).toBe("7");
   });
 
   it("keeps the {values} of every text the same in Arabic as in English", () => {

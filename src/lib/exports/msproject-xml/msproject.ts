@@ -100,15 +100,17 @@ function weekDays(weekend: ReadonlySet<number>): string {
   return `<WeekDays>${out.join("")}</WeekDays>`;
 }
 
-function exceptions(holidays: readonly Day[]): string {
+function exceptions(holidays: readonly Day[], names: Readonly<Record<Day, string>> = {}): string {
   if (holidays.length === 0) return "";
   const days = [...new Set(holidays)].sort();
+  // The holiday's own name ("Eid al-Fitr"); a day with no name keeps the plain words.
+  const name = (d: Day) => esc(names[d]?.trim() || "Non-working day");
   return `<Exceptions>${days
     .map(
       (d) =>
         "<Exception><EnteredByOccurrences>0</EnteredByOccurrences>" +
         `<TimePeriod><FromDate>${d}T00:00:00</FromDate><ToDate>${d}T23:59:00</ToDate></TimePeriod>` +
-        "<Occurrences>1</Occurrences><Name>Non-working day</Name><Type>1</Type><DayWorking>0</DayWorking></Exception>"
+        `<Occurrences>1</Occurrences><Name>${name(d)}</Name><Type>1</Type><DayWorking>0</DayWorking></Exception>`
     )
     .join("")}</Exceptions>`;
 }
@@ -297,7 +299,7 @@ export function buildMsProjectXml(model: ExportModel): string {
     el("IsBaseCalendar", 1) +
     el("BaseCalendarUID", -1) +
     weekDays(weekend) +
-    exceptions(model.calendar.holidays) +
+    exceptions(model.calendar.holidays, model.calendar.holidayNames) +
     "</Calendar>" +
     // Execution days (Execute Day N) run on this calendar: they are the one exception to the working week.
     (model.activities.some((a) => a.fixedDate)

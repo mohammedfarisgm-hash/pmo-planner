@@ -3,6 +3,8 @@ import ExcelJS from "exceljs";
 import { prisma } from "@/lib/db/prisma";
 import { createExport, loadExportModel } from "@/server/exports";
 import { loadCore } from "@/server/tracking";
+import { loadPlan } from "@/server/wizard";
+import { reduceTransitive } from "@/lib/plan/reduce";
 import { buildTables, TABLE_IDS } from "@/lib/exports/tables";
 import { raciHeaders } from "@/lib/exports/raci-layout";
 import type { ExportModel } from "@/lib/exports/model";
@@ -17,6 +19,7 @@ import {
 import { fixToday, resetClock } from "@/lib/clock";
 import { REAL_SAMPLE, buildRealSample, type RealSampleProject } from "../helpers/real-sample";
 import {
+  arabicFigures,
   authoredTexts,
   csvTexts,
   leftoverEnglish,
@@ -264,6 +267,65 @@ describe("a fixed-date event has no requested finish and its state does not foll
   });
 });
 
+describe("the plan behind the sample: approvers, event days and links", () => {
+  const stakeholderId = (name: string) => en.raci.stakeholders.find((x) => x.name === name)!.id;
+
+  it("every gate's approver is its Accountable person in the RACI (Plan Approval: the Steering Committee)", () => {
+    const gates = en.activities.filter((a) => a.kind === "gate");
+    expect(gates.length).toBe(4);
+    for (const g of gates) {
+      expect(g.approver, g.name).toBeTruthy();
+      const letters = en.raci.stakeholders
+        .map((x) => [x.name, en.raci.letters[`${g.id}|${x.id}`]] as const)
+        .filter(([, l]) => l === "A" || l === "A/R");
+      expect(letters, g.name).toEqual([[g.approver, "A"]]);
+    }
+    const plan = gates.find((g) => g.name === "Plan Approval")!;
+    expect(plan.approver).toBe("Steering Committee");
+    expect(en.raci.letters[`${plan.id}|${stakeholderId("Project Sponsor")}`]).toBe("C");
+    const steering = en.stakeholders.find((x) => x.name === "Steering Committee")!;
+    expect([steering.power, steering.interest]).toEqual([5, 4]);
+    expect(steering.roleTitle).toBe("Oversees the project and approves key decisions");
+  });
+
+  it("the three event days are numbered together and have the same owner and the same RACI", () => {
+    const days = en.activities
+      .filter((a) => a.eventDay !== null)
+      .sort((x, y) => x.eventDay! - y.eventDay!);
+    expect(days.map((d) => d.name)).toEqual(["Execute Day 1", "Execute Day 2", "Execute Day 3"]);
+    const [ws, first] = days[0].code.split(".").map(Number);
+    expect(days.map((d) => d.code)).toEqual([0, 1, 2].map((k) => `${ws}.${first + k}`));
+    expect(new Set(days.map((d) => d.ownerRole)).size).toBe(1);
+    expect(days[0].ownerRole).not.toBe("Project Manager");
+    const row = (id: string) =>
+      en.raci.stakeholders.map((x) => en.raci.letters[`${id}|${x.id}`] ?? "").join("|");
+    expect(row(days[1].id)).toBe(row(days[0].id));
+    expect(row(days[2].id)).toBe(row(days[0].id));
+    expect(row(days[0].id)).toMatch(/R/);
+  });
+
+  it("no activity lists a predecessor it already waits for through another one", async () => {
+    const plan = await loadPlan(s.pm, s.projectId);
+    const redundant = reduceTransitive(plan);
+    expect(redundant.notes).toEqual([]);
+    const byName = new Map(en.activities.map((a) => [a.name, a]));
+    const codeOf = new Map(en.activities.map((a) => [a.code, a.name]));
+    const preds = (name: string) => byName.get(name)!.predecessors.map((p) => codeOf.get(p.code));
+    expect(preds("Lessons Learned")).not.toContain("Go-Live Approval");
+    expect(preds("Go-Live Approval").length).toBeLessThan(10);
+    expect(preds("Plan Approval").length).toBeLessThan(8);
+  });
+
+  it("MS Project names the holiday; the PDF's Gantt names its months with the year in full, from March", async () => {
+    const xml = (await createExport(s.pm, s.projectId, "msproject")).body.toString("utf8");
+    expect(xml).toContain("<Name>Public holiday</Name>");
+    expect(xml).not.toContain("<Name>Non-working day</Name>");
+    const pdf = (await pdfTexts((await createExport(s.pm, s.projectId, "pdf")).body)).join("\n");
+    for (const month of ["Mar 2027", "Apr 2027", "May 2027", "Jun 2027"])
+      expect(pdf).toContain(month);
+  });
+});
+
 describe("Excel: a WBS code is text, so 1.10 never turns into 1.1", () => {
   it.each(["en", "ar"] as const)("on the WBS, RACI and Milestones sheets (%s)", async (lang) => {
     const wb = new ExcelJS.Workbook();
@@ -338,7 +400,8 @@ describe("Arabic: every sentence the application writes is Arabic", () => {
       en.changes.map((c) => [c.number, c.finishShiftWorkingDays])
     );
     // every decision names the same facts: the figures inside it are the same in both languages
-    const nums = (t: string) => (t.match(/\d+(?:[-.]\d+)*/g) ?? []).join(",");
+    // (Arabic writes one and two as words; `arabicFigures` reads them back as 1 and 2)
+    const nums = arabicFigures;
     en.decisions.forEach((d, i) => expect(nums(ar.decisions[i].text), d.text).toBe(nums(d.text)));
     en.meta.ragReasons.forEach((r, i) => expect(nums(ar.meta.ragReasons[i]), r).toBe(nums(r)));
   });

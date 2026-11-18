@@ -29,7 +29,16 @@ export interface Reduction {
   notes: string[];
 }
 
-export function reduceTransitive(plan: Plan): Reduction {
+export interface ReduceOptions {
+  /**
+   * Which links may be removed (successor id, predecessor id). Left out: any redundant link. Used when a plan a person has
+   * edited is re-wired by the system (an event day added by the timeline): only the links the system has just added are
+   * candidates, a link the plan already had is never taken away. Every link still counts as a path.
+   */
+  only?: (successorId: string, predecessorId: string) => boolean;
+}
+
+export function reduceTransitive(plan: Plan, opts: ReduceOptions = {}): Reduction {
   if (plan.activities.length > MAX_ACTIVITIES) return { plan, removed: 0, notes: [] };
   const byId = new Map(plan.activities.map((a) => [a.id, a]));
   // Working copy of the links, by successor.
@@ -58,6 +67,7 @@ export function reduceTransitive(plan: Plan): Reduction {
   for (const x of plan.activities) {
     // Re-read the working copy each time: an earlier removal changes what paths exist.
     for (const link of [...fsLags(x.id)]) {
+      if (opts.only && !opts.only(x.id, link.predecessorId)) continue;
       const others = fsLags(x.id).filter((d) => d !== link);
       if (others.length === 0) continue;
       // Longest lag along an FS path from link.predecessorId to each reachable activity (never through x itself).
