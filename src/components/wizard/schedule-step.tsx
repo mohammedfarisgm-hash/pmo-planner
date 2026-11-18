@@ -3,6 +3,9 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useMemo, useState, useTransition } from "react";
+import { useLocale, useTranslations } from "next-intl";
+import { useLabeller } from "@/i18n/labeller";
+import { countOf } from "@/lib/exports/lang";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { GanttChart, GANTT_COLORS, type GanttZoom } from "@/components/gantt/gantt-chart";
@@ -14,25 +17,34 @@ import {
 } from "@/app/(app)/projects/schedule-actions";
 import type { FeasibilityOption, LatestSafeStart, ScheduleView } from "@/lib/scheduler";
 import {
-  PREPARATION_COUNT_EXPLAINED,
+  preparationExplained,
   startPassedText,
   contingencyShortText,
   eventAtRiskText,
   feasibilityState,
   preparationCountText,
 } from "@/lib/progress/feasibility-text";
-import { describeWeekend } from "./timeline-step";
+import { useDescribeWeekend } from "./timeline-step";
 import { WizardShell } from "./wizard-shell";
 
-const fmt = (day: string) =>
-  new Date(`${day}T00:00:00Z`).toLocaleDateString("en-GB", {
+const fmtDate = (day: string, tag: string) =>
+  new Date(`${day}T00:00:00Z`).toLocaleDateString(tag, {
     weekday: "short",
     day: "2-digit",
     month: "short",
     year: "numeric",
     timeZone: "UTC",
   });
-const days = (n: number) => `${n} working day${n === 1 ? "" : "s"}`;
+
+/** A translator of this screen's messages, and the two formatters every sentence here needs. */
+type Translate = (key: string, values?: Record<string, string | number>) => string;
+interface Words {
+  t: Translate;
+  /** A calendar day, for a reader. */
+  fmt: (day: string) => string;
+  /** "3 working days", in the person's language. */
+  days: (n: number) => string;
+}
 
 function Stat({
   label,
@@ -55,45 +67,54 @@ function Stat({
   );
 }
 
-function previewText(o: FeasibilityOption, hasEvent: boolean): string {
+function previewText(o: FeasibilityOption, hasEvent: boolean, { t, fmt, days }: Words): string {
   const p = o.preview;
-  if (o.id === "extend" && hasEvent)
-    return "The event moves later; the plan is then ready in time.";
+  if (o.id === "extend" && hasEvent) return t("previewEventMoves");
   if (o.id === "start_earlier")
-    return `Work starts on ${fmt(o.changes[0].kind === "startDate" ? o.changes[0].to : p.finishDay)}; the plan then fits.`;
-  if (o.id === "extend") return `The finish date moves to ${fmt(p.finishDay)}; the plan then fits.`;
+    return t("previewStart", {
+      date: fmt(o.changes[0].kind === "startDate" ? o.changes[0].to : p.finishDay),
+    });
+  if (o.id === "extend") return t("previewExtend", { date: fmt(p.finishDay) });
   if (p.fits)
-    return `Fits: the plan would finish on ${fmt(p.projectedFinish)}${p.slackDays > 0 ? `, with ${days(p.slackDays)} to spare` : ""}.`;
-  return `Saves ${days(p.savedDays)} but is still ${days(p.shortfallDays)} too long (finishes ${fmt(p.projectedFinish)}).`;
+    return t("previewFits", {
+      date: fmt(p.projectedFinish),
+      spare: p.slackDays > 0 ? t("previewSpare", { days: days(p.slackDays) }) : "",
+    });
+  return t("previewShort", {
+    saved: days(p.savedDays),
+    short: days(p.shortfallDays),
+    date: fmt(p.projectedFinish),
+  });
 }
 
 /** One latest-safe-start date, in words. */
-export function safeStartText(s: LatestSafeStart, fmtDay: (d: string) => string): string {
-  if (s.status === "late") return "Already too late";
+function safeStartText(s: LatestSafeStart, { t, fmt }: Words, na: string): string {
+  if (s.status === "late") return t("alreadyTooLate");
   if (s.status === "ok" && s.day)
-    return s.beforeEarliest ? `${fmtDay(s.day)} (before your earliest start)` : fmtDay(s.day);
-  return "n/a";
+    return s.beforeEarliest ? t("beforeEarliest", { day: fmt(s.day) }) : fmt(s.day);
+  return na;
 }
 
 /** The last working day work can start and still be ready in time: with no contingency, and with all of it. */
-function SafeStart({ view }: { view: ScheduleView }) {
+function SafeStart({ view, words, na }: { view: ScheduleView; words: Words; na: string }) {
+  const { t } = words;
   const { withoutContingency: bare, withContingency: full } = view.latestSafeStart;
   if (bare.status === "na") return null;
   return (
     <>
       <Stat
-        label="Latest safe start, without contingency"
-        value={safeStartText(bare, fmt)}
+        label={t("safeWithout")}
+        value={safeStartText(bare, words, na)}
         tone={bare.status === "late" ? "bad" : undefined}
       />
       <Stat
-        label="Latest safe start, with full contingency"
+        label={t("safeWith")}
         value={
           bare.status === "late"
-            ? safeStartText(bare, fmt)
+            ? safeStartText(bare, words, na)
             : full.status === "late"
-              ? "Not within a year of your earliest start"
-              : safeStartText(full, fmt)
+              ? t("notWithinYear")
+              : safeStartText(full, words, na)
         }
         tone={
           full.beforeEarliest
@@ -117,6 +138,15 @@ export function ScheduleStep({
   reached: number;
 }) {
   const router = useRouter();
+  const t = useTranslations("wizard.schedule");
+  const tc = useTranslations("wizard.common");
+  const L = useLabeller();
+  const tag = useLocale();
+  const describeWeekend = useDescribeWeekend();
+  const fmt = (day: string) => fmtDate(day, tag);
+  const days = (n: number) => countOf(L, n, "working day");
+  const words: Words = { t, fmt, days };
+  const na = tc("na");
   const [view, setView] = useState(initial);
   const [zoom, setZoom] = useState<GanttZoom>("week");
   const [error, setError] = useState<string | null>(null);
@@ -147,17 +177,17 @@ export function ScheduleStep({
         o.id,
         keys.length === o.changes.length ? undefined : keys
       );
-      if (!r.ok || !r.data) return setError(r.error ?? "Could not apply the option");
+      if (!r.ok || !r.data) return setError(r.error ?? t("couldNotApply"));
       setView(r.data.view);
       setPicked({});
-      setNotice(`Applied: ${o.title}. The schedule has been recalculated and saved.`);
+      setNotice(t("applied", { title: o.title }));
     });
 
   const setApprover = (gateId: string, stakeholderId: string) =>
     startTransition(async () => {
       setError(null);
       const r = await setGateApproverAction(projectId, gateId, stakeholderId || null);
-      if (!r.ok || !r.data) return setError(r.error ?? "Could not set the approver");
+      if (!r.ok || !r.data) return setError(r.error ?? t("couldNotSetApprover"));
       setView(r.data.view);
     });
 
@@ -165,10 +195,10 @@ export function ScheduleStep({
     startTransition(async () => {
       setError(null);
       const saved = await saveScheduleAction(projectId);
-      if (!saved.ok || !saved.data) return setError(saved.error ?? "Could not save the schedule");
+      if (!saved.ok || !saved.data) return setError(saved.error ?? t("couldNotSaveSchedule"));
       setView(saved.data.view);
       const s = await goToStepAction(projectId, 7);
-      if (!s.ok) return setError(s.error ?? "Could not continue");
+      if (!s.ok) return setError(s.error ?? tc("couldNotContinue"));
       router.push(`/projects/${projectId}/wizard/7`);
     });
 
@@ -178,20 +208,20 @@ export function ScheduleStep({
     return (
       <WizardShell projectId={projectId} step={6} reached={reached}>
         <div className="max-w-xl space-y-4">
-          <h2 className="text-xl font-semibold">The schedule is not ready yet</h2>
+          <h2 className="text-xl font-semibold">{t("notReady")}</h2>
           <p role="status" data-testid="schedule-not-ready">
             {view.notReadyReason}
           </p>
           <div className="flex gap-3">
             <Button nativeButton={false} render={<Link href={`/projects/${projectId}/wizard/5`} />}>
-              Go to the timeline
+              {t("goTimeline")}
             </Button>
             <Button
               variant="outline"
               nativeButton={false}
               render={<Link href={`/projects/${projectId}/wizard/3`} />}
             >
-              Go to the work breakdown
+              {t("goWbs")}
             </Button>
           </div>
         </div>
@@ -207,52 +237,51 @@ export function ScheduleStep({
       projectId={projectId}
       step={6}
       reached={reached}
-      saveSlot={pending ? "Working..." : ""}
+      saveSlot={pending ? tc("working") : ""}
     >
       <div className="space-y-8">
         <p className="text-muted-foreground max-w-3xl text-sm">
-          Every date below is calculated by the scheduler from your durations, links, calendar and
-          buffer. Nothing is placed on a {describeWeekend(view.weekendDays)} day, a public holiday
-          or a blackout date. The AI never chooses dates.
+          {t("intro", { weekend: describeWeekend(view.weekendDays) })}
         </p>
 
         <section
-          aria-label="Schedule summary"
+          aria-label={t("summary")}
           className="grid grid-cols-2 gap-3 md:grid-cols-4"
           data-testid="schedule-summary"
         >
-          <Stat label="Work starts" value={fmt(f!.startDay)} />
+          <Stat label={t("workStarts")} value={fmt(f!.startDay)} />
           {view.event ? (
             <>
               <Stat
-                label="Go-Live Approval"
-                value={view.event.goLiveDate ? fmt(view.event.goLiveDate) : "n/a"}
+                label={t("goLiveApproval")}
+                value={view.event.goLiveDate ? fmt(view.event.goLiveDate) : na}
                 tone={state === "late" ? "bad" : "good"}
               />
-              <Stat label="Event starts" value={fmt(view.event.start)} />
+              <Stat label={t("eventStarts")} value={fmt(view.event.start)} />
               {state === "late" ? (
-                <Stat
-                  label="Preparation finishes after Event Day 1 by"
-                  value={days(f!.preparationLateDays)}
-                  tone="bad"
-                />
+                <Stat label={t("prepLateBy")} value={days(f!.preparationLateDays)} tone="bad" />
               ) : (
                 <Stat
-                  label="Ready with"
-                  value={`${days(f!.spareDays)} to spare${
-                    state === "ok" && f!.preparation
-                      ? ` (${f!.preparation.availableDays - f!.preparation.neededWithContingencyDays} after contingency)`
-                      : ""
-                  }`}
+                  label={t("readyWith")}
+                  value={
+                    t("toSpare", { days: days(f!.spareDays) }) +
+                    (state === "ok" && f!.preparation
+                      ? " " +
+                        t("afterContingency", {
+                          n:
+                            f!.preparation.availableDays - f!.preparation.neededWithContingencyDays,
+                        })
+                      : "")
+                  }
                   tone={amber ? "warn" : "good"}
                 />
               )}
-              <Stat label="Event ends" value={fmt(view.event.finish)} />
+              <Stat label={t("eventEnds")} value={fmt(view.event.finish)} />
               <Stat
-                label={`Contingency needs (${view.bufferPct}% of the preparation path)`}
+                label={t("contingencyNeeds", { pct: view.bufferPct })}
                 value={
                   amber
-                    ? `${days(f!.contingencyDays)}, short by ${f!.contingencyShortDays}`
+                    ? t("shortBy", { days: days(f!.contingencyDays), n: f!.contingencyShortDays })
                     : days(f!.contingencyDays)
                 }
                 tone={amber ? "warn" : undefined}
@@ -260,45 +289,45 @@ export function ScheduleStep({
               {f!.preparation && (
                 <>
                   <Stat
-                    label="Preparation needs"
-                    value={`${days(f!.preparation.neededDays)} (${f!.preparation.neededWithContingencyDays} with contingency)`}
+                    label={t("prepNeeds")}
+                    value={t("withContingency", {
+                      days: days(f!.preparation.neededDays),
+                      n: f!.preparation.neededWithContingencyDays,
+                    })}
                   />
-                  <Stat
-                    label="Available before Event Day 1"
-                    value={days(f!.preparation.availableDays)}
-                  />
+                  <Stat label={t("availableBefore")} value={days(f!.preparation.availableDays)} />
                 </>
               )}
-              <SafeStart view={view} />
+              <SafeStart view={view} words={words} na={na} />
               <Stat
-                label="Calculated finish"
+                label={t("calculatedFinish")}
                 value={fmt(f!.projectedFinish)}
                 tone={state === "late" ? "bad" : amber ? "warn" : "good"}
               />
-              <Stat label="Critical path" value={days(f!.criticalPathDays)} />
+              <Stat label={t("criticalPath")} value={days(f!.criticalPathDays)} />
             </>
           ) : view.mode === "none" ? (
             <>
-              <Stat label="Calculated finish" value={fmt(f!.projectedFinish)} tone="good" />
-              <Stat label="Critical path" value={days(f!.criticalPathDays)} />
-              <Stat label={`Buffer (${view.bufferPct}%)`} value={days(f!.bufferDays)} />
-              <Stat label="Plan needs" value={days(f!.requiredDays)} />
+              <Stat label={t("calculatedFinish")} value={fmt(f!.projectedFinish)} tone="good" />
+              <Stat label={t("criticalPath")} value={days(f!.criticalPathDays)} />
+              <Stat label={t("bufferPct", { pct: view.bufferPct })} value={days(f!.bufferDays)} />
+              <Stat label={t("planNeeds")} value={days(f!.requiredDays)} />
             </>
           ) : (
             <>
               <Stat
-                label={fits ? "Projected finish" : "Would finish"}
+                label={fits ? t("projectedFinish") : t("wouldFinish")}
                 value={fmt(f!.projectedFinish)}
                 tone={fits ? "good" : "bad"}
               />
-              <Stat label="Requested finish" value={fmt(f!.requestedFinish)} />
-              <SafeStart view={view} />
-              <Stat label="Your window" value={days(f!.windowDays)} />
-              <Stat label="Critical path" value={days(f!.criticalPathDays)} />
-              <Stat label={`Buffer (${view.bufferPct}%)`} value={days(f!.bufferDays)} />
-              <Stat label="Plan needs" value={days(f!.requiredDays)} />
+              <Stat label={t("requestedFinish")} value={fmt(f!.requestedFinish)} />
+              <SafeStart view={view} words={words} na={na} />
+              <Stat label={t("yourWindow")} value={days(f!.windowDays)} />
+              <Stat label={t("criticalPath")} value={days(f!.criticalPathDays)} />
+              <Stat label={t("bufferPct", { pct: view.bufferPct })} value={days(f!.bufferDays)} />
+              <Stat label={t("planNeeds")} value={days(f!.requiredDays)} />
               <Stat
-                label={fits ? "Slack" : "Over by"}
+                label={fits ? t("slack") : t("overBy")}
                 value={days(fits ? f!.slackDays : f!.shortfallDays)}
                 tone={fits ? "good" : "bad"}
               />
@@ -308,13 +337,13 @@ export function ScheduleStep({
 
         {view.startPassed && (
           <p className="text-sm text-amber-700 dark:text-amber-400" data-testid="start-passed">
-            {startPassedText(view.startPassed.earliestStart, view.startPassed.countedFrom, fmt)}
+            {startPassedText(view.startPassed.earliestStart, view.startPassed.countedFrom, fmt, L)}
           </p>
         )}
         {view.event && f!.preparation && (
           <p className="text-muted-foreground text-sm" data-testid="preparation-count">
-            <strong className="text-foreground">{preparationCountText(f!.preparation)}</strong>{" "}
-            {PREPARATION_COUNT_EXPLAINED}
+            <strong className="text-foreground">{preparationCountText(f!.preparation, L)}</strong>{" "}
+            {preparationExplained(L)}
           </p>
         )}
 
@@ -334,11 +363,11 @@ export function ScheduleStep({
                 data-testid="event-at-risk"
                 className="rounded-md bg-red-800 p-3 text-base font-semibold text-white"
               >
-                {eventAtRiskText(f!.preparationLateDays)}
+                {eventAtRiskText(f!.preparationLateDays, L)}
                 {view.event.days.length > 0
-                  ? ` Event Day 1 is ${fmt(view.event.days[0])}.`
+                  ? " " + t("eventDayOne", { date: fmt(view.event.days[0]) })
                   : ""}{" "}
-                Event Day 1 and the work it waits for are shown in red on the chart.
+                {t("shownInRed")}
               </p>
             )}
             {view.event && amber && (
@@ -346,39 +375,46 @@ export function ScheduleStep({
                 data-testid="contingency-short"
                 className="rounded-md bg-amber-700 p-3 text-base font-semibold text-white"
               >
-                {contingencyShortText({
-                  spareDays: f!.spareDays,
-                  neededDays: f!.contingencyDays,
-                  shortDays: f!.contingencyShortDays,
-                })}
+                {contingencyShortText(
+                  {
+                    spareDays: f!.spareDays,
+                    neededDays: f!.contingencyDays,
+                    shortDays: f!.contingencyShortDays,
+                  },
+                  L
+                )}
               </p>
             )}
             <div>
               <h2 id="feas-h" className="text-lg font-semibold">
-                {view.event
-                  ? amber
-                    ? "Ready in time, but the contingency does not fully fit"
-                    : "This plan is not ready in time for the event"
-                  : "This plan does not fit your dates"}
+                {view.event ? (amber ? t("amberTitle") : t("lateTitle")) : t("noFitTitle")}
               </h2>
               {view.event ? (
                 <p>
                   {amber
-                    ? `The preparation finishes before Event Day 1. With the whole contingency the project would finish on ${fmt(f!.projectedFinish)}.`
-                    : `Go-Live Approval is planned for ${view.event.goLiveDate ? fmt(view.event.goLiveDate) : "a later date"}, after the event starts on ${fmt(view.event.start)}. At this pace the project finishes on ${fmt(f!.projectedFinish)}.`}
+                    ? t("amberBody", { date: fmt(f!.projectedFinish) })
+                    : t("lateBody", {
+                        goLive: view.event.goLiveDate
+                          ? fmt(view.event.goLiveDate)
+                          : t("aLaterDate"),
+                        start: fmt(view.event.start),
+                        finish: fmt(f!.projectedFinish),
+                      })}
                 </p>
               ) : (
                 <p>
-                  This scope needs ~{f!.requiredDays} working days; your window has {f!.windowDays}.
-                  At this pace it finishes on {fmt(f!.projectedFinish)}, {days(f!.shortfallDays)}{" "}
-                  after {fmt(f!.requestedFinish)}.
+                  {t("noFitBody", {
+                    required: f!.requiredDays,
+                    window: f!.windowDays,
+                    finish: fmt(f!.projectedFinish),
+                    late: days(f!.shortfallDays),
+                    requested: fmt(f!.requestedFinish),
+                  })}
                 </p>
               )}
             </div>
-            <p className="text-sm">
-              Pick a way to resolve it. Each option shows its effect before you apply it.
-            </p>
-            <ul className="space-y-3" aria-label="Ways to resolve it">
+            <p className="text-sm">{t("pick")}</p>
+            <ul className="space-y-3" aria-label={t("ways")}>
               {view.options.map((o) => {
                 const keys = keysFor(o);
                 const multi = o.changes.length > 1;
@@ -391,12 +427,12 @@ export function ScheduleStep({
                     <div className="flex flex-wrap items-center gap-2">
                       <h3 className="font-semibold">{o.title}</h3>
                       <Badge variant={o.resolves ? "secondary" : "outline"}>
-                        {o.resolves ? "Resolves it" : "Partly resolves it"}
+                        {o.resolves ? t("resolves") : t("partly")}
                       </Badge>
                     </div>
                     <p className="text-sm">{o.description}</p>
                     <p className="text-sm font-medium" data-testid={`option-${o.id}-preview`}>
-                      {previewText(o, !!view.event)}
+                      {previewText(o, !!view.event, words)}
                     </p>
                     {o.id !== "extend" && (
                       <ul className="space-y-1 text-sm">
@@ -418,7 +454,9 @@ export function ScheduleStep({
                         ))}
                       </ul>
                     )}
-                    <p className="text-sm text-amber-800 dark:text-amber-300">Risk: {o.riskNote}</p>
+                    <p className="text-sm text-amber-800 dark:text-amber-300">
+                      {t("risk", { note: o.riskNote })}
+                    </p>
                     {canEdit && (
                       <div className="flex items-center gap-2">
                         {o.id === "defer" && confirming !== o.id ? (
@@ -428,7 +466,7 @@ export function ScheduleStep({
                             disabled={pending || keys.length === 0}
                             onClick={() => setConfirming(o.id)}
                           >
-                            Apply this option
+                            {t("apply")}
                           </Button>
                         ) : (
                           <Button
@@ -438,15 +476,15 @@ export function ScheduleStep({
                             onClick={() => apply(o)}
                           >
                             {o.id === "defer"
-                              ? `Confirm: delete ${keys.length} activit${keys.length === 1 ? "y" : "ies"} from the plan`
+                              ? t("confirmDelete", { n: keys.length })
                               : multi && keys.length !== o.changes.length
-                                ? `Apply ${keys.length} selected change${keys.length === 1 ? "" : "s"}`
-                                : "Apply this option"}
+                                ? t("applySelected", { n: keys.length })
+                                : t("apply")}
                           </Button>
                         )}
                         {confirming === o.id && (
                           <Button size="sm" variant="ghost" onClick={() => setConfirming(null)}>
-                            Cancel
+                            {tc("cancel")}
                           </Button>
                         )}
                       </div>
@@ -472,7 +510,7 @@ export function ScheduleStep({
         {view.conflicts.length > 0 && (
           <section aria-labelledby="conf-h" className="space-y-2">
             <h2 id="conf-h" className="text-lg font-semibold">
-              Conflicts
+              {t("conflicts")}
             </h2>
             <ul className="space-y-1 text-sm" data-testid="conflicts">
               {view.conflicts.map((c, i) => (
@@ -484,8 +522,7 @@ export function ScheduleStep({
                       : "text-amber-700 dark:text-amber-400"
                   }
                 >
-                  {c.severity === "error" ? "Problem: " : "Note: "}
-                  {c.message}
+                  {t(c.severity === "error" ? "problem" : "note", { message: c.message })}
                 </li>
               ))}
             </ul>
@@ -495,7 +532,7 @@ export function ScheduleStep({
         {view.hasSavedSchedule && view.changes.length > 0 && (
           <section aria-labelledby="chg-h" className="space-y-2">
             <h2 id="chg-h" className="text-lg font-semibold">
-              Changes since the last saved schedule ({view.changes.length})
+              {t("changes", { n: view.changes.length })}
             </h2>
             <ul className="divide-y rounded-md border text-sm" data-testid="schedule-changes">
               {view.changes.slice(0, 25).map((c) => (
@@ -504,10 +541,15 @@ export function ScheduleStep({
                     {c.wbsCode} {names.get(c.id)?.name ?? c.name}
                   </span>
                   <span className="text-muted-foreground">
-                    {c.kinds.join(", ").replaceAll("_", " ")}
-                    {c.after && c.before && `: ${c.before.finish} to ${c.after.finish}`}
+                    {c.kinds.map((k) => t(`kinds.${k}`)).join(tc("listSeparator"))}
+                    {c.after &&
+                      c.before &&
+                      t("finishChange", { before: c.before.finish, after: c.after.finish })}
                     {c.finishShiftDays
-                      ? ` (${c.finishShiftDays > 0 ? "+" : ""}${c.finishShiftDays} working days)`
+                      ? " " +
+                        t("shift", {
+                          shift: `${c.finishShiftDays > 0 ? "+" : ""}${c.finishShiftDays}`,
+                        })
                       : ""}
                   </span>
                 </li>
@@ -519,9 +561,9 @@ export function ScheduleStep({
         <section aria-labelledby="gantt-h" className="space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <h2 id="gantt-h" className="text-lg font-semibold">
-              Schedule
+              {t("title")}
             </h2>
-            <div role="group" aria-label="Zoom" className="flex gap-1">
+            <div role="group" aria-label={t("zoom")} className="flex gap-1">
               {(["day", "week", "month"] as const).map((z) => (
                 <Button
                   key={z}
@@ -531,22 +573,22 @@ export function ScheduleStep({
                   aria-pressed={zoom === z}
                   onClick={() => setZoom(z)}
                 >
-                  {z[0].toUpperCase() + z.slice(1)}
+                  {t(`zoomLevels.${z}`)}
                 </Button>
               ))}
             </div>
           </div>
-          <ul className="flex flex-wrap gap-4 text-xs" aria-label="Legend">
+          <ul className="flex flex-wrap gap-4 text-xs" aria-label={t("legend")}>
             {(
               [
-                ["Critical path", GANTT_COLORS.critical],
+                [t("legendCritical"), GANTT_COLORS.critical],
                 ...(view.rows.some((r) => r.atRisk)
-                  ? ([["At risk (negative float)", GANTT_COLORS.atRisk]] as const)
+                  ? ([[t("legendAtRisk"), GANTT_COLORS.atRisk]] as const)
                   : []),
-                ["Other work", GANTT_COLORS.normal],
-                ["Group", GANTT_COLORS.summary],
-                ["Approval gate", GANTT_COLORS.gate],
-                ["Milestone", GANTT_COLORS.milestone],
+                [t("legendOther"), GANTT_COLORS.normal],
+                [t("legendGroup"), GANTT_COLORS.summary],
+                [t("legendGate"), GANTT_COLORS.gate],
+                [t("legendMilestone"), GANTT_COLORS.milestone],
               ] as const
             ).map(([label, color]) => (
               <li key={label} className="flex items-center gap-1">
@@ -561,31 +603,30 @@ export function ScheduleStep({
           </ul>
           <GanttChart rows={view.rows} zoom={zoom} eventDays={view.eventDays} />
           <p className="text-muted-foreground text-xs">
-            {view.criticalCount} critical activit{view.criticalCount === 1 ? "y" : "ies"} out of{" "}
-            {view.activityCount}. Working week: {describeWeekend(view.weekendDays)} off (
-            {view.calendarName}); {view.holidayDates.length} holiday or blackout date
-            {view.holidayDates.length === 1 ? "" : "s"} are skipped. Bars run from the first to the
-            last working day of the work; gates and milestones sit on the last working day before
-            them.
+            {t("chartNote", {
+              critical: view.criticalCount,
+              total: view.activityCount,
+              weekend: describeWeekend(view.weekendDays),
+              calendar: view.calendarName,
+              holidays: view.holidayDates.length,
+            })}
           </p>
         </section>
 
         <section aria-labelledby="gates-h" className="space-y-2">
           <h2 id="gates-h" className="text-lg font-semibold">
-            Approval gates and approvers
+            {t("gatesTitle")}
           </h2>
           {view.stakeholders.length === 0 && (
-            <p className="text-muted-foreground text-sm">
-              Add stakeholders in the previous step to choose who approves each gate.
-            </p>
+            <p className="text-muted-foreground text-sm">{t("addStakeholdersFirst")}</p>
           )}
           <table className="w-full text-sm" data-testid="gates-table">
             <thead>
-              <tr className="text-left">
-                <th className="py-2">Gate</th>
-                <th>Date</th>
-                <th>Buffer before</th>
-                <th>Approver</th>
+              <tr className="text-start">
+                <th className="py-2">{t("gate")}</th>
+                <th>{t("date")}</th>
+                <th>{t("bufferBefore")}</th>
+                <th>{t("approver")}</th>
               </tr>
             </thead>
             <tbody>
@@ -595,17 +636,17 @@ export function ScheduleStep({
                     {g.code} {g.name}
                   </td>
                   <td>{fmt(g.date)}</td>
-                  <td>{g.bufferBefore > 0 ? days(g.bufferBefore) : "none"}</td>
+                  <td>{g.bufferBefore > 0 ? days(g.bufferBefore) : t("none")}</td>
                   <td>
                     <select
                       className="rounded border px-2 py-1"
-                      aria-label={`Approver for ${g.name}`}
+                      aria-label={t("approverFor", { name: g.name })}
                       value={g.approverStakeholderId ?? ""}
                       disabled={!canEdit || pending || view.stakeholders.length === 0}
                       onChange={(e) => setApprover(g.id, e.target.value)}
                     >
                       <option value="">
-                        {g.approverIsDefault ? "No approver" : "No approver chosen"}
+                        {g.approverIsDefault ? t("noApprover") : t("noApproverChosen")}
                       </option>
                       {view.stakeholders.map((s) => (
                         <option key={s.id} value={s.id}>
@@ -614,7 +655,7 @@ export function ScheduleStep({
                       ))}
                     </select>
                     {g.approverIsDefault && (
-                      <span className="text-muted-foreground ml-2 text-xs">suggested</span>
+                      <span className="text-muted-foreground ms-2 text-xs">{t("suggested")}</span>
                     )}
                   </td>
                 </tr>
@@ -629,24 +670,18 @@ export function ScheduleStep({
             nativeButton={false}
             render={<Link href={`/projects/${projectId}/wizard/5`} />}
           >
-            Back
+            {tc("back")}
           </Button>
           <div className="flex items-center gap-3">
             {!fits && (
-              <span className="text-sm text-red-700 dark:text-red-400">
-                The plan does not fit yet
-              </span>
+              <span className="text-sm text-red-700 dark:text-red-400">{t("doesNotFitYet")}</span>
             )}
             <Button
               disabled={pending || !canEdit}
               onClick={saveAndContinue}
               data-testid="save-schedule"
             >
-              {pending
-                ? "Saving..."
-                : fits
-                  ? "Save schedule and continue"
-                  : "Save anyway and continue"}
+              {pending ? tc("saving") : fits ? t("saveContinue") : t("saveAnyway")}
             </Button>
           </div>
         </div>

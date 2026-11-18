@@ -2,6 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { memo, useCallback, useEffect, useMemo, useRef, useState, useTransition } from "react";
+import { useTranslations } from "next-intl";
 import {
   DndContext,
   KeyboardSensor,
@@ -57,7 +58,6 @@ import {
 import { wouldCreateCycle } from "@/lib/plan/graph";
 import {
   DEPENDENCY_TYPES,
-  PROCESS_GROUP_LABELS,
   PROCESS_GROUPS,
   type DependencyType,
   type Plan,
@@ -74,11 +74,52 @@ import { GenerationProgress, NoticeBanner, RepairsNote } from "./generation-ui";
 import { useAutosave, useGenerate } from "./use-generate";
 import { WizardShell } from "./wizard-shell";
 
-const num = "w-16 text-right";
+const num = "w-16 text-end";
+
+/**
+ * The words of a row, made ONCE for the whole list and handed to every row: a plan of 1,000 rows must not ask the
+ * translator a dozen questions per row on every render. Each text with a value in it has the one placeholder {x}.
+ */
+function useRowText() {
+  const t = useTranslations("wizard.wbs.row");
+  return useMemo(() => {
+    const raw = (key: string) => t.raw(key) as string;
+    const withValue = (key: string) => {
+      const text = raw(key);
+      return (value: string) => text.replace("{x}", value);
+    };
+    return {
+      drag: withValue("drag"),
+      showDetails: withValue("showDetails"),
+      hideDetails: withValue("hideDetails"),
+      nameOf: withValue("nameOf"),
+      gate: raw("gateBadge"),
+      milestone: raw("milestoneBadge"),
+      pmbok: raw("pmbok"),
+      summary: raw("summary"),
+      zeroDays: raw("zeroDays"),
+      opm: raw("opm"),
+      durations: [withValue("optimistic"), withValue("mostLikely"), withValue("pessimistic")],
+      pert: raw("pert"),
+      daysShort: withValue("daysShort"),
+      ownerRoleFor: withValue("ownerRoleFor"),
+      ownerRole: raw("ownerRole"),
+      indent: withValue("indent"),
+      outdent: withValue("outdent"),
+      addSub: withValue("addSub"),
+      remove: withValue("delete"),
+      deleteTitle: raw("deleteTitle"),
+      lockedTitle: raw("lockedTitle"),
+    };
+  }, [t]);
+}
+type RowText = ReturnType<typeof useRowText>;
 
 interface RowProps {
   /** Only given to the row that is open (its details need the whole plan). */
   plan?: Plan;
+  /** The row's words, in the person's language (the same object for every row). */
+  text: RowText;
   a: PlanActivity;
   summary: boolean;
   depth: number;
@@ -104,6 +145,8 @@ function Details({
   onChange: RowProps["onChange"];
   onOp: RowProps["onOp"];
 }) {
+  const t = useTranslations("wizard.wbs.details");
+  const tg = useTranslations("wizard.wbs.processGroups");
   const byId = useMemo(() => new Map(plan.activities.map((x) => [x.id, x])), [plan]);
   const candidates = useMemo(
     () =>
@@ -116,9 +159,9 @@ function Details({
     [plan, a]
   );
   return (
-    <div className="bg-muted/30 grid gap-3 p-3 pl-12 sm:grid-cols-2">
+    <div className="bg-muted/30 grid gap-3 p-3 ps-12 sm:grid-cols-2">
       <label className="grid gap-1 text-sm sm:col-span-2">
-        Description
+        {t("description")}
         <Textarea
           rows={2}
           value={a.description}
@@ -127,7 +170,7 @@ function Details({
         />
       </label>
       <label className="grid gap-1 text-sm">
-        Deliverable
+        {t("deliverable")}
         <Input
           value={a.deliverable}
           disabled={!canEdit}
@@ -135,7 +178,7 @@ function Details({
         />
       </label>
       <label className="grid gap-1 text-sm">
-        Effort (person-hours)
+        {t("effort")}
         <Input
           type="number"
           min={0}
@@ -149,7 +192,7 @@ function Details({
         />
       </label>
       <div className="grid gap-1 text-sm">
-        <label htmlFor={`snet-${a.id}`}>Start no earlier than</label>
+        <label htmlFor={`snet-${a.id}`}>{t("snet")}</label>
         <div className="flex items-center gap-2">
           <Input
             id={`snet-${a.id}`}
@@ -165,17 +208,14 @@ function Details({
               size="sm"
               onClick={() => onChange(a.id, { startNoEarlierThan: null })}
             >
-              Remove
+              {t("remove")}
             </Button>
           )}
         </div>
-        <span className="text-muted-foreground text-xs">
-          Optional. Work will not be scheduled before this day (links can still hold it later).
-          Dragging a bar on the Gantt sets it too.
-        </span>
+        <span className="text-muted-foreground text-xs">{t("snetHelp")}</span>
       </div>
       <label className="grid gap-1 text-sm">
-        Process group
+        {t("processGroup")}
         <select
           className="rounded-md border bg-transparent px-3 py-2"
           value={a.processGroup}
@@ -184,7 +224,7 @@ function Details({
         >
           {PROCESS_GROUPS.map((g) => (
             <option key={g} value={g}>
-              {PROCESS_GROUP_LABELS[g]}
+              {tg(g)}
             </option>
           ))}
         </select>
@@ -197,7 +237,7 @@ function Details({
             disabled={!canEdit || a.isGate}
             onChange={(e) => onChange(a.id, { isMilestone: e.target.checked })}
           />
-          Milestone
+          {t("milestone")}
         </label>
         <label className="flex items-center gap-2">
           <input
@@ -206,7 +246,7 @@ function Details({
             disabled={!canEdit}
             onChange={(e) => onChange(a.id, { isGate: e.target.checked })}
           />
-          Approval gate
+          {t("gate")}
         </label>
         <label className="flex items-center gap-2">
           <input
@@ -215,7 +255,7 @@ function Details({
             disabled={!canEdit || a.isGate}
             onChange={(e) => onChange(a.id, { finishBeforeEvent: e.target.checked })}
           />
-          As late as possible (finish just before Event Day 1)
+          {t("justInTime")}
         </label>
         <label className="flex items-center gap-2">
           <input
@@ -224,12 +264,14 @@ function Details({
             disabled={!canEdit || a.isGate}
             onChange={(e) => onChange(a.id, { heldToLastEventDay: e.target.checked })}
           />
-          On the last event day (like an Execute Day)
+          {t("lastEventDay")}
         </label>
       </div>
       <div className="space-y-2 sm:col-span-2">
-        <div className="text-sm font-medium">Predecessors</div>
-        {a.dependencies.length === 0 && <div className="text-muted-foreground text-sm">None</div>}
+        <div className="text-sm font-medium">{t("predecessors")}</div>
+        {a.dependencies.length === 0 && (
+          <div className="text-muted-foreground text-sm">{t("none")}</div>
+        )}
         {a.dependencies.map((d) => {
           const pred = byId.get(d.predecessorId);
           return (
@@ -238,7 +280,7 @@ function Details({
                 {pred?.wbsCode} {pred?.name}
               </span>
               <select
-                aria-label={`Dependency type from ${pred?.wbsCode}`}
+                aria-label={t("depType", { code: pred?.wbsCode ?? "" })}
                 className="rounded-md border bg-transparent px-2 py-1"
                 value={d.type}
                 disabled={!canEdit}
@@ -248,17 +290,17 @@ function Details({
                   )
                 }
               >
-                {DEPENDENCY_TYPES.map((t) => (
-                  <option key={t}>{t}</option>
+                {DEPENDENCY_TYPES.map((type) => (
+                  <option key={type}>{type}</option>
                 ))}
               </select>
               <label className="flex items-center gap-1">
-                Lag (days)
+                {t("lag")}
                 <Input
                   type="number"
                   step={1}
                   className="w-20"
-                  aria-label={`Lag from ${pred?.wbsCode}`}
+                  aria-label={t("lagFrom", { code: pred?.wbsCode ?? "" })}
                   value={d.lagDays}
                   disabled={!canEdit}
                   onChange={(e) =>
@@ -278,7 +320,7 @@ function Details({
                   variant="ghost"
                   onClick={() => onOp((p) => removeDependency(p, a.id, d.predecessorId))}
                 >
-                  Remove
+                  {t("remove")}
                 </Button>
               )}
             </div>
@@ -286,7 +328,7 @@ function Details({
         })}
         {canEdit && (
           <select
-            aria-label={`Add predecessor to ${a.wbsCode}`}
+            aria-label={t("addPredTo", { code: a.wbsCode })}
             className="rounded-md border bg-transparent px-2 py-1 text-sm"
             value=""
             onChange={(e) =>
@@ -300,7 +342,7 @@ function Details({
               )
             }
           >
-            <option value="">Add predecessor...</option>
+            <option value="">{t("addPred")}</option>
             {candidates.map((c) => (
               <option key={c.id} value={c.id}>
                 {c.wbsCode} {c.name}
@@ -308,9 +350,7 @@ function Details({
             ))}
           </select>
         )}
-        <div className="text-muted-foreground text-xs">
-          Links that would create a circular dependency are not offered.
-        </div>
+        <div className="text-muted-foreground text-xs">{t("noCycles")}</div>
       </div>
     </div>
   );
@@ -321,6 +361,7 @@ const NO_ISSUES: string[] = [];
 /** Memoised: typing in one row re-renders that row, not all 1,000 (the parent passes stable handlers and a shared empty issue list). */
 const Row = memo(function Row({
   plan,
+  text,
   a,
   summary,
   depth,
@@ -348,11 +389,14 @@ const Row = memo(function Row({
       data-testid="activity-row"
       data-wbs={a.wbsCode}
     >
-      <div className="flex flex-wrap items-center gap-2 py-1.5" style={{ paddingLeft: depth * 20 }}>
+      <div
+        className="flex flex-wrap items-center gap-2 py-1.5"
+        style={{ paddingInlineStart: depth * 20 }}
+      >
         <button
           type="button"
           className="text-muted-foreground cursor-grab touch-none"
-          aria-label={`Drag ${a.name}`}
+          aria-label={text.drag(a.name)}
           {...attributes}
           {...listeners}
           disabled={!canEdit}
@@ -363,61 +407,53 @@ const Row = memo(function Row({
           type="button"
           onClick={() => onToggle(a.id)}
           aria-expanded={expanded}
-          aria-label={`${expanded ? "Hide" : "Show"} details for ${a.name}`}
+          aria-label={expanded ? text.hideDetails(a.name) : text.showDetails(a.name)}
           className="text-muted-foreground"
         >
           {expanded ? <ChevronDown className="size-4" /> : <ChevronRight className="size-4" />}
         </button>
         <span className="w-14 shrink-0 font-mono text-xs">{a.wbsCode}</span>
         <Input
-          aria-label={`Name of ${a.wbsCode}`}
+          aria-label={text.nameOf(a.wbsCode)}
           className="min-w-48 flex-1"
           value={a.name}
           disabled={!canEdit}
           onChange={(e) => onChange(a.id, { name: e.target.value })}
         />
         {a.isGate ? (
-          <Badge>Gate</Badge>
+          <Badge>{text.gate}</Badge>
         ) : a.isMilestone ? (
-          <Badge variant="secondary">Milestone</Badge>
+          <Badge variant="secondary">{text.milestone}</Badge>
         ) : null}
-        {locked && <Badge variant="outline">PMBOK</Badge>}
+        {locked && <Badge variant="outline">{text.pmbok}</Badge>}
         {summary ? (
-          <span className="text-muted-foreground w-52 text-xs">
-            Summary: dates come from its children
-          </span>
+          <span className="text-muted-foreground w-52 text-xs">{text.summary}</span>
         ) : a.isMilestone ? (
-          <span className="text-muted-foreground w-52 text-xs">0 days</span>
+          <span className="text-muted-foreground w-52 text-xs">{text.zeroDays}</span>
         ) : (
-          <div
-            className="flex items-center gap-1"
-            title="Optimistic / most likely / pessimistic (working days)"
-          >
+          <div className="flex items-center gap-1" title={text.opm}>
             {(["durationO", "durationM", "durationP"] as const).map((k, i) => (
               <Input
                 key={k}
                 type="number"
                 min={0}
                 step="0.5"
-                aria-label={`${["Optimistic", "Most likely", "Pessimistic"][i]} days for ${a.wbsCode}`}
+                aria-label={text.durations[i](a.wbsCode)}
                 className={num}
                 value={a[k]}
                 disabled={!canEdit}
                 onChange={(e) => onChange(a.id, { [k]: Math.max(0, Number(e.target.value) || 0) })}
               />
             ))}
-            <span
-              className="text-muted-foreground w-14 text-right text-xs"
-              title="PERT expected duration"
-            >
-              {pertExpected(a.durationO, a.durationM, a.durationP).toFixed(1)}d
+            <span className="text-muted-foreground w-14 text-end text-xs" title={text.pert}>
+              {text.daysShort(pertExpected(a.durationO, a.durationM, a.durationP).toFixed(1))}
             </span>
           </div>
         )}
         <Input
-          aria-label={`Owner role for ${a.wbsCode}`}
+          aria-label={text.ownerRoleFor(a.wbsCode)}
           className="w-40"
-          placeholder="Owner role"
+          placeholder={text.ownerRole}
           value={a.ownerRole}
           disabled={!canEdit}
           onChange={(e) => onChange(a.id, { ownerRole: e.target.value })}
@@ -428,7 +464,7 @@ const Row = memo(function Row({
               type="button"
               size="icon-sm"
               variant="ghost"
-              aria-label={`Indent ${a.name}`}
+              aria-label={text.indent(a.name)}
               onClick={() => onOp((p) => indentActivity(p, a.id))}
             >
               <IndentIncrease className="size-4" />
@@ -437,7 +473,7 @@ const Row = memo(function Row({
               type="button"
               size="icon-sm"
               variant="ghost"
-              aria-label={`Outdent ${a.name}`}
+              aria-label={text.outdent(a.name)}
               onClick={() => onOp((p) => outdentActivity(p, a.id))}
             >
               <IndentDecrease className="size-4" />
@@ -446,7 +482,7 @@ const Row = memo(function Row({
               type="button"
               size="icon-sm"
               variant="ghost"
-              aria-label={`Add sub-activity under ${a.name}`}
+              aria-label={text.addSub(a.name)}
               onClick={() =>
                 onOp((p) => addActivity(p, { workstreamId: a.workstreamId, parentId: a.id }).plan)
               }
@@ -457,13 +493,9 @@ const Row = memo(function Row({
               type="button"
               size="icon-sm"
               variant="ghost"
-              aria-label={`Delete ${a.name}`}
+              aria-label={text.remove(a.name)}
               disabled={locked}
-              title={
-                locked
-                  ? "Required PMBOK item: rename or edit it, but it cannot be deleted"
-                  : "Delete"
-              }
+              title={locked ? text.lockedTitle : text.deleteTitle}
               onClick={() => onOp((p) => deleteActivity(p, a.id))}
             >
               <Trash2 className="size-4" />
@@ -472,7 +504,7 @@ const Row = memo(function Row({
         )}
       </div>
       {issues.length > 0 && (
-        <ul className="text-destructive pb-1 pl-12 text-xs" role="alert">
+        <ul className="text-destructive ps-12 pb-1 text-xs" role="alert">
           {issues.map((m) => (
             <li key={m}>{m}</li>
           ))}
@@ -500,6 +532,9 @@ export function WbsEditor({
   banner?: React.ReactNode;
 }) {
   const router = useRouter();
+  const t = useTranslations("wizard.wbs");
+  const tc = useTranslations("wizard.common");
+  const rowText = useRowText();
   const [plan, setPlan] = useState<Plan>(initialPlan);
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
   const [opError, setOpError] = useState<string | null>(null);
@@ -562,9 +597,9 @@ export function WbsEditor({
   const autosave = useAutosave(async () => {
     if (!canEdit) return;
     const sent = latest.current;
-    if (hasErrors(validatePlan(sent))) throw new Error("Fix the highlighted problems to save");
+    if (hasErrors(validatePlan(sent))) throw new Error(t("fixToSave"));
     const r = await savePlanAction(projectId, sent);
-    if (!r.ok || !r.data) throw new Error(r.issues?.[0]?.message ?? r.error ?? "Could not save");
+    if (!r.ok || !r.data) throw new Error(r.issues?.[0]?.message ?? r.error ?? tc("couldNotSave"));
     const map = idRemap(sent, r.data.plan);
     // Keep edits made while saving; only swap temporary ids for real ones.
     setPlan((cur) => applyIdRemap(cur, map));
@@ -585,16 +620,16 @@ export function WbsEditor({
     try {
       await autosave.flush();
       const r = await cleanUpStandardItemsAction(projectId);
-      if (!r.ok || !r.data) throw new Error(r.error ?? "Could not clean up the plan");
+      if (!r.ok || !r.data) throw new Error(r.error ?? t("couldNotCleanUp"));
       setPlan(r.data.plan);
       setCleanedUp([
         ...r.data.merged,
-        ...r.data.moved.map((n) => `"${n}" moved next to the other standard items.`),
-        ...r.data.removedWorkstreams.map((n) => `The empty "${n}" workstream was removed.`),
+        ...r.data.moved.map((n) => t("moved", { name: n })),
+        ...r.data.removedWorkstreams.map((n) => t("workstreamRemoved", { name: n })),
       ]);
       router.refresh();
     } catch (e) {
-      setOpError(e instanceof Error ? e.message : "Could not clean up the plan");
+      setOpError(e instanceof Error ? e.message : t("couldNotCleanUp"));
     }
   }
 
@@ -606,7 +641,7 @@ export function WbsEditor({
       setRepairs(done.repairs);
       router.refresh();
     } catch (e) {
-      setOpError(e instanceof Error ? e.message : "Generation failed");
+      setOpError(e instanceof Error ? e.message : t("generationFailed"));
     }
   }
 
@@ -624,7 +659,7 @@ export function WbsEditor({
       if (done.plan) setPlan(done.plan);
       setAskFor(null);
     } catch (e) {
-      setOpError(e instanceof Error ? e.message : "Generation failed");
+      setOpError(e instanceof Error ? e.message : t("generationFailed"));
     }
   }
 
@@ -681,11 +716,11 @@ export function WbsEditor({
 
   const status =
     autosave.status === "saving"
-      ? "Saving..."
+      ? tc("saving")
       : autosave.status === "saved"
-        ? "Draft saved"
+        ? tc("draftSaved")
         : autosave.status === "error"
-          ? `Not saved: ${autosave.error}`
+          ? tc("notSaved", { error: autosave.error ?? "" })
           : "";
 
   const next = () =>
@@ -693,10 +728,10 @@ export function WbsEditor({
       try {
         await autosave.flush();
       } catch {
-        return setOpError("Fix the problems above before continuing.");
+        return setOpError(t("fixBeforeContinuing"));
       }
       const s = await goToStepAction(projectId, 4);
-      if (!s.ok) return setOpError(s.error ?? "Could not continue");
+      if (!s.ok) return setOpError(s.error ?? tc("couldNotContinue"));
       router.push(`/projects/${projectId}/wizard/4`);
     });
 
@@ -706,32 +741,24 @@ export function WbsEditor({
     <WizardShell projectId={projectId} step={3} reached={reached} saveSlot={status}>
       <div className="space-y-5">
         {banner}
-        <p className="text-muted-foreground max-w-3xl text-sm">
-          Workstreams and activities organised under the PMBOK process groups. Edit anything:
-          rename, change durations (optimistic / most likely / pessimistic, in working days),
-          reorder or nest by dragging, and set dependencies. Dates are calculated later by the
-          scheduler, never by the AI.
-        </p>
+        <p className="text-muted-foreground max-w-3xl text-sm">{t("intro")}</p>
         <NoticeBanner message={notice} />
         <RepairsNote repairs={repairs} />
         {gen.busy && plan.activities.length > 0 && (
-          <GenerationProgress progress={gen.progress} fallback="Working..." />
+          <GenerationProgress progress={gen.progress} fallback={tc("working")} />
         )}
 
         {generating ? (
           <div className="space-y-3" aria-busy="true">
-            <GenerationProgress
-              progress={gen.progress}
-              fallback="Generating workstreams and activities..."
-            />
+            <GenerationProgress progress={gen.progress} fallback={t("generating")} />
             {[0, 1, 2, 3, 4, 5].map((i) => (
               <Skeleton key={i} className="h-10 w-full" />
             ))}
           </div>
         ) : plan.activities.length === 0 ? (
           <div className="space-y-3">
-            <p>No plan yet.</p>
-            {canEdit && <Button onClick={() => void generateAll()}>Generate work breakdown</Button>}
+            <p>{t("noPlan")}</p>
+            {canEdit && <Button onClick={() => void generateAll()}>{t("generate")}</Button>}
           </div>
         ) : (
           <>
@@ -739,42 +766,40 @@ export function WbsEditor({
               className="flex flex-wrap items-center gap-x-6 gap-y-1 text-sm"
               data-testid="plan-stats"
             >
-              <span>{stats.workstreams} workstreams</span>
-              <span>{stats.leafTasks} tasks</span>
-              <span>{stats.milestones} milestones</span>
-              <span>{stats.gates} gates</span>
-              <span title="Sum of most-likely durations of all tasks (not the project length: tasks overlap)">
-                {stats.totalMostLikelyDays} task-days
+              <span>{t("statWorkstreams", { n: stats.workstreams })}</span>
+              <span>{t("statTasks", { n: stats.leafTasks })}</span>
+              <span>{t("statMilestones", { n: stats.milestones })}</span>
+              <span>{t("statGates", { n: stats.gates })}</span>
+              <span title={t("statTaskDaysTitle")}>
+                {t("statTaskDays", { n: stats.totalMostLikelyDays })}
               </span>
-              <span>{stats.totalPertDays.toFixed(0)} PERT task-days</span>
+              <span>{t("statPertTaskDays", { n: stats.totalPertDays.toFixed(0) })}</span>
             </div>
             {blocked && (
               <div
                 role="alert"
                 className="border-destructive/50 text-destructive rounded-md border p-3 text-sm"
               >
-                <div className="font-medium">Fix these problems to continue ({errors.length})</div>
+                <div className="font-medium">{t("fixThese", { n: errors.length })}</div>
                 {globalErrors.map((i) => (
                   <div key={i.message}>{i.message}</div>
                 ))}
-                {globalErrors.length === 0 && <div>See the highlighted activities below.</div>}
+                {globalErrors.length === 0 && <div>{t("seeHighlighted")}</div>}
               </div>
             )}
             {canEdit && cleanup.changed && (
               <section
-                aria-label="Clean up standard items"
+                aria-label={t("cleanup")}
                 data-testid="cleanup-standard-items"
                 className="space-y-2 rounded-md border border-amber-300 bg-amber-50 p-3 text-sm text-amber-950 dark:bg-amber-950 dark:text-amber-100"
               >
-                <p className="font-medium">
-                  This plan has standard items that appear more than once.
-                </p>
-                <ul className="list-disc pl-5">
+                <p className="font-medium">{t("duplicates")}</p>
+                <ul className="list-disc ps-5">
                   {cleanup.merged.map((m) => (
                     <li key={m}>{m}</li>
                   ))}
                   {cleanup.removedWorkstreams.map((w) => (
-                    <li key={w}>The separate &quot;{w}&quot; workstream would be removed.</li>
+                    <li key={w}>{t("workstreamWouldBeRemoved", { name: w })}</li>
                   ))}
                 </ul>
                 <Button
@@ -783,13 +808,13 @@ export function WbsEditor({
                   disabled={gen.busy || pending}
                   onClick={() => void cleanUp()}
                 >
-                  Clean up standard items
+                  {t("cleanup")}
                 </Button>
               </section>
             )}
             {cleanedUp && cleanedUp.length > 0 && (
               <p role="status" className="text-sm" data-testid="cleanup-done">
-                Cleaned up: {cleanedUp.join(" ")}
+                {t("cleanedUp", { details: cleanedUp.join(" ") })}
               </p>
             )}
             <DndContext
@@ -805,13 +830,13 @@ export function WbsEditor({
                     <section
                       key={w.id}
                       className="rounded-md border"
-                      aria-label={`Workstream ${wi + 1}: ${w.name}`}
+                      aria-label={t("workstreamN", { n: wi + 1, name: w.name })}
                       data-testid="workstream"
                     >
                       <header className="flex flex-wrap items-center gap-2 p-3">
                         <span className="font-mono text-sm">{wi + 1}</span>
                         <Input
-                          aria-label={`Name of workstream ${wi + 1}`}
+                          aria-label={t("workstreamName", { n: wi + 1 })}
                           className="min-w-48 flex-1 font-medium"
                           value={w.name}
                           disabled={!canEdit}
@@ -820,7 +845,7 @@ export function WbsEditor({
                           }
                         />
                         <span className="text-muted-foreground text-xs">
-                          {rows.length} activities
+                          {t("activitiesCount", { n: rows.length })}
                         </span>
                         {canEdit && (
                           <>
@@ -830,7 +855,7 @@ export function WbsEditor({
                               variant="outline"
                               onClick={() => op((p) => addActivity(p, { workstreamId: w.id }).plan)}
                             >
-                              <Plus className="size-4" /> Activity
+                              <Plus className="size-4" /> {t("addActivity")}
                             </Button>
                             <Button
                               type="button"
@@ -839,7 +864,7 @@ export function WbsEditor({
                               disabled={gen.busy}
                               onClick={() => setAskFor({ wsId: w.id, text: "" })}
                             >
-                              <Sparkles className="size-4" /> Ask AI to add
+                              <Sparkles className="size-4" /> {t("askAi")}
                             </Button>
                             <Button
                               type="button"
@@ -848,13 +873,13 @@ export function WbsEditor({
                               disabled={gen.busy}
                               onClick={() => void section("regenerate_workstream", w.id, "")}
                             >
-                              Regenerate this stream
+                              {t("regenerate")}
                             </Button>
                             <Button
                               type="button"
                               size="sm"
                               variant="ghost"
-                              aria-label={`Delete workstream ${w.name}`}
+                              aria-label={t("deleteWorkstream", { name: w.name })}
                               onClick={() => op((p) => deleteWorkstream(p, w.id))}
                             >
                               <Trash2 className="size-4" />
@@ -872,16 +897,16 @@ export function WbsEditor({
                         >
                           <Input
                             autoFocus
-                            aria-label="What should the AI add?"
-                            placeholder='e.g. "add activities for the VIP reception"'
+                            aria-label={t("askWhat")}
+                            placeholder={t("askPlaceholder")}
                             value={askFor.text}
                             onChange={(e) => setAskFor({ wsId: w.id, text: e.target.value })}
                           />
                           <Button type="submit" disabled={gen.busy}>
-                            Add
+                            {t("add")}
                           </Button>
                           <Button type="button" variant="ghost" onClick={() => setAskFor(null)}>
-                            Cancel
+                            {tc("cancel")}
                           </Button>
                         </form>
                       )}
@@ -890,6 +915,7 @@ export function WbsEditor({
                           <Row
                             key={a.id}
                             plan={expanded.has(a.id) ? plan : undefined}
+                            text={rowText}
                             a={a}
                             summary={layout.summary.has(a.id)}
                             depth={layout.depth.get(a.id) ?? 0}
@@ -909,7 +935,7 @@ export function WbsEditor({
             </DndContext>
             {canEdit && (
               <Button type="button" variant="outline" onClick={() => op((p) => addWorkstream(p))}>
-                <Plus className="size-4" /> Add workstream
+                <Plus className="size-4" /> {t("addWorkstream")}
               </Button>
             )}
           </>
@@ -922,13 +948,13 @@ export function WbsEditor({
         )}
         <div className="flex items-center justify-between">
           <Button variant="outline" onClick={() => router.push(`/projects/${projectId}/wizard/2`)}>
-            Back
+            {tc("back")}
           </Button>
           <Button
             disabled={pending || gen.busy || blocked || plan.activities.length === 0}
             onClick={next}
           >
-            {pending ? "Saving..." : "Next: stakeholders"}
+            {pending ? tc("saving") : t("next")}
           </Button>
         </div>
       </div>

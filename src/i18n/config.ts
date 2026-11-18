@@ -17,8 +17,19 @@ export const isLocale = (v: unknown): v is Locale =>
 
 export const dirOf = (locale: Locale): "ltr" | "rtl" => (locale === "ar" ? "rtl" : "ltr");
 
-/** The tag every formatter uses: the language, Western digits, Gregorian calendar. */
-export const intlTag = (locale: Locale): string => `${locale}-u-nu-latn-ca-gregory`;
+/**
+ * The tag every formatter uses: the language, Western digits, Gregorian calendar. English is British English, so a day
+ * reads "Mon, 12 Apr 2027" (day before month), as it always has on these screens and in the exports.
+ */
+const FORMAT_LANGUAGE: Record<Locale, string> = { en: "en-GB", ar: "ar" };
+export const intlTag = (locale: Locale): string =>
+  `${FORMAT_LANGUAGE[locale]}-u-nu-latn-ca-gregory`;
+
+/** The language of a formatter tag (the tag is what `useLocale()` and `getLocale()` return). */
+export function localeOfTag(tag: string): Locale {
+  const language = tag.split("-")[0];
+  return isLocale(language) ? language : DEFAULT_LOCALE;
+}
 
 /**
  * The language of a request: a signed-in person's own saved choice, else the language they picked on this browser (the

@@ -3,6 +3,8 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, useTransition } from "react";
+import { useTranslations } from "next-intl";
+import { enumLabel } from "@/i18n/enum-label";
 import { Plus, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -17,9 +19,7 @@ import {
 import { PowerInterestGrid } from "@/components/stakeholders/power-interest-grid";
 import {
   ATTITUDES,
-  ATTITUDE_LABELS,
   QUADRANTS,
-  QUADRANT_LABELS,
   newStakeholderId,
   placeInQuadrant,
   quadrantFor,
@@ -58,6 +58,9 @@ export function StakeholdersStep({
   canEdit: boolean;
 }) {
   const router = useRouter();
+  const t = useTranslations("wizard.stakeholders");
+  const tc = useTranslations("wizard.common");
+  const te = useTranslations("enums");
   const [rows, setRows] = useState<StakeholderRow[]>(initial);
   const [open, setOpen] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -88,7 +91,7 @@ export function StakeholdersStep({
         return rest;
       })
     );
-    if (!r.ok || !r.data) throw new Error(r.error ?? "Could not save");
+    if (!r.ok || !r.data) throw new Error(r.error ?? tc("couldNotSave"));
     // Swap the temporary ids of rows that were just created for their real ones.
     const sentIds = new Set(sent.filter((s) => !s.id.startsWith("new-")).map((s) => s.id));
     const created = r.data.rows.filter((s) => !sentIds.has(s.id));
@@ -107,15 +110,18 @@ export function StakeholdersStep({
     try {
       if (latest.current.length) await autosave.flush();
       const r = await addMissingOwnerRolesAction(projectId);
-      if (!r.ok || !r.data) throw new Error(r.error ?? "Could not add the roles");
+      if (!r.ok || !r.data) throw new Error(r.error ?? t("couldNotAddRoles"));
       setInfo(
         r.data.added.length === 0
-          ? "Every owner role is already in the register."
-          : `Added ${r.data.added.length} owner role${r.data.added.length === 1 ? "" : "s"}: ${r.data.added.join(", ")}.`
+          ? t("allRolesPresent")
+          : t("addedRoles", {
+              n: r.data.added.length,
+              list: r.data.added.join(tc("listSeparator")),
+            })
       );
       router.refresh();
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Could not add the roles");
+      setError(e instanceof Error ? e.message : t("couldNotAddRoles"));
     }
   };
 
@@ -127,14 +133,10 @@ export function StakeholdersStep({
       if (latest.current.length) await autosave.flush();
       const done = await gen.run({ task: "stakeholders", projectId });
       setNotice(done.notice);
-      setInfo(
-        done.added === 0
-          ? "No new stakeholders to add: every suggested role is already in your register."
-          : `Added ${done.added} suggested stakeholder${done.added === 1 ? "" : "s"}.`
-      );
+      setInfo(done.added === 0 ? t("noneToAdd") : t("addedSuggested", { n: done.added ?? 0 }));
       router.refresh();
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Could not suggest stakeholders");
+      setError(e instanceof Error ? e.message : t("couldNotSuggest"));
     }
   };
 
@@ -188,20 +190,20 @@ export function StakeholdersStep({
       try {
         if (canEdit) await autosave.flush();
       } catch {
-        return setError("Fix the problems above before continuing.");
+        return setError(tc("fixAbove"));
       }
       const s = await goToStepAction(projectId, 5);
-      if (!s.ok) return setError(s.error ?? "Could not continue");
+      if (!s.ok) return setError(s.error ?? tc("couldNotContinue"));
       router.push(`/projects/${projectId}/wizard/5`);
     });
 
   const status =
     autosave.status === "saving"
-      ? "Saving..."
+      ? tc("saving")
       : autosave.status === "saved"
-        ? "Draft saved"
+        ? tc("draftSaved")
         : autosave.status === "error"
-          ? `Not saved: ${autosave.error}`
+          ? tc("notSaved", { error: autosave.error ?? "" })
           : "";
 
   const counts = QUADRANTS.map((q) => [q, rows.filter((r) => r.quadrant === q).length] as const);
@@ -209,22 +211,19 @@ export function StakeholdersStep({
   return (
     <WizardShell projectId={projectId} step={4} reached={reached} saveSlot={status}>
       <div className="space-y-6">
-        <p className="text-muted-foreground max-w-3xl text-sm">
-          Suggested from your organization&apos;s stakeholder library first, then common
-          private-sector stakeholders for this kind of project. Edit anything: accept, change,
-          remove or add. The quadrant always follows from power and interest.
-        </p>
+        <p className="text-muted-foreground max-w-3xl text-sm">{t("intro")}</p>
         <NoticeBanner message={notice} />
         {canEdit && missingOwnerRoles.length > 0 && rows.length > 0 && (
           <section
-            aria-label="Missing owner roles"
+            aria-label={t("missingLabel")}
             data-testid="missing-owner-roles"
             className="space-y-2 rounded-md border border-amber-300 bg-amber-50 p-3 text-sm text-amber-950 dark:bg-amber-950 dark:text-amber-100"
           >
             <p>
-              The plan gives work to roles that are not in your register:{" "}
-              <strong>{missingOwnerRoles.join(", ")}</strong>. Until they are, the Project Manager
-              is Responsible for their activities in the RACI matrix.
+              {t.rich("missing", {
+                roles: missingOwnerRoles.join(tc("listSeparator")),
+                b: (chunks) => <strong>{chunks}</strong>,
+              })}
             </p>
             <Button
               type="button"
@@ -232,7 +231,7 @@ export function StakeholdersStep({
               disabled={gen.busy}
               onClick={() => void addOwnerRoles()}
             >
-              Add missing owner roles as stakeholders
+              {t("addMissing")}
             </Button>
           </section>
         )}
@@ -244,19 +243,19 @@ export function StakeholdersStep({
 
         {gen.busy && rows.length === 0 ? (
           <div className="space-y-4" aria-busy="true">
-            <GenerationProgress progress={gen.progress} fallback="Identifying stakeholders..." />
+            <GenerationProgress progress={gen.progress} fallback={t("identifying")} />
             {[0, 1, 2, 3].map((i) => (
               <Skeleton key={i} className="h-16 w-full" />
             ))}
           </div>
         ) : rows.length === 0 ? (
           <div className="space-y-3">
-            <p>No stakeholders yet.</p>
+            <p>{t("none")}</p>
             {canEdit && (
               <div className="flex gap-2">
-                <Button onClick={() => void suggest()}>Suggest stakeholders</Button>
+                <Button onClick={() => void suggest()}>{t("suggest")}</Button>
                 <Button variant="outline" onClick={add}>
-                  Add manually
+                  {t("addManually")}
                 </Button>
               </div>
             )}
@@ -264,14 +263,14 @@ export function StakeholdersStep({
         ) : (
           <>
             <div className="flex flex-wrap items-center gap-2 text-sm" data-testid="register-stats">
-              <span>{rows.length} stakeholders</span>
+              <span>{t("count", { n: rows.length })}</span>
               {counts.map(([q, n]) => (
                 <Badge key={q} variant="outline">
-                  {QUADRANT_LABELS[q]}: {n}
+                  {enumLabel(te, "quadrant", q)}: {n}
                 </Badge>
               ))}
               {canEdit && (
-                <span className="ml-auto flex gap-2">
+                <span className="ms-auto flex gap-2">
                   <Button
                     type="button"
                     variant="outline"
@@ -279,15 +278,15 @@ export function StakeholdersStep({
                     disabled={gen.busy}
                     onClick={() => void suggest()}
                   >
-                    Suggest more
+                    {t("suggestMore")}
                   </Button>
                   <Button type="button" variant="outline" size="sm" onClick={add}>
-                    <Plus className="size-4" /> Add stakeholder
+                    <Plus className="size-4" /> {t("add")}
                   </Button>
                 </span>
               )}
             </div>
-            {gen.busy && <GenerationProgress progress={gen.progress} fallback="Working..." />}
+            {gen.busy && <GenerationProgress progress={gen.progress} fallback={tc("working")} />}
 
             <PowerInterestGrid
               items={rows}
@@ -296,8 +295,8 @@ export function StakeholdersStep({
               onScores={(id, scores) => update(id, scores)}
             />
 
-            <section aria-label="Stakeholder register" className="space-y-2">
-              <h2 className="text-lg font-semibold">Register</h2>
+            <section aria-label={t("registerLabel")} className="space-y-2">
+              <h2 className="text-lg font-semibold">{t("register")}</h2>
               <ul className="divide-y rounded-md border">
                 {rows.map((r) => {
                   const expanded = open === r.id;
@@ -306,24 +305,24 @@ export function StakeholdersStep({
                     <li key={r.id} data-testid="stakeholder-row" className="space-y-3 p-3">
                       <div className="flex flex-wrap items-center gap-2">
                         <Input
-                          aria-label="Stakeholder name"
+                          aria-label={t("name")}
                           className="max-w-56"
                           value={r.name}
                           disabled={!canEdit}
                           onChange={(e) => update(r.id, { name: e.target.value })}
                         />
                         <Input
-                          aria-label={`Role on this project for ${r.name || "new stakeholder"}`}
+                          aria-label={t("roleFor", { name: r.name || t("newStakeholder") })}
                           className="max-w-64"
-                          placeholder="Role on this project"
+                          placeholder={t("role")}
                           value={r.roleTitle}
                           disabled={!canEdit}
                           onChange={(e) => update(r.id, { roleTitle: e.target.value })}
                         />
                         <label className="flex items-center gap-1 text-sm">
-                          Power
+                          {t("power")}
                           <select
-                            aria-label={`Power of ${r.name || "new stakeholder"}`}
+                            aria-label={t("powerOf", { name: r.name || t("newStakeholder") })}
                             className="rounded border px-1 py-1"
                             value={r.power}
                             disabled={!canEdit}
@@ -337,9 +336,9 @@ export function StakeholdersStep({
                           </select>
                         </label>
                         <label className="flex items-center gap-1 text-sm">
-                          Interest
+                          {t("interest")}
                           <select
-                            aria-label={`Interest of ${r.name || "new stakeholder"}`}
+                            aria-label={t("interestOf", { name: r.name || t("newStakeholder") })}
                             className="rounded border px-1 py-1"
                             value={r.interest}
                             disabled={!canEdit}
@@ -353,7 +352,7 @@ export function StakeholdersStep({
                           </select>
                         </label>
                         <select
-                          aria-label={`Attitude of ${r.name || "new stakeholder"}`}
+                          aria-label={t("attitudeOf", { name: r.name || t("newStakeholder") })}
                           className="rounded border px-1 py-1 text-sm"
                           value={r.attitude}
                           disabled={!canEdit}
@@ -363,12 +362,12 @@ export function StakeholdersStep({
                         >
                           {ATTITUDES.map((a) => (
                             <option key={a} value={a}>
-                              {ATTITUDE_LABELS[a]}
+                              {enumLabel(te, "attitude", a)}
                             </option>
                           ))}
                         </select>
                         <select
-                          aria-label={`Quadrant of ${r.name || "new stakeholder"}`}
+                          aria-label={t("quadrantOf", { name: r.name || t("newStakeholder") })}
                           className="rounded border px-1 py-1 text-sm"
                           value={r.quadrant}
                           disabled={!canEdit}
@@ -376,7 +375,7 @@ export function StakeholdersStep({
                         >
                           {QUADRANTS.map((q) => (
                             <option key={q} value={q}>
-                              {QUADRANT_LABELS[q]}
+                              {enumLabel(te, "quadrant", q)}
                             </option>
                           ))}
                         </select>
@@ -387,14 +386,14 @@ export function StakeholdersStep({
                           aria-expanded={expanded}
                           onClick={() => setOpen(expanded ? null : r.id)}
                         >
-                          {expanded ? "Hide details" : "Details"}
+                          {expanded ? t("hideDetails") : t("details")}
                         </Button>
                         {canEdit && (
                           <Button
                             type="button"
                             variant="ghost"
                             size="icon"
-                            aria-label={`Remove ${r.name || "new stakeholder"}`}
+                            aria-label={t("remove", { name: r.name || t("newStakeholder") })}
                             onClick={() => remove(r.id)}
                           >
                             <Trash2 className="size-4" />
@@ -404,7 +403,7 @@ export function StakeholdersStep({
                       {expanded && (
                         <div className="grid gap-3 md:grid-cols-2">
                           <label className="grid gap-1 text-sm">
-                            Key concerns
+                            {t("concerns")}
                             <Textarea
                               rows={2}
                               value={r.concerns}
@@ -413,7 +412,7 @@ export function StakeholdersStep({
                             />
                           </label>
                           <label className="grid gap-1 text-sm">
-                            Engagement strategy
+                            {t("strategy")}
                             <Textarea
                               rows={2}
                               value={r.engagementStrategy}
@@ -428,10 +427,10 @@ export function StakeholdersStep({
                               disabled={!canEdit}
                               onChange={(e) => update(r.id, { isExternal: e.target.checked })}
                             />
-                            External to the organization
+                            {t("external")}
                           </label>
                           <label className="grid gap-1 text-sm">
-                            Linked person (optional)
+                            {t("linkedPerson")}
                             <select
                               className="rounded border px-2 py-1.5"
                               value={r.linkedUserId ?? ""}
@@ -444,7 +443,7 @@ export function StakeholdersStep({
                                 });
                               }}
                             >
-                              <option value="">Not linked</option>
+                              <option value="">{t("notLinked")}</option>
                               {users.map((u) => (
                                 <option key={u.id} value={u.id}>
                                   {u.name} ({u.email})
@@ -452,11 +451,13 @@ export function StakeholdersStep({
                               ))}
                             </select>
                             {linked && (
-                              <span className="text-muted-foreground">Linked to {linked.name}</span>
+                              <span className="text-muted-foreground">
+                                {t("linkedTo", { name: linked.name })}
+                              </span>
                             )}
                           </label>
                           <label className="grid gap-1 text-sm md:col-span-2">
-                            Contact email (optional)
+                            {t("email")}
                             <Input
                               type="email"
                               value={r.contactEmail ?? ""}
@@ -487,10 +488,10 @@ export function StakeholdersStep({
             nativeButton={false}
             render={<Link href={`/projects/${projectId}/wizard/3`} />}
           >
-            Back
+            {tc("back")}
           </Button>
           <Button disabled={pending || gen.busy || (rows.length === 0 && canEdit)} onClick={next}>
-            {pending ? "Saving..." : "Next: timeline"}
+            {pending ? tc("saving") : t("next")}
           </Button>
         </div>
       </div>

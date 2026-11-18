@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { useTranslations } from "next-intl";
 
 export interface GenerateDone {
   source: "ai" | "template";
@@ -33,6 +34,17 @@ export function useGenerate() {
   const [busy, setBusy] = useState(false);
   const [progress, setProgress] = useState<string[]>([]);
   const abortRef = useRef<AbortController | null>(null);
+  // The words of a failure, kept in a ref so that `run` stays the same function between renders.
+  const t = useTranslations("wizard.generation");
+  const words = useRef({ expired: "", failedRetry: "", failed: "", ended: "" });
+  useEffect(() => {
+    words.current = {
+      expired: t("sessionExpired"),
+      failedRetry: t("failedRetry"),
+      failed: t("failed"),
+      ended: t("endedUnexpectedly"),
+    };
+  });
 
   const run = useCallback(
     async (
@@ -50,11 +62,7 @@ export function useGenerate() {
           signal: ctrl.signal,
         });
         if (!res.ok || !res.body)
-          throw new Error(
-            res.status === 401
-              ? "Your session expired. Please sign in again."
-              : "Generation failed. Please try again."
-          );
+          throw new Error(res.status === 401 ? words.current.expired : words.current.failedRetry);
         const reader = res.body.getReader();
         const decoder = new TextDecoder();
         let buf = "";
@@ -75,7 +83,7 @@ export function useGenerate() {
             } & Partial<GenerateDone>;
             if (msg.type === "progress" && msg.message)
               setProgress((p) => (p.at(-1) === msg.message ? p : [...p, msg.message!]));
-            else if (msg.type === "error") throw new Error(msg.error ?? "Generation failed.");
+            else if (msg.type === "error") throw new Error(msg.error ?? words.current.failed);
             else if (msg.type === "done")
               done = {
                 source: msg.source ?? "ai",
@@ -86,7 +94,7 @@ export function useGenerate() {
               };
           }
         }
-        if (!done) throw new Error("Generation ended unexpectedly. Please try again.");
+        if (!done) throw new Error(words.current.ended);
         return done;
       } finally {
         setBusy(false);
@@ -107,8 +115,11 @@ export function useAutosave(save: () => Promise<void>, delay = 800) {
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const inflight = useRef<Promise<void> | null>(null);
   const saveRef = useRef(save);
+  const tc = useTranslations("wizard.common");
+  const couldNotSave = useRef("");
   useEffect(() => {
     saveRef.current = save;
+    couldNotSave.current = tc("couldNotSave");
   });
 
   const flush = useCallback(async () => {
@@ -126,7 +137,7 @@ export function useAutosave(save: () => Promise<void>, delay = 800) {
         setError(null);
       } catch (e) {
         setStatus("error");
-        setError(e instanceof Error ? e.message : "Could not save");
+        setError(e instanceof Error ? e.message : couldNotSave.current);
         throw e;
       }
     })();

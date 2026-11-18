@@ -300,7 +300,7 @@ Detailed history, decisions, known bugs and the next-phase starting point are in
 - [x] Phase 7 — Approve & Baseline, progress tracking, dashboard, auto re-planning diff, drag-to-reschedule, Milestones and Gates tab (see section 21)
 - [x] Phase 8 — exports (Excel with Change Log, PDF plan, PowerPoint status deck, MS Project XML, CSV; see section 23)
 - [x] Phase 9 — template library (save as template, library page, start from template with optional AI tailoring, JSON export and import; see section 26)
-- [~] Phase 10 — accessibility, performance, full-flow E2E, sign-in lockout, Arabic exports and housekeeping are done (sections 27-33); Arabic for the wizard, workspace, admin and template screens is NOT (see docs/PROGRESS.md "RESUME HERE")
+- [~] Phase 10 — accessibility, performance, full-flow E2E, sign-in lockout, Arabic exports and housekeeping are done (sections 27-33); Arabic for the new-project form and the wizard is done (slice 7c); Arabic for the workspace, admin and template screens and for the text made on the server is NOT (slice 7d, see docs/PROGRESS.md "RESUME HERE")
 
 ## 13. Phase 1 notes
 
@@ -532,6 +532,15 @@ Detailed history, decisions, known bugs and the next-phase starting point are in
 - **No language in the URL.** The language is `User.locale` (null = not chosen), then the cookie `pmo_locale`, then `Organization.defaultLocale`, then English (`chooseLocale`, `src/i18n/`); `<html lang dir>` come from it in the root layout. English and Arabic only; Arabic is RIGHT TO LEFT. Digits are always 0-9 and dates Gregorian: use `intlTag(locale)` (it is what next-intl is given), never a hard-coded "en-GB" on a translated screen.
 - **Text goes in `messages/en.json` and `messages/ar.json`** (same keys and parameters, checked by `tests/unit/i18n`; the Arabic file says "needs native review"). Database enum words: `enumLabel(t, group, value)` (the `enums` group mirrors `src/lib/labels.ts`; a new enum value needs both). **A screen that is translated is added to `eslint.i18n-files.mjs`**, where hard-coded text and physical `ml-/mr-/pl-/pr-/left-/right-/text-left/text-right` classes are lint errors; use `ms-/me-/ps-/pe-/start-/end-/text-start/text-end`.
 - **Forms cannot be nested** (the language switch is its own form, outside the sign-out form). The Gantt is a left-to-right figure in Arabic too (the library's `rtl` mode draws nothing): docs/PROGRESS.md section 1ag. Exports are still English until slice 8.
+- **Rules learned converting the wizard (slice 7c, docs/PROGRESS.md section 1am):**
+  - `useLocale()` / `getLocale()` return the formatter TAG (`ar-u-nu-latn-ca-gregory`), not "ar": use `localeOfTag(tag)` for the language. The English tag is `en-GB-...` so English dates stay day-before-month (a unit test compares it with `en-GB`).
+  - A sentence is a whole message: never glue it from translated nouns (an "event" and a "go-live" wording are two messages); counts are ICU plurals with the Arabic shapes; bold is `t.rich(key, { b })`. In English a plural branch starts with `#` (the parameter test reads `{name`).
+  - `tests/unit/i18n/messages-format.test.ts` formats every message of both languages; a message that cannot be formatted shows its KEY on the screen.
+  - Words and sentences that `src/lib` builds through the export labeller are not copied into the messages: a screen calls the same function with `useLabeller()` (`src/i18n/labeller.ts`). Risk words and communication frequencies go through it too (`L(CATEGORY_LABELS[x])`).
+  - English messages that mirror a constant or a rule's own sentence are compared with it in `tests/unit/i18n/i18n.test.ts` (enum groups, process groups, RACI violations, Gantt marker names): add the pair there when you add such a message.
+  - A callback that must stay the same function between renders reads its words from a ref (`use-generate.ts`); the WBS editor makes a row's words once (`useRowText`) for all rows.
+  - In Arabic the power / interest grid mirrors and so do its Left / Right arrow keys.
+  - The browser check for a converted screen is in `tests/e2e/arabic.spec.ts` (its own throwaway user: never switch the shared demo users to Arabic, the English tests sign in as them).
 
 ## 32. Export languages (Phase 10)
 

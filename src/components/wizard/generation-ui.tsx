@@ -1,5 +1,6 @@
 "use client";
 
+import { useTranslations } from "next-intl";
 import { Spinner } from "@/components/ui/spinner";
 
 /** Live "what is the AI doing" line shown while a generation is running. */
@@ -33,13 +34,12 @@ export function NoticeBanner({ message }: { message: string | null }) {
 }
 
 export function RepairsNote({ repairs }: { repairs: string[] | undefined }) {
+  const t = useTranslations("wizard.generation");
   if (!repairs?.length) return null;
   return (
     <details className="rounded-md border p-3 text-sm">
-      <summary className="cursor-pointer">
-        The generated plan was adjusted automatically ({repairs.length})
-      </summary>
-      <ul className="text-muted-foreground mt-2 list-disc space-y-1 pl-5">
+      <summary className="cursor-pointer">{t("adjusted", { n: repairs.length })}</summary>
+      <ul className="text-muted-foreground mt-2 list-disc space-y-1 ps-5">
         {repairs.slice(0, 20).map((r) => (
           <li key={r}>{r}</li>
         ))}

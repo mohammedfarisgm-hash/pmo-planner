@@ -12,4 +12,13 @@ export const CONVERTED_FILES = [
   "src/app/(app)/dashboard/page.tsx",
   "src/app/(app)/my-tasks/page.tsx",
   "src/app/(app)/onboarding/page.tsx",
+  // Slice 7c: the new-project form and the whole wizard (Steps 1-7), with the components its steps are made of.
+  "src/app/(app)/projects/new/**/*.tsx",
+  "src/app/(app)/projects/[[]projectId]/wizard/**/*.tsx",
+  "src/components/wizard/**/*.tsx",
+  "src/components/stakeholders/**/*.tsx",
+  "src/components/raci/**/*.tsx",
+  "src/components/risks/**/*.tsx",
+  "src/components/comms/**/*.tsx",
+  "src/components/gantt/**/*.tsx",
 ];

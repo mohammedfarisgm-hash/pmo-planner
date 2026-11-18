@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useMemo, useState } from "react";
+import { useLocale, useTranslations } from "next-intl";
 import { Gantt, ViewMode, type Task } from "gantt-task-react";
 import "gantt-task-react/dist/index.css";
 
@@ -66,7 +67,25 @@ export interface GanttOptions {
   baselineLabel?: string;
   /** The calendar days the event runs: drawn as one marked band at the top of the chart. */
   eventDays?: readonly string[];
+  /** The names of the marker rows, in the person's language (English when left out). */
+  words?: GanttWords;
 }
+
+/** The words the chart itself writes into row names. */
+export interface GanttWords {
+  today: (day: string) => string;
+  event: (days: number, first: string, last: string) => string;
+  baseline: (label?: string) => string;
+  actual: string;
+}
+
+const ENGLISH_WORDS: GanttWords = {
+  today: (day) => `Today (${day})`,
+  event: (n, first, last) =>
+    `Event: ${n} day${n === 1 ? "" : "s"} (${first}${last === first ? "" : ` to ${last}`})`,
+  baseline: (label) => `Baseline${label ? ` ${label}` : ""}`,
+  actual: "Actual",
+};
 
 const ZOOM: Record<GanttZoom, { mode: ViewMode; columnWidth: number }> = {
   day: { mode: ViewMode.Day, columnWidth: 58 },
@@ -130,11 +149,12 @@ export function toGanttTasks(
   opts: GanttOptions = {}
 ): Task[] {
   const hasChildren = new Set(rows.map((r) => r.parentId).filter((v): v is string => !!v));
+  const words = opts.words ?? ENGLISH_WORDS;
   const out: NewTask[] = [];
   if (opts.today)
     out.push({
       id: GHOST.today,
-      name: `Today (${opts.today})`,
+      name: words.today(opts.today),
       type: "milestone",
       start: dayToDate(opts.today),
       end: dayToDate(opts.today),
@@ -147,7 +167,7 @@ export function toGanttTasks(
     const last = opts.eventDays[opts.eventDays.length - 1];
     out.push({
       id: GHOST.event,
-      name: `Event: ${opts.eventDays.length} day${opts.eventDays.length === 1 ? "" : "s"} (${first}${last === first ? "" : ` to ${last}`})`,
+      name: words.event(opts.eventDays.length, first, last),
       type: "task",
       start: dayToDate(first),
       end: addCalendarDay(dayToDate(last), 1),
@@ -201,7 +221,7 @@ export function toGanttTasks(
     if (opts.showBaseline && r.baselineStart && r.baselineEnd && !isPoint)
       ghost(
         `${GHOST.base}${r.id}`,
-        `  Baseline${opts.baselineLabel ? ` ${opts.baselineLabel}` : ""}`,
+        `  ${words.baseline(opts.baselineLabel)}`,
         r.baselineStart,
         r.baselineEnd,
         GANTT_COLORS.baseline
@@ -210,7 +230,7 @@ export function toGanttTasks(
       const to = r.actualEnd ?? opts.today!;
       ghost(
         `${GHOST.actual}${r.id}`,
-        "  Actual",
+        `  ${words.actual}`,
         r.actualStart,
         to < r.actualStart ? r.actualStart : to,
         GANTT_COLORS.actual
@@ -221,16 +241,16 @@ export function toGanttTasks(
   return out.map((t, i) => ({ ...t, displayOrder: i + 1 }));
 }
 
-const fmt = (d: Date) =>
-  d.toLocaleDateString("en-GB", {
+const fmt = (d: Date, tag: string) =>
+  d.toLocaleDateString(tag, {
     weekday: "short",
     day: "2-digit",
     month: "short",
     year: "numeric",
   });
 
-const fmtShort = (d: Date) =>
-  d.toLocaleDateString("en-GB", { weekday: "short", day: "2-digit", month: "short" });
+const fmtShort = (d: Date, tag: string) =>
+  d.toLocaleDateString(tag, { weekday: "short", day: "2-digit", month: "short" });
 
 /** The last working day of a task as drawn (its bar ends when the next day begins). */
 const lastDay = (t: Task) => (t.type === "milestone" ? t.start : addCalendarDay(t.end, -1));
@@ -246,17 +266,18 @@ function ListHeader({
   fontFamily: string;
   fontSize: string;
 }) {
-  const cell = "flex items-center border-r border-b border-slate-200 px-2 text-xs font-semibold";
+  const t = useTranslations("gantt");
+  const cell = "flex items-center border-e border-b border-slate-200 px-2 text-xs font-semibold";
   return (
     <div className="flex bg-slate-50" style={{ height: headerHeight }}>
       <div className={cell} style={{ width: NAME_W }}>
-        Name
+        {t("name")}
       </div>
       <div className={cell} style={{ width: DATE_W }}>
-        Start
+        {t("start")}
       </div>
       <div className={cell} style={{ width: DATE_W }}>
-        Finish
+        {t("finish")}
       </div>
     </div>
   );
@@ -280,7 +301,9 @@ function makeListTable(onToggle: (id: string) => void, onSelect?: (id: string) =
     setSelectedTask: (taskId: string) => void;
     onExpanderClick: (task: Task) => void;
   }) {
-    const cell = "flex items-center overflow-hidden border-r border-b border-slate-200 px-2";
+    const words = useTranslations("gantt");
+    const tag = useLocale();
+    const cell = "flex items-center overflow-hidden border-e border-b border-slate-200 px-2";
     return (
       <div data-testid="gantt-list">
         {tasks.map((t) => (
@@ -300,8 +323,8 @@ function makeListTable(onToggle: (id: string) => void, onSelect?: (id: string) =
               {t.type === "project" ? (
                 <button
                   type="button"
-                  aria-label={`${t.hideChildren ? "Expand" : "Collapse"} ${t.name}`}
-                  className="mr-1 cursor-pointer text-slate-500"
+                  aria-label={words(t.hideChildren ? "expand" : "collapse", { name: t.name })}
+                  className="me-1 cursor-pointer text-slate-500"
                   onClick={(e) => {
                     e.stopPropagation();
                     onToggle(t.id);
@@ -310,7 +333,7 @@ function makeListTable(onToggle: (id: string) => void, onSelect?: (id: string) =
                   {t.hideChildren ? "▶" : "▼"}
                 </button>
               ) : (
-                <span className="mr-1 inline-block w-3" />
+                <span className="me-1 inline-block w-3" />
               )}
               {isGhostId(t.id) ? (
                 <span
@@ -323,7 +346,7 @@ function makeListTable(onToggle: (id: string) => void, onSelect?: (id: string) =
                 <button
                   type="button"
                   aria-pressed={t.id === selectedTaskId}
-                  className={`cursor-pointer truncate rounded-sm text-left hover:underline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-sky-700 ${t.type === "project" ? "font-semibold" : ""}`}
+                  className={`cursor-pointer truncate rounded-sm text-start hover:underline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-sky-700 ${t.type === "project" ? "font-semibold" : ""}`}
                   // The chart library's wrapper calls preventDefault() on EVERY key (it scrolls with the arrows), which stops
                   // Enter and Space from pressing a button inside it: keep these two keys for the button.
                   onKeyDown={(e) => {
@@ -340,10 +363,10 @@ function makeListTable(onToggle: (id: string) => void, onSelect?: (id: string) =
               )}
             </div>
             <div className={cell} style={{ width: DATE_W }}>
-              {fmtShort(t.start)}
+              {fmtShort(t.start, tag)}
             </div>
             <div className={cell} style={{ width: DATE_W }}>
-              {fmtShort(lastDay(t))}
+              {fmtShort(lastDay(t), tag)}
             </div>
           </div>
         ))}
@@ -362,20 +385,20 @@ function Tooltip({
   rows: Map<string, GanttRow>;
 }) {
   const row = rows.get(task.id);
+  const t = useTranslations("gantt");
+  const tag = useLocale();
   return (
     <div className="max-w-xs rounded-md border bg-white p-2 text-xs text-slate-900 shadow-md">
       <div className="font-semibold">{task.name}</div>
       <div>
         {task.type === "milestone"
-          ? fmt(task.start)
-          : `${fmt(task.start)} to ${fmt(lastDay(task))}`}
+          ? fmt(task.start, tag)
+          : t("range", { start: fmt(task.start, tag), finish: fmt(lastDay(task), tag) })}
       </div>
       {row?.atRisk && (
-        <div className="font-medium text-red-800 dark:text-red-300">
-          At risk: it cannot be done in time for the date it is held to
-        </div>
+        <div className="font-medium text-red-800 dark:text-red-300">{t("atRisk")}</div>
       )}
-      {row?.isCritical && <div className="font-medium text-red-600">On the critical path</div>}
+      {row?.isCritical && <div className="font-medium text-red-600">{t("critical")}</div>}
       {row?.detail && <div className="text-slate-600">{row.detail}</div>}
     </div>
   );
@@ -404,6 +427,18 @@ export function GanttChart({
   onDrag?: (drag: GanttDrag) => void;
   onSelect?: (id: string) => void;
 } & GanttOptions) {
+  const t = useTranslations("gantt");
+  const tag = useLocale();
+  const words = useMemo<GanttWords>(
+    () => ({
+      today: (day) => t("today", { day }),
+      event: (n, first, last) =>
+        first === last ? t("eventOneDay", { n, first }) : t("eventRange", { n, first, last }),
+      baseline: (label) => (label ? t("baselineOf", { label }) : t("baseline")),
+      actual: t("actual"),
+    }),
+    [t]
+  );
   const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(new Set());
   const toggle = useCallback(
     (id: string) =>
@@ -417,8 +452,15 @@ export function GanttChart({
   );
   const tasks = useMemo(
     () =>
-      toGanttTasks(rows, collapsed, { today, showBaseline, showActual, baselineLabel, eventDays }),
-    [rows, collapsed, today, showBaseline, showActual, baselineLabel, eventDays]
+      toGanttTasks(rows, collapsed, {
+        today,
+        showBaseline,
+        showActual,
+        baselineLabel,
+        eventDays,
+        words,
+      }),
+    [rows, collapsed, today, showBaseline, showActual, baselineLabel, eventDays, words]
   );
   const byId = useMemo(() => new Map(rows.map((r) => [r.id, r])), [rows]);
   // The list table is a component type made when `onSelect` changes: a caller must pass a STABLE `onSelect` (useCallback),
@@ -455,8 +497,7 @@ export function GanttChart({
     },
     [byId, onDrag]
   );
-  if (tasks.length === 0)
-    return <p className="text-muted-foreground text-sm">Nothing to show yet.</p>;
+  if (tasks.length === 0) return <p className="text-muted-foreground text-sm">{t("empty")}</p>;
   const z = ZOOM[zoom];
   return (
     <div
@@ -483,7 +524,7 @@ export function GanttChart({
         // the browser's clock instead.
         todayColor={today ? "transparent" : "rgba(250, 204, 21, 0.25)"}
         arrowColor="#64748b"
-        locale="en-GB"
+        locale={tag}
         timeStep={86_400_000}
         TaskListHeader={ListHeader}
         TaskListTable={ListTable}

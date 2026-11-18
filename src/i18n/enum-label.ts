@@ -13,7 +13,10 @@ export type EnumGroup =
   | "templateVisibility"
   | "auditAction"
   | "progressStatus"
-  | "projectType";
+  | "projectType"
+  | "quadrant"
+  | "attitude"
+  | "raciRole";
 
 interface Translator {
   (key: string): string;

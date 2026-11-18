@@ -1,9 +1,11 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { useTranslations } from "next-intl";
+import { enumLabel } from "@/i18n/enum-label";
 import { previewTemplateAction } from "@/app/(app)/projects/wizard-actions";
 import type { TemplatePreview, TemplateSummary } from "@/lib/templates/view";
-import { PROJECT_TYPE_LABELS, isProjectType } from "@/lib/plan/project-types";
+import { isProjectType } from "@/lib/plan/project-types";
 
 /** What the picker needs of a template (no content). */
 export type PickerTemplate = Pick<
@@ -11,11 +13,8 @@ export type PickerTemplate = Pick<
   "ref" | "name" | "projectType" | "kind" | "counts" | "usageCount" | "ownerName" | "isMine"
 >;
 
-const GROUPS: { kind: PickerTemplate["kind"]; label: string }[] = [
-  { kind: "PRIVATE", label: "My templates" },
-  { kind: "ORG_SHARED", label: "Shared with the organization" },
-  { kind: "BUILT_IN", label: "Built-in templates" },
-];
+/** The groups of the list, in order; their titles are `wizard.templatePicker.groups`. */
+const GROUPS: PickerTemplate["kind"][] = ["PRIVATE", "ORG_SHARED", "BUILT_IN"];
 
 /**
  * "Start from template" on Step 1: choose a template, see what it contains, and say whether the AI should adapt it to the
@@ -34,6 +33,8 @@ export function TemplatePicker({
   tailor: boolean;
   onTailor: (v: boolean) => void;
 }) {
+  const t = useTranslations("wizard.templatePicker");
+  const te = useTranslations("enums");
   // What the server said about the chosen template; used only while it is still the chosen one.
   const [fetched, setFetched] = useState<{
     ref: string;
@@ -53,13 +54,13 @@ export function TemplatePicker({
       setFetched(
         r.ok && r.data
           ? { ref: value, preview: r.data.preview, error: null }
-          : { ref: value, preview: null, error: r.error ?? "This template cannot be shown." }
+          : { ref: value, preview: null, error: r.error ?? t("cannotShow") }
       );
     });
     return () => {
       live = false;
     };
-  }, [value]);
+  }, [value, t]);
 
   return (
     <section
@@ -68,34 +69,33 @@ export function TemplatePicker({
       data-testid="template-picker"
     >
       <h2 id="template-picker-h" className="font-medium">
-        Start from a template (optional)
+        {t("title")}
       </h2>
-      <p className="text-muted-foreground max-w-prose text-sm">
-        A template fills in the work, durations, links, roles, RACI, risks and communication plan.
-        It brings no dates and no names: the schedule is calculated again for your start date,
-        calendar and event dates.
-      </p>
+      <p className="text-muted-foreground max-w-prose text-sm">{t("intro")}</p>
       <label className="grid gap-1 text-sm">
-        Template
+        {t("label")}
         <select
           className="w-full rounded-md border bg-transparent px-3 py-2 text-sm"
           value={value}
           onChange={(e) => {
-            const t = templates.find((x) => x.ref === e.target.value);
-            onChange(e.target.value, t ? t.projectType : null);
+            const picked = templates.find((x) => x.ref === e.target.value);
+            onChange(e.target.value, picked ? picked.projectType : null);
           }}
           data-testid="template-select"
         >
-          <option value="">No template: build the plan from my description</option>
-          {GROUPS.map((g) => {
-            const list = templates.filter((t) => t.kind === g.kind);
+          <option value="">{t("none")}</option>
+          {GROUPS.map((kind) => {
+            const list = templates.filter((x) => x.kind === kind);
             return list.length === 0 ? null : (
-              <optgroup key={g.kind} label={g.label}>
-                {list.map((t) => (
-                  <option key={t.ref} value={t.ref}>
-                    {t.name}
-                    {g.kind !== "BUILT_IN" && t.projectType
-                      ? ` (${PROJECT_TYPE_LABELS[isProjectType(t.projectType) ? t.projectType : "CUSTOM"]})`
+              <optgroup key={kind} label={t(`groups.${kind}`)}>
+                {list.map((x) => (
+                  <option key={x.ref} value={x.ref}>
+                    {/* A built-in template is named after its project type: say it in the person's language. */}
+                    {kind === "BUILT_IN" && isProjectType(x.projectType)
+                      ? enumLabel(te, "projectType", x.projectType)
+                      : x.name}
+                    {kind !== "BUILT_IN" && x.projectType
+                      ? ` (${enumLabel(te, "projectType", isProjectType(x.projectType) ? x.projectType : "CUSTOM")})`
                       : ""}
                   </option>
                 ))}
@@ -108,12 +108,15 @@ export function TemplatePicker({
       {chosen && (
         <div className="space-y-2 text-sm" data-testid="template-picker-preview">
           <p className="text-muted-foreground">
-            {chosen.counts.activities} activities, {chosen.counts.gates} gates
-            {chosen.counts.eventDays > 0 &&
-              `, ${chosen.counts.eventDays} event ${chosen.counts.eventDays === 1 ? "day" : "days"}`}
-            {chosen.counts.stakeholders > 0 && `, ${chosen.counts.stakeholders} stakeholder roles`}
-            {chosen.counts.risks > 0 && `, ${chosen.counts.risks} risks`}
-            {chosen.ownerName && !chosen.isMine ? ` · by ${chosen.ownerName}` : ""}
+            {t("countsMain", {
+              activities: chosen.counts.activities,
+              gates: chosen.counts.gates,
+            })}
+            {chosen.counts.eventDays > 0 && t("countsEventDays", { n: chosen.counts.eventDays })}
+            {chosen.counts.stakeholders > 0 &&
+              t("countsStakeholders", { n: chosen.counts.stakeholders })}
+            {chosen.counts.risks > 0 && t("countsRisks", { n: chosen.counts.risks })}
+            {chosen.ownerName && !chosen.isMine ? t("by", { name: chosen.ownerName }) : ""}
           </p>
           {error && (
             <p role="alert" className="text-destructive">
@@ -123,12 +126,14 @@ export function TemplatePicker({
           {preview && (
             <ul
               className="max-h-56 space-y-1 overflow-auto rounded border p-2"
-              aria-label="Template contents"
+              aria-label={t("contents")}
             >
               {preview.workstreams.map((w) => (
                 <li key={w.name}>
                   <span className="font-medium">{w.name}</span>
-                  <span className="text-muted-foreground"> ({w.activities.length} activities)</span>
+                  <span className="text-muted-foreground">
+                    {t("workstreamActivities", { n: w.activities.length })}
+                  </span>
                 </li>
               ))}
             </ul>
@@ -141,12 +146,8 @@ export function TemplatePicker({
               data-testid="template-tailor"
             />
             <span>
-              Adapt the template to my description with AI
-              <span className="text-muted-foreground block text-xs">
-                It may rename work, change durations, and remove or add work. Standard PMBOK items,
-                gates and the event days are never changed, and it never sets a date. Without an AI
-                provider the template is used as it is.
-              </span>
+              {t("tailor")}
+              <span className="text-muted-foreground block text-xs">{t("tailorHelp")}</span>
             </span>
           </label>
         </div>

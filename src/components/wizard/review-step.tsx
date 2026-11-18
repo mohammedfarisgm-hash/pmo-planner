@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
+import { useTranslations } from "next-intl";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Button } from "@/components/ui/button";
 import {
@@ -62,6 +63,7 @@ export function ReviewStep({
   canEdit: boolean;
 }) {
   const router = useRouter();
+  const t = useTranslations("wizard.review");
   const [savers] = useState(
     () => new Map<string, { flush: () => Promise<void>; dirty: () => boolean }>()
   );
@@ -87,7 +89,7 @@ export function ReviewStep({
       for (const s of savers.values()) if (s.dirty()) await s.flush();
       router.push("/dashboard");
     } catch {
-      setError("Fix the problems shown before leaving.");
+      setError(t("fixBeforeLeaving"));
       setLeaving(false);
     }
   };
@@ -95,22 +97,21 @@ export function ReviewStep({
   return (
     <WizardShell projectId={projectId} step={7} reached={reached}>
       <div className="space-y-4">
-        <p className="text-muted-foreground max-w-3xl text-sm">
-          Check who does what, what could go wrong, and how everyone is kept informed. Everything is
-          a draft you can edit; changes save automatically.
-        </p>
+        <p className="text-muted-foreground max-w-3xl text-sm">{t("intro")}</p>
         <Tabs value={tab} onValueChange={(v) => setTab(String(v))}>
-          <TabsList aria-label="Review sections">
+          <TabsList aria-label={t("sections")}>
             <TabsTrigger value="raci">
-              RACI matrix
-              {data.raci.violationCount > 0 ? ` (${data.raci.violationCount} to fix)` : ""}
+              {t("tabRaci")}
+              {data.raci.violationCount > 0
+                ? " " + t("toFix", { n: data.raci.violationCount })
+                : ""}
             </TabsTrigger>
-            <TabsTrigger value="risks">Risk register ({data.risks.rows.length})</TabsTrigger>
-            <TabsTrigger value="comms">Communication plan ({data.comms.rows.length})</TabsTrigger>
+            <TabsTrigger value="risks">{t("tabRisks", { n: data.risks.rows.length })}</TabsTrigger>
+            <TabsTrigger value="comms">{t("tabComms", { n: data.comms.rows.length })}</TabsTrigger>
             <TabsTrigger value="gates">
-              Milestones and gates
+              {t("tabGates")}
               {data.readiness.blockers.length > 0
-                ? ` (${data.readiness.blockers.length} to fix)`
+                ? " " + t("toFix", { n: data.readiness.blockers.length })
                 : ""}
             </TabsTrigger>
           </TabsList>
@@ -165,10 +166,10 @@ export function ReviewStep({
         )}
         <div className="flex items-center justify-between border-t pt-4">
           <Link href={`/projects/${projectId}/wizard/6`} className="text-sm underline">
-            Back to schedule
+            {t("backToSchedule")}
           </Link>
           <Button type="button" onClick={() => void finish()} disabled={leaving}>
-            Save and go to dashboard
+            {t("saveAndGo")}
           </Button>
         </div>
       </div>

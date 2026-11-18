@@ -1,12 +1,26 @@
 import { describe, expect, it } from "vitest";
 import en from "../../../messages/en.json";
 import ar from "../../../messages/ar.json";
-import { DEFAULT_LOCALE, LOCALES, chooseLocale, dirOf, intlTag, isLocale } from "@/i18n/config";
+import {
+  DEFAULT_LOCALE,
+  LOCALES,
+  chooseLocale,
+  dirOf,
+  intlTag,
+  isLocale,
+  localeOfTag,
+} from "@/i18n/config";
 import { enumLabel } from "@/i18n/enum-label";
 import * as labels from "@/lib/labels";
-import { PROJECT_TYPE_LABELS } from "@/lib/plan/project-types";
+import { PM_POSITIONS, PROJECT_SCALE_LABELS, PROJECT_TYPE_LABELS } from "@/lib/plan/project-types";
+import { PROCESS_GROUP_LABELS } from "@/lib/plan/types";
 import { PROGRESS_STATUS_LABEL } from "@/lib/progress/rules";
 import { DUE_WINDOW_DAYS, DUE_WINDOW_LABEL } from "@/lib/progress/metrics";
+import { startPassedText } from "@/lib/progress/feasibility-text";
+import { ATTITUDE_LABELS, QUADRANT_HINTS, QUADRANT_LABELS } from "@/lib/stakeholders/model";
+import { RACI_LABEL, validateRaci, type RaciCell } from "@/lib/raci/model";
+import { labeller } from "@/lib/exports/lang";
+import { toGanttTasks } from "@/components/gantt/gantt-chart";
 
 describe("which language a request gets", () => {
   it("a signed-in person's own saved choice wins over everything", () => {
@@ -113,6 +127,9 @@ describe("the enum words mirror src/lib/labels.ts", () => {
     auditAction: labels.AUDIT_ACTION_LABELS,
     progressStatus: PROGRESS_STATUS_LABEL,
     projectType: PROJECT_TYPE_LABELS,
+    quadrant: QUADRANT_LABELS,
+    attitude: ATTITUDE_LABELS,
+    raciRole: RACI_LABEL,
   } as const;
 
   it("English equals the label maps, value for value, and Arabic has every value", () => {
@@ -134,7 +151,135 @@ describe("the enum words mirror src/lib/labels.ts", () => {
   });
 });
 
+describe("the formatter tag", () => {
+  const day = new Date(Date.UTC(2027, 2, 5));
+  const options = {
+    weekday: "short",
+    day: "2-digit",
+    month: "short",
+    year: "numeric",
+    timeZone: "UTC",
+  } as const;
+
+  it("English dates read day before month, exactly as they did before the screens were translated", () => {
+    expect(day.toLocaleDateString(intlTag("en"), options)).toBe(
+      day.toLocaleDateString("en-GB", options)
+    );
+    expect(day.toLocaleDateString(intlTag("en"), options)).toBe("Fri, 05 Mar 2027");
+  });
+
+  it("the language is read back from a tag, and an unknown tag is English", () => {
+    for (const locale of LOCALES) expect(localeOfTag(intlTag(locale))).toBe(locale);
+    expect(localeOfTag("fr-FR")).toBe(DEFAULT_LOCALE);
+    expect(localeOfTag("")).toBe(DEFAULT_LOCALE);
+  });
+});
+
 describe("words that exist twice (a constant for exports, a message for screens) say the same in English", () => {
+  const group = (path: string) =>
+    Object.fromEntries(
+      Object.entries(enFlat)
+        .filter(([k]) => k.startsWith(`${path}.`))
+        .map(([k, v]) => [k.slice(path.length + 1), v])
+    );
+
+  it("process groups, project scales, positions and the quadrant hints", () => {
+    expect(group("wizard.wbs.processGroups")).toEqual(PROCESS_GROUP_LABELS);
+    expect(group("wizard.intake.scales")).toEqual(PROJECT_SCALE_LABELS);
+    expect(Object.values(group("wizard.intake.positions")).sort()).toEqual(
+      [...PM_POSITIONS].sort()
+    );
+    expect(group("stakeholderGrid.hints")).toEqual(QUADRANT_HINTS);
+  });
+
+  it("what is wrong with a RACI row: the screen's words are the rule's own words", () => {
+    const items = [
+      { id: "none", wbsCode: "1.1", name: "Nobody" },
+      { id: "two", wbsCode: "1.2", name: "Two heads" },
+      { id: "gate", wbsCode: "1.3", name: "Gate", isGate: true, approverStakeholderId: "s3" },
+    ];
+    const cells: RaciCell[] = [
+      { activityId: "two", stakeholderId: "s1", role: "ACCOUNTABLE" },
+      { activityId: "two", stakeholderId: "s2", role: "ACCOUNTABLE" },
+      { activityId: "two", stakeholderId: "s3", role: "RESPONSIBLE" },
+      { activityId: "gate", stakeholderId: "s1", role: "ACCOUNTABLE" },
+      { activityId: "gate", stakeholderId: "s2", role: "RESPONSIBLE" },
+    ];
+    const found = validateRaci(items, cells);
+    expect(found.map((v) => v.kind).sort()).toEqual([
+      "APPROVER_NOT_ACCOUNTABLE",
+      "MULTIPLE_ACCOUNTABLE",
+      "NO_ACCOUNTABLE",
+      "NO_RESPONSIBLE",
+    ]);
+    for (const v of found) {
+      const item = items.find((i) => i.id === v.activityId)!;
+      const reason = enFlat[`raci.violations.${v.kind}`].replace("{n}", "2");
+      const whole = enFlat["raci.violation"]
+        .replace("{activity}", `${item.wbsCode} ${item.name}`)
+        .replace("{reason}", reason);
+      expect(whole, v.kind).toBe(v.message);
+    }
+  });
+
+  it("the marker rows of the Gantt chart", () => {
+    const rows = [
+      {
+        id: "a",
+        parentId: null,
+        code: "1.1",
+        name: "Work",
+        kind: "task" as const,
+        start: "2027-04-12",
+        end: "2027-04-14",
+        dependsOn: [],
+        isCritical: false,
+        baselineStart: "2027-04-12",
+        baselineEnd: "2027-04-13",
+        actualStart: "2027-04-12",
+        actualEnd: null,
+      },
+    ];
+    const fill = (key: string, values: Record<string, string | number>) =>
+      Object.entries(values).reduce(
+        (text, [k, v]) =>
+          text
+            .replace(
+              `{${k}, plural, one {# day} other {# days}}`,
+              `${v} ${v === 1 ? "day" : "days"}`
+            )
+            .replace(`{${k}}`, String(v)),
+        enFlat[`gantt.${key}`]
+      );
+    const names = (eventDays: string[]) =>
+      toGanttTasks(rows, new Set(), {
+        today: "2027-04-13",
+        showBaseline: true,
+        showActual: true,
+        baselineLabel: "v2",
+        eventDays,
+      }).map((t) => t.name.trim());
+    expect(names(["2027-06-03", "2027-06-04", "2027-06-05"])).toEqual([
+      fill("today", { day: "2027-04-13" }),
+      fill("eventRange", { n: 3, first: "2027-06-03", last: "2027-06-05" }),
+      "1.1 Work",
+      fill("baselineOf", { label: "v2" }),
+      fill("actual", {}),
+    ]);
+    expect(names(["2027-06-03"])[1]).toBe(fill("eventOneDay", { n: 1, first: "2027-06-03" }));
+  });
+
+  it("the note about an earliest start that has passed keeps its English, and its dates in Arabic", () => {
+    expect(startPassedText("2027-03-01", "2027-04-12")).toBe(
+      "The earliest start (2027-03-01) has passed, so work is counted from today (2027-04-12)."
+    );
+    const arabic = startPassedText("2027-03-01", "2027-04-12", (d) => d, labeller("ar"));
+    expect(arabic).toMatch(/[؀-ۿ]/);
+    expect(arabic).toContain("2027-03-01");
+    expect(arabic).toContain("2027-04-12");
+    expect(arabic).not.toMatch(/[A-Za-z]{2,}/);
+  });
+
   it("the due window", () => {
     const msg = enFlat["myTasks.dueWindow"].replace(
       "{days, plural, one {# day} other {# days}}",

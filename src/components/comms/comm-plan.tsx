@@ -2,6 +2,8 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Plus, Trash2 } from "lucide-react";
+import { useLocale, useTranslations } from "next-intl";
+import { useLabeller } from "@/i18n/labeller";
 import { saveCommsAction } from "@/app/(app)/projects/governance-actions";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -28,8 +30,8 @@ export interface MeetingSeriesView {
 
 const select = "border-input bg-background h-9 rounded-md border px-2 text-sm";
 const dayMs = (d: string) => Date.parse(`${d}T00:00:00Z`);
-const fmt = (d: string) =>
-  new Date(dayMs(d)).toLocaleDateString("en-GB", {
+const fmtDate = (d: string, tag: string) =>
+  new Date(dayMs(d)).toLocaleDateString(tag, {
     day: "numeric",
     month: "short",
     year: "numeric",
@@ -38,6 +40,10 @@ const fmt = (d: string) =>
 
 /** One row per recurring meeting, one marker per occurrence, on a shared time axis. */
 export function MeetingTimeline({ meetings }: { meetings: MeetingSeriesView[] }) {
+  const t = useTranslations("comms");
+  const L = useLabeller();
+  const tag = useLocale();
+  const fmt = (d: string) => fmtDate(d, tag);
   const all = meetings.flatMap((m) => m.dates);
   if (all.length === 0) return null;
   const min = Math.min(...all.map(dayMs));
@@ -51,7 +57,7 @@ export function MeetingTimeline({ meetings }: { meetings: MeetingSeriesView[] })
   for (let guard = 0; guard < 60 && cur.getTime() <= max; guard++) {
     if (cur.getTime() >= min)
       ticks.push({
-        label: cur.toLocaleDateString("en-GB", {
+        label: cur.toLocaleDateString(tag, {
           month: "short",
           year: "2-digit",
           timeZone: "UTC",
@@ -61,17 +67,17 @@ export function MeetingTimeline({ meetings }: { meetings: MeetingSeriesView[] })
     cur.setUTCMonth(cur.getUTCMonth() + 1);
   }
   return (
-    <section
-      aria-label="Recurring meetings on the timeline"
-      className="space-y-2"
-      data-testid="meeting-timeline"
-    >
-      <h3 className="text-sm font-semibold">Recurring meetings on the timeline</h3>
+    <section aria-label={t("meetingsTitle")} className="space-y-2" data-testid="meeting-timeline">
+      <h3 className="text-sm font-semibold">{t("meetingsTitle")}</h3>
       <div className="space-y-2 rounded-md border p-3">
         <div className="relative h-4 text-xs text-slate-600" aria-hidden>
-          {ticks.map((t) => (
-            <span key={t.label + t.left} className="absolute" style={{ left: `${t.left}%` }}>
-              {t.label}
+          {ticks.map((tick) => (
+            <span
+              key={tick.label + tick.left}
+              className="absolute"
+              style={{ left: `${tick.left}%` }}
+            >
+              {tick.label}
             </span>
           ))}
         </div>
@@ -80,13 +86,18 @@ export function MeetingTimeline({ meetings }: { meetings: MeetingSeriesView[] })
             <div className="truncate text-sm" title={m.label}>
               {m.label}{" "}
               <span className="text-muted-foreground">
-                ({m.frequency}, {m.dates.length})
+                {t("series", { frequency: L(m.frequency), n: m.dates.length })}
               </span>
             </div>
             <div
               className="relative h-5 rounded bg-slate-100"
               role="img"
-              aria-label={`${m.label}: ${m.dates.length} meetings from ${fmt(m.dates[0])} to ${fmt(m.dates[m.dates.length - 1])}`}
+              aria-label={t("seriesLabel", {
+                label: m.label,
+                n: m.dates.length,
+                first: fmt(m.dates[0]),
+                last: fmt(m.dates[m.dates.length - 1]),
+              })}
             >
               {m.dates.map((d) => (
                 <span
@@ -101,9 +112,7 @@ export function MeetingTimeline({ meetings }: { meetings: MeetingSeriesView[] })
           </div>
         ))}
       </div>
-      <p className="text-muted-foreground text-xs">
-        Meetings fall on working days only: never on a weekend day, holiday or blackout date.
-      </p>
+      <p className="text-muted-foreground text-xs">{t("meetingsNote")}</p>
     </section>
   );
 }
@@ -125,6 +134,9 @@ export function CommPlan({
   canEdit: boolean;
   registerSave: (flush: () => Promise<void>, dirty: () => boolean) => void;
 }) {
+  const t = useTranslations("comms");
+  const tc = useTranslations("wizard.common");
+  const L = useLabeller();
   const [rows, setRows] = useState<CommRowInput[]>(initialRows);
   const [series, setSeries] = useState<MeetingSeriesView[]>(meetings);
   const latest = useRef(rows);
@@ -134,7 +146,7 @@ export function CommPlan({
   const autosave = useAutosave(async () => {
     const sent = latest.current;
     const r = await saveCommsAction(projectId, sent);
-    if (!r.ok || !r.data) throw new Error(r.error ?? "Could not save");
+    if (!r.ok || !r.data) throw new Error(r.error ?? tc("couldNotSave"));
     const swap = newIdMap(sent, r.data.rows);
     if (swap.size)
       setRows((cur) => cur.map((x) => (swap.get(x.id) ? { ...x, id: swap.get(x.id)! } : x)));
@@ -174,7 +186,7 @@ export function CommPlan({
       <GenerateBar
         projectId={projectId}
         task="comms"
-        label="Generate communication plan"
+        label={t("generate")}
         hasData={rows.length > 0}
         canEdit={canEdit}
         flush={autosave.flush}
@@ -183,35 +195,32 @@ export function CommPlan({
         <MeetingTimeline meetings={series} />
       ) : (
         rows.some((r) => r.isRecurringMeeting) && (
-          <p className="text-muted-foreground text-sm">
-            Set the project&apos;s start and finish dates (Timeline step) to see recurring meetings
-            on the timeline.
-          </p>
+          <p className="text-muted-foreground text-sm">{t("setDates")}</p>
         )
       )}
       {canEdit && (
         <Button type="button" variant="outline" size="sm" onClick={add}>
-          <Plus className="size-4" aria-hidden /> Add an item
+          <Plus className="size-4" aria-hidden /> {t("add")}
         </Button>
       )}
       {rows.length === 0 ? (
-        <p className="text-muted-foreground text-sm">No communication items yet.</p>
+        <p className="text-muted-foreground text-sm">{t("none")}</p>
       ) : (
         <div className="overflow-x-auto rounded-md border">
           <table className="w-full min-w-[60rem] border-collapse text-sm" data-testid="comm-table">
             <thead className="bg-muted">
               <tr>
                 {[
-                  "Audience",
-                  "Information needed",
-                  "Format",
-                  "Frequency",
-                  "Channel",
-                  "Owner",
-                  "Meeting",
+                  t("audience"),
+                  t("information"),
+                  t("format"),
+                  t("frequency"),
+                  t("channel"),
+                  t("owner"),
+                  t("meeting"),
                   "",
                 ].map((h) => (
-                  <th key={h || "x"} scope="col" className="p-2 text-left font-medium">
+                  <th key={h || "x"} scope="col" className="p-2 text-start font-medium">
                     {h}
                   </th>
                 ))}
@@ -223,7 +232,7 @@ export function CommPlan({
                   <td className="space-y-1 p-2">
                     <select
                       className={`${select} w-44`}
-                      aria-label="Stakeholder"
+                      aria-label={t("stakeholder")}
                       disabled={!canEdit}
                       value={r.stakeholderId ?? ""}
                       onChange={(e) =>
@@ -235,7 +244,7 @@ export function CommPlan({
                         })
                       }
                     >
-                      <option value="">A group (type below)</option>
+                      <option value="">{t("group")}</option>
                       {stakeholders.map((s) => (
                         <option key={s.id} value={s.id}>
                           {s.name}
@@ -243,7 +252,7 @@ export function CommPlan({
                       ))}
                     </select>
                     <Input
-                      aria-label="Audience name"
+                      aria-label={t("audienceName")}
                       value={r.audienceLabel}
                       disabled={!canEdit}
                       onChange={(e) => update(r.id, { audienceLabel: e.target.value })}
@@ -251,7 +260,7 @@ export function CommPlan({
                   </td>
                   <td className="p-2">
                     <Input
-                      aria-label="Information needed"
+                      aria-label={t("information")}
                       value={r.informationNeeded}
                       disabled={!canEdit}
                       onChange={(e) => update(r.id, { informationNeeded: e.target.value })}
@@ -259,7 +268,7 @@ export function CommPlan({
                   </td>
                   <td className="p-2">
                     <Input
-                      aria-label="Format"
+                      aria-label={t("format")}
                       value={r.format}
                       disabled={!canEdit}
                       onChange={(e) => update(r.id, { format: e.target.value })}
@@ -268,7 +277,7 @@ export function CommPlan({
                   <td className="p-2">
                     <select
                       className={select}
-                      aria-label="Frequency"
+                      aria-label={t("frequency")}
                       disabled={!canEdit}
                       value={r.frequency}
                       onChange={(e) => {
@@ -284,14 +293,14 @@ export function CommPlan({
                     >
                       {COMM_FREQUENCIES.map((f) => (
                         <option key={f} value={f}>
-                          {f}
+                          {L(f)}
                         </option>
                       ))}
                     </select>
                   </td>
                   <td className="p-2">
                     <Input
-                      aria-label="Channel"
+                      aria-label={t("channel")}
                       value={r.channel}
                       disabled={!canEdit}
                       onChange={(e) => update(r.id, { channel: e.target.value })}
@@ -299,7 +308,7 @@ export function CommPlan({
                   </td>
                   <td className="p-2">
                     <Input
-                      aria-label="Owner"
+                      aria-label={t("owner")}
                       value={r.ownerRole}
                       disabled={!canEdit}
                       onChange={(e) => update(r.id, { ownerRole: e.target.value })}
@@ -316,7 +325,7 @@ export function CommPlan({
                         checked={r.isRecurringMeeting}
                         onChange={(e) => update(r.id, { isRecurringMeeting: e.target.checked })}
                       />
-                      <span className="text-xs">Recurring meeting</span>
+                      <span className="text-xs">{t("recurring")}</span>
                     </label>
                   </td>
                   <td className="p-2">
@@ -325,7 +334,7 @@ export function CommPlan({
                         type="button"
                         variant="ghost"
                         size="icon"
-                        aria-label={`Delete item for ${r.audienceLabel}`}
+                        aria-label={t("delete", { audience: r.audienceLabel })}
                         onClick={() => remove(r.id)}
                       >
                         <Trash2 className="size-4" aria-hidden />
@@ -339,7 +348,7 @@ export function CommPlan({
         </div>
       )}
       <p className="text-muted-foreground text-xs" aria-live="polite">
-        {autosave.status === "error" ? `Not saved: ${autosave.error}` : ""}
+        {autosave.status === "error" ? tc("notSaved", { error: autosave.error ?? "" }) : ""}
       </p>
     </div>
   );

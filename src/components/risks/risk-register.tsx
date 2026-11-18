@@ -2,6 +2,8 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Plus, Trash2 } from "lucide-react";
+import { useTranslations } from "next-intl";
+import { useLabeller } from "@/i18n/labeller";
 import { saveRisksAction } from "@/app/(app)/projects/governance-actions";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -50,11 +52,12 @@ const select = "border-input bg-background h-9 rounded-md border px-2 text-sm";
 
 export function LevelBadge({ score }: { score: number }) {
   const level = riskLevel(score);
+  const L = useLabeller();
   return (
     <span
       className={`inline-block rounded border px-2 py-0.5 text-xs font-medium ${LEVEL_STYLE[level]}`}
     >
-      {score} {LEVEL_LABELS[level]}
+      {score} {L(LEVEL_LABELS[level])}
     </span>
   );
 }
@@ -69,6 +72,8 @@ export function HeatMap({
   selected: string | null;
   onSelect: (cell: string | null) => void;
 }) {
+  const t = useTranslations("risks");
+  const L = useLabeller();
   const grid = useMemo(() => heatMap(risks), [risks]);
   return (
     <div className="space-y-1">
@@ -77,12 +82,12 @@ export function HeatMap({
           className="text-muted-foreground flex rotate-180 items-center text-xs [writing-mode:vertical-rl]"
           aria-hidden
         >
-          Impact
+          {t("impactAxis")}
         </div>
         <table
           className="border-separate border-spacing-1"
           data-testid="heat-map"
-          aria-label="Risk heat map: impact by likelihood"
+          aria-label={t("heatMap")}
         >
           <tbody>
             {grid.map((row) => (
@@ -99,7 +104,12 @@ export function HeatMap({
                         type="button"
                         onClick={() => onSelect(on ? null : key)}
                         aria-pressed={on}
-                        aria-label={`Likelihood ${c.likelihood}, impact ${c.impact}, ${LEVEL_LABELS[c.level]}: ${c.riskIds.length} risk${c.riskIds.length === 1 ? "" : "s"}`}
+                        aria-label={t("heatCell", {
+                          likelihood: c.likelihood,
+                          impact: c.impact,
+                          level: L(LEVEL_LABELS[c.level]),
+                          n: c.riskIds.length,
+                        })}
                         data-count={c.riskIds.length}
                         className={`size-12 rounded border text-sm font-semibold ${LEVEL_STYLE[c.level]} ${on ? "ring-2 ring-slate-900" : ""}`}
                       >
@@ -123,9 +133,7 @@ export function HeatMap({
           </tfoot>
         </table>
       </div>
-      <p className="text-muted-foreground text-center text-xs">
-        Likelihood (closed risks are not shown)
-      </p>
+      <p className="text-muted-foreground text-center text-xs">{t("likelihoodAxis")}</p>
     </div>
   );
 }
@@ -145,6 +153,9 @@ export function RiskRegister({
   canEdit: boolean;
   registerSave: (flush: () => Promise<void>, dirty: () => boolean) => void;
 }) {
+  const t = useTranslations("risks");
+  const tc = useTranslations("wizard.common");
+  const L = useLabeller();
   const [rows, setRows] = useState<RiskRow[]>(initialRows);
   const [open, setOpen] = useState<string | null>(null);
   const [cell, setCell] = useState<string | null>(null);
@@ -165,7 +176,7 @@ export function RiskRegister({
         return rest;
       })
     );
-    if (!r.ok || !r.data) throw new Error(r.error ?? "Could not save");
+    if (!r.ok || !r.data) throw new Error(r.error ?? tc("couldNotSave"));
     const swap = newIdMap(sent, r.data.rows);
     if (swap.size) {
       setRows((cur) => cur.map((x) => (swap.get(x.id) ? { ...x, id: swap.get(x.id)! } : x)));
@@ -222,7 +233,7 @@ export function RiskRegister({
       <GenerateBar
         projectId={projectId}
         task="risks"
-        label="Generate risk register"
+        label={t("generate")}
         hasData={rows.length > 0}
         canEdit={canEdit}
         flush={autosave.flush}
@@ -231,34 +242,34 @@ export function RiskRegister({
         <HeatMap risks={rows} selected={cell} onSelect={setCell} />
         <div className="space-y-2">
           <p className="text-sm" data-testid="risk-summary">
-            {rows.length} risk{rows.length === 1 ? "" : "s"}.{" "}
+            {t("count", { n: rows.length })}{" "}
             {(["CRITICAL", "HIGH", "MEDIUM", "LOW"] as const).map((l) => (
               <span
                 key={l}
-                className={`mr-1 inline-block rounded border px-2 py-0.5 text-xs ${LEVEL_STYLE[l]}`}
+                className={`me-1 inline-block rounded border px-2 py-0.5 text-xs ${LEVEL_STYLE[l]}`}
               >
-                {counts[l]} {LEVEL_LABELS[l]}
+                {counts[l]} {L(LEVEL_LABELS[l])}
               </span>
             ))}
           </p>
           {cell && (
             <p className="text-sm">
-              Showing risks at likelihood {cell.split("-")[0]}, impact {cell.split("-")[1]}.{" "}
+              {t("showing", { likelihood: cell.split("-")[0], impact: cell.split("-")[1] })}{" "}
               <button type="button" className="underline" onClick={() => setCell(null)}>
-                Show all
+                {t("showAll")}
               </button>
             </p>
           )}
           {canEdit && (
             <Button type="button" variant="outline" size="sm" onClick={add}>
-              <Plus className="size-4" aria-hidden /> Add a risk
+              <Plus className="size-4" aria-hidden /> {t("add")}
             </Button>
           )}
         </div>
       </div>
 
       {rows.length === 0 ? (
-        <p className="text-muted-foreground text-sm">No risks yet.</p>
+        <p className="text-muted-foreground text-sm">{t("none")}</p>
       ) : (
         <ul className="divide-y rounded-md border" data-testid="risk-list">
           {shown.map((r) => {
@@ -270,22 +281,22 @@ export function RiskRegister({
                   <LevelBadge score={r.score} />
                   <button
                     type="button"
-                    className="min-w-48 flex-1 text-left font-medium"
+                    className="min-w-48 flex-1 text-start font-medium"
                     aria-expanded={isOpen}
                     onClick={() => setOpen(isOpen ? null : r.id)}
                   >
-                    {r.title || <span className="text-muted-foreground">(untitled risk)</span>}
+                    {r.title || <span className="text-muted-foreground">{t("untitled")}</span>}
                   </button>
                   <span className="text-muted-foreground text-xs">
-                    {wsName.get(r.workstreamId ?? "") ?? "Project-wide"} ·{" "}
-                    {CATEGORY_LABELS[r.category]} · {STATUS_LABELS[r.status]}
+                    {wsName.get(r.workstreamId ?? "") ?? t("projectWide")} ·{" "}
+                    {L(CATEGORY_LABELS[r.category])} · {L(STATUS_LABELS[r.status])}
                   </span>
                   {canEdit && (
                     <Button
                       type="button"
                       variant="ghost"
                       size="icon"
-                      aria-label={`Delete risk ${r.title}`}
+                      aria-label={t("delete", { title: r.title })}
                       onClick={() => remove(r.id)}
                     >
                       <Trash2 className="size-4" aria-hidden />
@@ -295,7 +306,7 @@ export function RiskRegister({
                 {isOpen && (
                   <div className="mt-3 grid gap-3 sm:grid-cols-2">
                     <label className="space-y-1 text-sm sm:col-span-2">
-                      Title
+                      {t("title")}
                       <Input
                         value={r.title}
                         disabled={!canEdit}
@@ -304,7 +315,7 @@ export function RiskRegister({
                       />
                     </label>
                     <label className="space-y-1 text-sm sm:col-span-2">
-                      Description
+                      {t("description")}
                       <Textarea
                         value={r.description}
                         disabled={!canEdit}
@@ -313,7 +324,7 @@ export function RiskRegister({
                       />
                     </label>
                     <label className="space-y-1 text-sm">
-                      Category
+                      {t("category")}
                       <select
                         className={`${select} w-full`}
                         value={r.category}
@@ -324,13 +335,13 @@ export function RiskRegister({
                       >
                         {RISK_CATEGORIES.map((c) => (
                           <option key={c} value={c}>
-                            {CATEGORY_LABELS[c]}
+                            {L(CATEGORY_LABELS[c])}
                           </option>
                         ))}
                       </select>
                     </label>
                     <label className="space-y-1 text-sm">
-                      Workstream
+                      {t("workstream")}
                       <select
                         className={`${select} w-full`}
                         value={r.workstreamId ?? ""}
@@ -339,7 +350,7 @@ export function RiskRegister({
                           update(r.id, { workstreamId: e.target.value || null, activityIds: [] })
                         }
                       >
-                        <option value="">None</option>
+                        <option value="">{t("noWorkstream")}</option>
                         {workstreams.map((w) => (
                           <option key={w.id} value={w.id}>
                             {w.name}
@@ -348,10 +359,10 @@ export function RiskRegister({
                       </select>
                     </label>
                     <label className="space-y-1 text-sm">
-                      Likelihood (1 to 5)
+                      {t("likelihood")}
                       <select
                         className={`${select} w-full`}
-                        aria-label={`Likelihood for ${r.title}`}
+                        aria-label={t("likelihoodFor", { title: r.title })}
                         value={r.likelihood}
                         disabled={!canEdit}
                         onChange={(e) => update(r.id, { likelihood: Number(e.target.value) })}
@@ -364,10 +375,10 @@ export function RiskRegister({
                       </select>
                     </label>
                     <label className="space-y-1 text-sm">
-                      Impact (1 to 5)
+                      {t("impact")}
                       <select
                         className={`${select} w-full`}
-                        aria-label={`Impact for ${r.title}`}
+                        aria-label={t("impactFor", { title: r.title })}
                         value={r.impact}
                         disabled={!canEdit}
                         onChange={(e) => update(r.id, { impact: Number(e.target.value) })}
@@ -380,11 +391,10 @@ export function RiskRegister({
                       </select>
                     </label>
                     <p className="text-muted-foreground text-xs sm:col-span-2">
-                      Score = likelihood x impact = {riskScore(r.likelihood, r.impact)} (calculated,
-                      not typed).
+                      {t("score", { score: riskScore(r.likelihood, r.impact) })}
                     </p>
                     <label className="space-y-1 text-sm">
-                      Response strategy
+                      {t("strategy")}
                       <select
                         className={`${select} w-full`}
                         value={r.strategy}
@@ -395,13 +405,13 @@ export function RiskRegister({
                       >
                         {RISK_STRATEGIES.map((s) => (
                           <option key={s} value={s}>
-                            {STRATEGY_LABELS[s]}
+                            {L(STRATEGY_LABELS[s])}
                           </option>
                         ))}
                       </select>
                     </label>
                     <label className="space-y-1 text-sm">
-                      Status
+                      {t("status")}
                       <select
                         className={`${select} w-full`}
                         value={r.status}
@@ -412,13 +422,13 @@ export function RiskRegister({
                       >
                         {RISK_STATUSES.map((s) => (
                           <option key={s} value={s}>
-                            {STATUS_LABELS[s]}
+                            {L(STATUS_LABELS[s])}
                           </option>
                         ))}
                       </select>
                     </label>
                     <label className="space-y-1 text-sm sm:col-span-2">
-                      Cause
+                      {t("cause")}
                       <Input
                         value={r.cause}
                         disabled={!canEdit}
@@ -426,7 +436,7 @@ export function RiskRegister({
                       />
                     </label>
                     <label className="space-y-1 text-sm sm:col-span-2">
-                      Mitigation actions
+                      {t("mitigation")}
                       <Textarea
                         value={r.mitigationActions}
                         disabled={!canEdit}
@@ -435,7 +445,7 @@ export function RiskRegister({
                       />
                     </label>
                     <label className="space-y-1 text-sm">
-                      Owner (a role)
+                      {t("owner")}
                       <Input
                         value={r.ownerRole}
                         disabled={!canEdit}
@@ -443,7 +453,7 @@ export function RiskRegister({
                       />
                     </label>
                     <label className="space-y-1 text-sm">
-                      Trigger (early warning)
+                      {t("trigger")}
                       <Input
                         value={r.trigger}
                         disabled={!canEdit}
@@ -451,13 +461,9 @@ export function RiskRegister({
                       />
                     </label>
                     <fieldset className="sm:col-span-2">
-                      <legend className="text-sm">
-                        Linked activities (in the same workstream)
-                      </legend>
+                      <legend className="text-sm">{t("linked")}</legend>
                       {wsActs.length === 0 ? (
-                        <p className="text-muted-foreground text-xs">
-                          Choose a workstream with activities to link them.
-                        </p>
+                        <p className="text-muted-foreground text-xs">{t("chooseWorkstream")}</p>
                       ) : (
                         <div className="mt-1 grid max-h-40 gap-1 overflow-auto sm:grid-cols-2">
                           {wsActs.map((a) => (
@@ -490,7 +496,7 @@ export function RiskRegister({
         </ul>
       )}
       <p className="text-muted-foreground text-xs" aria-live="polite">
-        {autosave.status === "error" ? `Not saved: ${autosave.error}` : ""}
+        {autosave.status === "error" ? tc("notSaved", { error: autosave.error ?? "" }) : ""}
       </p>
     </div>
   );

@@ -135,7 +135,11 @@ export const preparationExplained = (L: L = ENGLISH) => L(PREPARATION_COUNT_EXPL
 export function startPassedText(
   earliestStart: string,
   countedFrom: string,
-  fmt: (d: string) => string = (d) => d
+  fmt: (d: string) => string = (d) => d,
+  L: L = ENGLISH
 ): string {
-  return `The earliest start (${fmt(earliestStart)}) has passed, so work is counted from today (${fmt(countedFrom)}).`;
+  return L("The earliest start ({start}) has passed, so work is counted from today ({today}).", {
+    start: fmt(earliestStart),
+    today: fmt(countedFrom),
+  });
 }

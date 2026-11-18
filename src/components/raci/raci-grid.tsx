@@ -2,16 +2,19 @@
 
 import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import { AlertTriangle } from "lucide-react";
+import { useTranslations } from "next-intl";
+import { enumLabel } from "@/i18n/enum-label";
 import { saveRaciAction } from "@/app/(app)/projects/governance-actions";
 import {
-  RACI_LABEL,
   RACI_LETTER,
+  isAccountableRole,
   nextRole,
   roleOf,
   setRole,
   validateRaci,
   type RaciCell,
   type RaciRole,
+  type RaciViolation,
 } from "@/lib/raci/model";
 import { useAutosave } from "@/components/wizard/use-generate";
 import { GenerateBar } from "@/components/wizard/governance-parts";
@@ -61,6 +64,9 @@ export function RaciGrid({
   canEdit: boolean;
   registerSave: (flush: () => Promise<void>, dirty: () => boolean) => void;
 }) {
+  const t = useTranslations("raci");
+  const tc = useTranslations("wizard.common");
+  const te = useTranslations("enums");
   const [cells, setCells] = useState<RaciCell[]>(initialCells);
   const latest = useRef(cells);
   useEffect(() => {
@@ -68,16 +74,25 @@ export function RaciGrid({
   });
   const autosave = useAutosave(async () => {
     const r = await saveRaciAction(projectId, latest.current);
-    if (!r.ok) throw new Error(r.error ?? "Could not save");
+    if (!r.ok) throw new Error(r.error ?? tc("couldNotSave"));
   });
   useEffect(() => registerSave(autosave.flush, () => autosave.status === "saving"));
 
   const violations = useMemo(() => validateRaci(activities, cells), [activities, cells]);
   const byActivity = useMemo(() => {
-    const m = new Map<string, string[]>();
-    for (const v of violations) m.set(v.activityId, [...(m.get(v.activityId) ?? []), v.message]);
+    const m = new Map<string, RaciViolation[]>();
+    for (const v of violations) m.set(v.activityId, [...(m.get(v.activityId) ?? []), v]);
     return m;
   }, [violations]);
+  // What is wrong, in the person's language (the rule itself is `validateRaci`; its English text is the same words).
+  const reasonOf = (v: RaciViolation) =>
+    t(`violations.${v.kind}`, {
+      n: cells.filter((c) => c.activityId === v.activityId && isAccountableRole(c.role)).length,
+    });
+  const violationText = (v: RaciViolation) => {
+    const a = activities.find((x) => x.id === v.activityId);
+    return t("violation", { activity: a ? `${a.wbsCode} ${a.name}` : "", reason: reasonOf(v) });
+  };
 
   const cycle = (activityId: string, stakeholderId: string) => {
     if (!canEdit) return;
@@ -99,12 +114,12 @@ export function RaciGrid({
       <GenerateBar
         projectId={projectId}
         task="raci"
-        label="Generate RACI matrix"
+        label={t("generate")}
         hasData={cells.length > 0}
         canEdit={canEdit}
         flush={autosave.flush}
       />
-      <ul className="flex flex-wrap gap-2 text-xs" aria-label="Legend">
+      <ul className="flex flex-wrap gap-2 text-xs" aria-label={t("legend")}>
         {(
           [
             "RESPONSIBLE",
@@ -115,7 +130,7 @@ export function RaciGrid({
           ] as const
         ).map((r) => (
           <li key={r} className={`rounded border px-2 py-0.5 ${STYLE[r]}`}>
-            {RACI_LETTER[r]} = {RACI_LABEL[r]}
+            {t("legendItem", { letter: RACI_LETTER[r], role: enumLabel(te, "raciRole", r) })}
           </li>
         ))}
       </ul>
@@ -124,29 +139,25 @@ export function RaciGrid({
           role="alert"
           className="rounded-md border border-red-300 bg-red-50 p-3 text-sm text-red-900"
         >
-          <p className="font-medium">
-            {violations.length} problem{violations.length === 1 ? "" : "s"} to fix before the
-            baseline: each activity needs exactly one Accountable and at least one Responsible
-            person.
-          </p>
-          <ul className="mt-1 list-disc space-y-0.5 pl-5">
+          <p className="font-medium">{t("problems", { n: violations.length })}</p>
+          <ul className="mt-1 list-disc space-y-0.5 ps-5">
             {violations.slice(0, 5).map((v) => (
-              <li key={`${v.activityId}-${v.kind}`}>{v.message}</li>
+              <li key={`${v.activityId}-${v.kind}`}>{violationText(v)}</li>
             ))}
           </ul>
           {violations.length > 5 && (
-            <p className="mt-1">and {violations.length - 5} more (highlighted in the table).</p>
+            <p className="mt-1">{t("more", { n: violations.length - 5 })}</p>
           )}
         </div>
       ) : (
         cells.length > 0 && (
           <p role="status" className="text-sm text-emerald-800 dark:text-emerald-300">
-            Every activity has one Accountable and at least one Responsible person.
+            {t("allGood")}
           </p>
         )
       )}
       {activities.length === 0 ? (
-        <p className="text-muted-foreground text-sm">The plan has no activities yet.</p>
+        <p className="text-muted-foreground text-sm">{t("noActivities")}</p>
       ) : (
         <div className="max-h-[70vh] overflow-auto rounded-md border">
           <table className="w-full border-collapse text-sm" data-testid="raci-table">
@@ -154,9 +165,9 @@ export function RaciGrid({
               <tr>
                 <th
                   scope="col"
-                  className="bg-muted sticky left-0 min-w-64 p-2 text-left font-medium"
+                  className="bg-muted sticky start-0 min-w-64 p-2 text-start font-medium"
                 >
-                  Activity
+                  {t("activity")}
                 </th>
                 {stakeholders.map((s) => (
                   <th
@@ -177,9 +188,9 @@ export function RaciGrid({
                     <th
                       scope="rowgroup"
                       colSpan={stakeholders.length + 1}
-                      className="bg-muted/50 p-2 text-left text-xs font-semibold tracking-wide uppercase"
+                      className="bg-muted/50 p-2 text-start text-xs font-semibold tracking-wide uppercase"
                     >
-                      {g.name || "Other"}
+                      {g.name || t("other")}
                     </th>
                   </tr>
                   {g.rows.map((a) => {
@@ -193,16 +204,16 @@ export function RaciGrid({
                       >
                         <th
                           scope="row"
-                          className={`sticky left-0 p-2 text-left font-normal ${problems ? "bg-red-50" : "bg-background"}`}
+                          className={`sticky start-0 p-2 text-start font-normal ${problems ? "bg-red-50" : "bg-background"}`}
                         >
-                          <span className="text-muted-foreground mr-2 tabular-nums">
+                          <span className="text-muted-foreground me-2 tabular-nums">
                             {a.wbsCode}
                           </span>
                           {a.name}
                           {problems && (
                             <span className="mt-0.5 flex items-start gap-1 text-xs text-red-800 dark:text-red-300">
                               <AlertTriangle className="mt-0.5 size-3 shrink-0" aria-hidden />
-                              {problems.map((p) => p.split(": ").slice(1).join(": ")).join(" ")}
+                              {problems.map(reasonOf).join(" ")}
                             </span>
                           )}
                         </th>
@@ -214,7 +225,13 @@ export function RaciGrid({
                                 type="button"
                                 disabled={!canEdit}
                                 onClick={() => cycle(a.id, s.id)}
-                                aria-label={`${a.wbsCode} ${a.name}, ${s.name}: ${role ? RACI_LABEL[role] : "no role"}${canEdit ? ". Activate to change." : ""}`}
+                                aria-label={
+                                  t("cell", {
+                                    activity: `${a.wbsCode} ${a.name}`,
+                                    who: s.name,
+                                    role: role ? enumLabel(te, "raciRole", role) : t("noRole"),
+                                  }) + (canEdit ? ". " + t("activate") : "")
+                                }
                                 className={`h-8 w-12 rounded border text-sm focus-visible:ring-2 focus-visible:ring-offset-1 ${
                                   role
                                     ? STYLE[role]
@@ -236,7 +253,7 @@ export function RaciGrid({
         </div>
       )}
       <p className="text-muted-foreground text-xs" aria-live="polite">
-        {autosave.status === "error" ? `Not saved: ${autosave.error}` : ""}
+        {autosave.status === "error" ? tc("notSaved", { error: autosave.error ?? "" }) : ""}
       </p>
     </div>
   );

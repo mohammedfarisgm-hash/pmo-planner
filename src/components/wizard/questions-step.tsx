@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, useTransition } from "react";
+import { useTranslations } from "next-intl";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Textarea } from "@/components/ui/textarea";
@@ -32,6 +33,8 @@ export function QuestionsStep({
   canEdit: boolean;
 }) {
   const router = useRouter();
+  const t = useTranslations("wizard.questions");
+  const tc = useTranslations("wizard.common");
   const [rows, setRows] = useState<QuestionRow[]>(initial);
   const [notice, setNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -48,7 +51,7 @@ export function QuestionsStep({
       projectId,
       latest.current.map((q) => ({ id: q.id, answer: q.answer, skipped: q.skipped }))
     );
-    if (!r.ok) throw new Error(r.error ?? "Could not save");
+    if (!r.ok) throw new Error(r.error ?? tc("couldNotSave"));
   });
 
   const load = async () => {
@@ -58,7 +61,7 @@ export function QuestionsStep({
       setNotice(done.notice);
       router.refresh();
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Could not load questions");
+      setError(e instanceof Error ? e.message : t("couldNotLoad"));
     }
   };
 
@@ -82,41 +85,38 @@ export function QuestionsStep({
       try {
         await autosave.flush();
       } catch {
-        return setError("Could not save your answers. Please try again.");
+        return setError(t("couldNotSaveAnswers"));
       }
       const s = await goToStepAction(projectId, 3);
-      if (!s.ok) return setError(s.error ?? "Could not continue");
+      if (!s.ok) return setError(s.error ?? tc("couldNotContinue"));
       router.push(`/projects/${projectId}/wizard/3`);
     });
 
   const status =
     autosave.status === "saving"
-      ? "Saving..."
+      ? tc("saving")
       : autosave.status === "saved"
-        ? "Draft saved"
+        ? tc("draftSaved")
         : autosave.status === "error"
-          ? `Not saved: ${autosave.error}`
+          ? tc("notSaved", { error: autosave.error ?? "" })
           : "";
 
   return (
     <WizardShell projectId={projectId} step={2} reached={reached} saveSlot={status}>
       <div className="max-w-3xl space-y-6">
-        <p className="text-muted-foreground text-sm">
-          These questions only matter where the answer would change your plan. Answer what you can
-          and skip the rest. Your answers shape the work breakdown in the next step.
-        </p>
+        <p className="text-muted-foreground text-sm">{t("intro")}</p>
         <NoticeBanner message={notice} />
         {gen.busy && rows.length === 0 ? (
           <div className="space-y-4" aria-busy="true">
-            <GenerationProgress progress={gen.progress} fallback="Reviewing your intake..." />
+            <GenerationProgress progress={gen.progress} fallback={t("reviewing")} />
             {[0, 1, 2, 3].map((i) => (
               <Skeleton key={i} className="h-24 w-full" />
             ))}
           </div>
         ) : rows.length === 0 ? (
           <div className="space-y-3">
-            <p>No questions yet.</p>
-            {canEdit && <Button onClick={() => void load()}>Generate questions</Button>}
+            <p>{t("none")}</p>
+            {canEdit && <Button onClick={() => void load()}>{t("generate")}</Button>}
           </div>
         ) : (
           <ol className="space-y-5">
@@ -126,13 +126,15 @@ export function QuestionsStep({
                   {i + 1}. {q.question}
                 </div>
                 {q.rationale && (
-                  <div className="text-muted-foreground text-sm">Why we ask: {q.rationale}</div>
+                  <div className="text-muted-foreground text-sm">
+                    {t("why", { rationale: q.rationale })}
+                  </div>
                 )}
                 {q.options && q.options.length > 0 && (
                   <div
                     className="flex flex-wrap gap-2"
                     role="group"
-                    aria-label={`Quick answers for question ${i + 1}`}
+                    aria-label={t("quickAnswers", { n: i + 1 })}
                   >
                     {q.options.map((o) => (
                       <Button
@@ -150,11 +152,11 @@ export function QuestionsStep({
                 )}
                 <Textarea
                   rows={2}
-                  aria-label={`Answer to question ${i + 1}`}
+                  aria-label={t("answerTo", { n: i + 1 })}
                   value={q.skipped ? "" : (q.answer ?? "")}
                   disabled={!canEdit || q.skipped}
                   onChange={(e) => update(q.id, { answer: e.target.value, skipped: false })}
-                  placeholder={q.skipped ? "Skipped" : "Type your answer"}
+                  placeholder={q.skipped ? t("skipped") : t("typeAnswer")}
                 />
                 <label className="flex items-center gap-2 text-sm">
                   <input
@@ -168,7 +170,7 @@ export function QuestionsStep({
                       })
                     }
                   />
-                  Skip this question
+                  {t("skip")}
                 </label>
               </li>
             ))}
@@ -185,16 +187,16 @@ export function QuestionsStep({
             nativeButton={false}
             render={<Link href={`/projects/${projectId}/wizard/1`} />}
           >
-            Back
+            {tc("back")}
           </Button>
           <div className="flex gap-3">
             {canEdit && rows.length > 0 && (
               <Button variant="outline" disabled={gen.busy || pending} onClick={() => void load()}>
-                Ask again
+                {t("askAgain")}
               </Button>
             )}
             <Button disabled={pending || gen.busy || (rows.length === 0 && canEdit)} onClick={next}>
-              {pending ? "Saving..." : "Next: work breakdown"}
+              {pending ? tc("saving") : t("next")}
             </Button>
           </div>
         </div>

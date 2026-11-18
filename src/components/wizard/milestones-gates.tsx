@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useLocale, useTranslations } from "next-intl";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
@@ -17,6 +18,7 @@ import { MIN_REASON_LENGTH, type Blocker } from "@/lib/baseline/readiness";
 import type { ReadinessView } from "@/lib/progress/view-types";
 
 const select = "border-input bg-background h-9 rounded-md border px-2 text-sm";
+const strong = (chunks: ReactNode) => <strong>{chunks}</strong>;
 
 /**
  * Step 7, "Milestones and Gates": who approves each gate, the milestones, and the Approve & Baseline
@@ -38,6 +40,9 @@ export function MilestonesGates({
   flushAll: () => Promise<void>;
 }) {
   const router = useRouter();
+  const t = useTranslations("wizard.gates");
+  const tc = useTranslations("wizard.common");
+  const tag = useLocale();
   const [view, setView] = useState(initial);
   const [reason, setReason] = useState("");
   const [confirming, setConfirming] = useState(false);
@@ -67,7 +72,7 @@ export function MilestonesGates({
   }, [active, projectId]);
 
   const apply = (r: { ok: boolean; error?: string; data?: ReadinessView }) => {
-    if (!r.ok || !r.data) setError(r.error ?? "That did not work.");
+    if (!r.ok || !r.data) setError(r.error ?? t("didNotWork"));
     else {
       setView(r.data);
       setError(null);
@@ -94,7 +99,7 @@ export function MilestonesGates({
     );
     setBusy(false);
     if (!r.ok) {
-      setError(r.error ?? "The baseline could not be set.");
+      setError(r.error ?? t("couldNotBaseline"));
       if (r.readiness) setRefused(r.readiness.blockers);
       const fresh = await refreshReadinessAction(projectId);
       if (fresh.ok && fresh.data) setView(fresh.data);
@@ -117,27 +122,25 @@ export function MilestonesGates({
     <div className="space-y-6">
       <section aria-labelledby="gates-h" className="space-y-2">
         <h3 id="gates-h" className="text-sm font-semibold">
-          Approval gates
+          {t("title")}
         </h3>
-        <p className="text-muted-foreground text-sm">
-          Every gate needs someone who signs it off. A suggestion is not saved until you accept it.
-        </p>
+        <p className="text-muted-foreground text-sm">{t("intro")}</p>
         {view.gates.length === 0 ? (
-          <p className="text-muted-foreground text-sm">The plan has no approval gates.</p>
+          <p className="text-muted-foreground text-sm">{t("none")}</p>
         ) : (
           <div className="overflow-x-auto rounded-md border">
             <table className="w-full text-sm" data-testid="gates-table">
-              <caption className="sr-only">Approval gates and their approvers</caption>
-              <thead className="bg-muted text-left">
+              <caption className="sr-only">{t("caption")}</caption>
+              <thead className="bg-muted text-start">
                 <tr>
                   <th scope="col" className="p-2">
-                    Gate
+                    {t("gate")}
                   </th>
                   <th scope="col" className="p-2">
-                    Date
+                    {t("date")}
                   </th>
                   <th scope="col" className="p-2">
-                    Approver
+                    {t("approver")}
                   </th>
                 </tr>
               </thead>
@@ -149,23 +152,23 @@ export function MilestonesGates({
                     data-testid="gate-row"
                     data-approver={g.approverStakeholderId ?? ""}
                   >
-                    <th scope="row" className="p-2 text-left font-normal">
-                      <span className="text-muted-foreground mr-1 tabular-nums">{g.code}</span>
+                    <th scope="row" className="p-2 text-start font-normal">
+                      <span className="text-muted-foreground me-1 tabular-nums">{g.code}</span>
                       {g.name}
                     </th>
-                    <td className="p-2 whitespace-nowrap">{fmtDay(g.date)}</td>
+                    <td className="p-2 whitespace-nowrap">{fmtDay(g.date, tag)}</td>
                     <td className="p-2">
                       <select
                         className={select}
-                        aria-label={`Approver for ${g.code} ${g.name}`}
+                        aria-label={t("approverFor", { code: g.code, name: g.name })}
                         disabled={!canEdit || busy}
                         value={g.approverStakeholderId ?? ""}
                         onChange={(e) => void choose(g.id, e.target.value)}
                       >
                         <option value="">
                           {g.suggestedApproverName
-                            ? `Not chosen (suggested: ${g.suggestedApproverName})`
-                            : "Not chosen"}
+                            ? t("notChosenSuggested", { name: g.suggestedApproverName })
+                            : t("notChosen")}
                         </option>
                         {view.stakeholders.map((s) => (
                           <option key={s.id} value={s.id}>
@@ -188,29 +191,27 @@ export function MilestonesGates({
             disabled={busy}
             onClick={() => void acceptSuggestions()}
           >
-            Use the suggested approvers ({missingSuggestions.length})
+            {t("useSuggested", { n: missingSuggestions.length })}
           </Button>
         )}
       </section>
 
       <section aria-labelledby="ms-h" className="space-y-2">
         <h3 id="ms-h" className="text-sm font-semibold">
-          Milestones
+          {t("milestones")}
         </h3>
         {view.milestones.length === 0 ? (
-          <p className="text-muted-foreground text-sm">
-            The plan has no milestones besides its gates.
-          </p>
+          <p className="text-muted-foreground text-sm">{t("noMilestones")}</p>
         ) : (
           <ul className="divide-y rounded-md border text-sm" data-testid="milestone-list">
             {view.milestones.map((m) => (
               <li key={m.id} className="flex items-center justify-between gap-3 p-2">
                 <span>
-                  <span className="text-muted-foreground mr-1 tabular-nums">{m.code}</span>
+                  <span className="text-muted-foreground me-1 tabular-nums">{m.code}</span>
                   {m.name}
                 </span>
                 <span className="flex items-center gap-3">
-                  <span className="whitespace-nowrap">{fmtDay(m.date)}</span>
+                  <span className="whitespace-nowrap">{fmtDay(m.date, tag)}</span>
                   <StatusBadge status={m.status} />
                 </span>
               </li>
@@ -225,40 +226,33 @@ export function MilestonesGates({
         data-testid="approve-panel"
       >
         <h3 id="approve-h" className="text-lg font-semibold">
-          Approve &amp; Baseline
+          {t("approveTitle")}
         </h3>
         {view.baselined ? (
           <p className="text-sm">
-            This project already has a baseline.{" "}
+            {t("alreadyBaselined")}{" "}
             <Link href={`/projects/${projectId}`} className="underline">
-              Go to the project
+              {t("goToProject")}
             </Link>
           </p>
         ) : (
           <>
-            <p className="text-muted-foreground text-sm">
-              Approving locks baseline version 1 (dates, links, RACI and risks as they are now) and
-              moves the project into tracking. The wizard is closed after that; later changes go
-              through re-planning, and a new baseline needs a written reason.
-            </p>
+            <p className="text-muted-foreground text-sm">{t("approveIntro")}</p>
             {view.blockers.length > 0 ? (
               <div className="space-y-2" role="alert">
                 <p className="text-sm font-medium">
-                  {view.blockers.length} thing{view.blockers.length === 1 ? "" : "s"} to fix before
-                  you can baseline:
+                  {t("thingsToFix", { n: view.blockers.length })}
                 </p>
                 <BlockerList projectId={projectId} blockers={view.blockers} wizard />
               </div>
             ) : (
               <p role="status" className="text-sm text-emerald-800 dark:text-emerald-300">
-                Nothing is blocking the baseline.
+                {t("nothingBlocking")}
               </p>
             )}
             {view.warnings.length > 0 && (
               <div className="space-y-2">
-                <p className="text-sm font-medium">
-                  Worth a look (these do not stop the baseline):
-                </p>
+                <p className="text-sm font-medium">{t("worthALook")}</p>
                 <WarningList projectId={projectId} warnings={view.warnings} wizard />
               </div>
             )}
@@ -268,12 +262,10 @@ export function MilestonesGates({
                 data-testid="acknowledgement"
               >
                 <p className="text-sm">
-                  <strong>The finish date is missed.</strong> {view.missedFinish.message} You can
-                  baseline anyway, but you must say why. The reason is saved in the baseline and in
-                  the audit log.
+                  {t.rich("missed", { message: view.missedFinish.message, b: strong })}
                 </p>
                 <label className="block space-y-1 text-sm">
-                  <span className="block font-medium">Why is this acceptable?</span>
+                  <span className="block font-medium">{t("whyAcceptable")}</span>
                   <Textarea
                     value={reason}
                     onChange={(e) => setReason(e.target.value)}
@@ -283,7 +275,7 @@ export function MilestonesGates({
                   />
                 </label>
                 <p id="ack-help" className="text-muted-foreground text-xs">
-                  At least {MIN_REASON_LENGTH} characters.
+                  {t("atLeast", { n: MIN_REASON_LENGTH })}
                 </p>
               </div>
             )}
@@ -294,18 +286,16 @@ export function MilestonesGates({
               </div>
             )}
             {!view.canBaseline && (
-              <p className="text-muted-foreground text-sm">
-                You do not have permission to set a baseline on this project.
-              </p>
+              <p className="text-muted-foreground text-sm">{t("noPermission")}</p>
             )}
             {confirming ? (
               <div className="flex flex-wrap items-center gap-2 text-sm" role="alert">
-                This locks baseline version 1 and closes the wizard. Continue?
+                {t("confirm")}
                 <Button type="button" onClick={() => void approve()} disabled={busy}>
-                  Yes, set the baseline
+                  {t("yes")}
                 </Button>
                 <Button type="button" variant="outline" onClick={() => setConfirming(false)}>
-                  Cancel
+                  {tc("cancel")}
                 </Button>
               </div>
             ) : (
@@ -315,7 +305,7 @@ export function MilestonesGates({
                 onClick={() => setConfirming(true)}
                 data-testid="approve-button"
               >
-                Approve &amp; Baseline
+                {t("approveTitle")}
               </Button>
             )}
           </>

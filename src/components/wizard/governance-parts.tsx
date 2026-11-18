@@ -2,23 +2,10 @@
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
+import { useTranslations } from "next-intl";
 import { Button } from "@/components/ui/button";
 import { useGenerate } from "./use-generate";
 import { GenerationProgress, NoticeBanner, RepairsNote } from "./generation-ui";
-
-/** Text for the shell's save indicator. */
-export function saveStatusText(
-  status: "idle" | "saving" | "saved" | "error",
-  error: string | null
-) {
-  return status === "saving"
-    ? "Saving..."
-    : status === "saved"
-      ? "Draft saved"
-      : status === "error"
-        ? `Not saved: ${error}`
-        : "";
-}
 
 /**
  * After a save, rows created with a temporary `new-` id come back with real ones, in the order they
@@ -54,6 +41,8 @@ export function GenerateBar({
   flush: () => Promise<void>;
 }) {
   const router = useRouter();
+  const t = useTranslations("wizard.generation");
+  const tc = useTranslations("wizard.common");
   const gen = useGenerate();
   const [notice, setNotice] = useState<string | null>(null);
   const [info, setInfo] = useState<string | null>(null);
@@ -72,14 +61,14 @@ export function GenerateBar({
       setRepairs(done.repairs);
       setInfo(
         done.added === 0
-          ? "Nothing to add: everything is already filled in."
+          ? t("nothingToAdd")
           : replace
-            ? "Replaced with a new draft."
-            : `Added ${done.added} new ${task === "raci" ? "activities" : "items"}.`
+            ? t("replaced")
+            : t(task === "raci" ? "addedActivities" : "addedItems", { n: done.added ?? 0 })
       );
       router.refresh();
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Generation failed.");
+      setError(e instanceof Error ? e.message : t("failed"));
     }
   };
 
@@ -89,19 +78,19 @@ export function GenerateBar({
       {canEdit && (
         <div className="flex flex-wrap items-center gap-2">
           <Button type="button" onClick={() => void run(false)} disabled={gen.busy}>
-            {hasData ? `Fill gaps with AI` : label}
+            {hasData ? t("fillGaps") : label}
           </Button>
           {hasData &&
             (confirming ? (
               <span className="flex items-center gap-2 text-sm" role="alert">
-                This replaces everything here, including your edits.
+                {t("replaceWarning")}
                 <Button
                   type="button"
                   variant="destructive"
                   size="sm"
                   onClick={() => void run(true)}
                 >
-                  Replace all
+                  {t("replaceAll")}
                 </Button>
                 <Button
                   type="button"
@@ -109,7 +98,7 @@ export function GenerateBar({
                   size="sm"
                   onClick={() => setConfirming(false)}
                 >
-                  Cancel
+                  {tc("cancel")}
                 </Button>
               </span>
             ) : (
@@ -119,12 +108,12 @@ export function GenerateBar({
                 onClick={() => setConfirming(true)}
                 disabled={gen.busy}
               >
-                Regenerate all
+                {t("regenerateAll")}
               </Button>
             ))}
         </div>
       )}
-      {gen.busy && <GenerationProgress progress={gen.progress} fallback="Working..." />}
+      {gen.busy && <GenerationProgress progress={gen.progress} fallback={tc("working")} />}
       <NoticeBanner message={notice} />
       {info && (
         <p role="status" className="text-sm">

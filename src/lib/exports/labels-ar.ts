@@ -318,6 +318,8 @@ export const LABELS_AR: Record<string, string> = {
     "جاهز في الوقت المناسب: فائض {spare}، و{after} بعد الاحتياطي.",
   "Counted from the earliest start (or from today, if that day has passed) to the day before Event Day 1, up to Go-Live Approval. The event days and the work after them (closing, survey, settlement) are not counted.":
     "تُحسب من أبكر بداية (أو من اليوم إذا كان ذلك اليوم قد مضى) حتى اليوم السابق لليوم الأول للفعالية، وحتى اعتماد الإطلاق. أيام الفعالية والأعمال التي تليها (الإغلاق والاستبيان والتسوية) غير محسوبة.",
+  "The earliest start ({start}) has passed, so work is counted from today ({today}).":
+    "مضى موعد أبكر بداية ({start})، لذلك يُحسب العمل من اليوم ({today}).",
   "No contingency buffer.": "لا يوجد احتياطي للطوارئ.",
   "{total} of contingency ({pct}% of the {of}): {parts}.":
     "{total} من الاحتياطي ({pct}% من {of}): {parts}.",
