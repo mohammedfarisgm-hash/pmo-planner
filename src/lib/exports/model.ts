@@ -4,6 +4,7 @@ import type { Plan, DependencyType } from "@/lib/plan/types";
 import { finishVarianceDays, ragStatus, type Rag } from "@/lib/progress/metrics";
 import { ENGLISH, countOf, labeller, type ExportLang, type L } from "@/lib/exports/lang";
 import { changeLine } from "@/lib/exports/change-lines";
+import { BLOCKER_SENTENCES, blockerText } from "@/lib/baseline/readiness-text";
 import type { BufferView } from "@/lib/progress/buffer";
 import type { BaselineInfo, ReadinessView, TrackingView } from "@/lib/progress/view-types";
 import type { ChangeRequestView, ChangeStatus } from "@/lib/change/view-types";
@@ -345,61 +346,8 @@ const LETTER: Record<string, "R" | "A" | "A/R" | "C" | "I"> = {
 const titleCase = (s: string) =>
   s.length === 0 ? "" : s.charAt(0) + s.slice(1).toLowerCase().replace(/_/g, " ");
 
-/**
- * What a baseline blocker says in an Arabic export. The blocker's own sentence is written by the readiness check in English
- * (many shapes, with names and figures from several modules), so an Arabic export states the KIND of blocker in a sentence of
- * its own instead; the details are one click away in the application.
- */
-export const BLOCKER_SENTENCES: Record<string, string> = {
-  PLAN_INVALID: "The plan has errors that must be fixed.",
-  RACI: "The RACI matrix has gaps: every activity needs one accountable person and at least one responsible person.",
-  GATE_APPROVER: "An approval gate has no approver chosen.",
-  NO_SCHEDULE: "There is no schedule yet.",
-  SCHEDULE_CONFLICT: "The schedule has a conflict that must be resolved.",
-  MISSED_FINISH: "The plan misses its finish date.",
-  PENDING_REPLAN:
-    "Activities have moved since the plan was last accepted: review and confirm the re-plan.",
-  NO_EVENT_DATES: "The event dates are not set.",
-};
-/**
- * A blocker's sentence in the export's language. English is the readiness check's own sentence. For the kinds whose sentence
- * carries a figure or a name the shape is read back (so the figure is the same in Arabic); any other sentence is replaced by
- * the one for its kind.
- */
-function blockerText(b: { kind: string; message: string }, L: L): string {
-  if (L.lang === "en") return b.message;
-  const m = b.message;
-  let hit: RegExpMatchArray | null;
-  if (b.kind === "PENDING_REPLAN" && (hit = m.match(/^(\d+) activit(?:y has|ies have) moved/)))
-    return L("{count} moved since the plan was last accepted: review and confirm the re-plan.", {
-      count: countOf(L, Number(hit[1]), "activity", "activities"),
-    });
-  if (b.kind === "PLAN_INVALID" && (hit = m.match(/^The plan has (\d+) errors?/)))
-    return L("The plan has {count} that must be fixed.", {
-      count: countOf(L, Number(hit[1]), "error"),
-    });
-  if (b.kind === "GATE_APPROVER" && (hit = m.match(/^(.+): choose who approves this gate\.$/)))
-    return L("{label}: choose who approves this gate.", { label: hit[1] });
-  if (b.kind === "MISSED_FINISH") {
-    if (
-      (hit = m.match(
-        /^Event at risk: preparation finishes (\d+) working days? after Event Day 1\.$/
-      ))
-    )
-      return eventAtRiskText(Number(hit[1]), L);
-    if (
-      (hit = m.match(
-        /^The plan finishes on (\S+), (\d+) working days? after the requested finish of (\S+)\.$/
-      ))
-    )
-      return L("The plan finishes on {finish}, {late} after the requested finish of {requested}.", {
-        finish: hit[1],
-        late: countOf(L, Number(hit[2]), "working day"),
-        requested: hit[3],
-      });
-  }
-  return L(BLOCKER_SENTENCES[b.kind] ?? "The plan cannot be baselined yet.");
-}
+// The words of a baseline blocker live with the readiness check (the screens use them too); re-exported for the tests.
+export { BLOCKER_SENTENCES };
 
 /** The decisions a sponsor has to take, as facts. Nothing here comes from a model. */
 export function decisionFacts(

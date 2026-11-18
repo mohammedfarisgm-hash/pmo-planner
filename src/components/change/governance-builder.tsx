@@ -1,6 +1,8 @@
 "use client";
 
 import { useState } from "react";
+import { useTranslations } from "next-intl";
+import { enumLabel } from "@/i18n/enum-label";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import type { AddActivityOp, ChangeOp } from "@/lib/change/ops";
@@ -8,12 +10,13 @@ import type { ChangeControlView, ChangeFormStakeholder } from "@/lib/change/view
 
 const select = "border-input bg-background h-9 w-full rounded-md border px-2 text-sm";
 const ROLES = [
-  ["RESPONSIBLE", "Responsible"],
-  ["ACCOUNTABLE", "Accountable"],
-  ["ACCOUNTABLE_RESPONSIBLE", "Accountable and Responsible"],
-  ["CONSULTED", "Consulted"],
-  ["INFORMED", "Informed"],
+  "RESPONSIBLE",
+  "ACCOUNTABLE",
+  "ACCOUNTABLE_RESPONSIBLE",
+  "CONSULTED",
+  "INFORMED",
 ] as const;
+const ATTITUDES = ["SUPPORTER", "NEUTRAL", "RESISTANT"] as const;
 const LETTER = {
   RESPONSIBLE: "R",
   ACCOUNTABLE: "A",
@@ -42,6 +45,7 @@ export function GovernanceBuilder({
   counter: number;
   onAdd: (op: ChangeOp) => void;
 }) {
+  const tf = useTranslations("changes.form");
   const removed = new Set(
     ops.flatMap((o) => (o.op === "REMOVE_STAKEHOLDER" ? [o.stakeholderId] : []))
   );
@@ -50,20 +54,22 @@ export function GovernanceBuilder({
   );
   const stakeholders = [
     ...form.stakeholders.filter((s) => !removed.has(s.id)).map((s) => ({ id: s.id, name: s.name })),
-    ...newStakeholders.map((s) => ({ id: s.id, name: `${s.name} (new)` })),
+    ...newStakeholders.map((s) => ({ id: s.id, name: tf("newTag", { name: s.name }) })),
   ];
   const addedActs = ops.filter((o): o is AddActivityOp => o.op === "ADD_ACTIVITY");
   const raciTargets = [
     ...form.activities
       .filter((a) => a.isLeaf)
       .map((a) => ({ id: a.id, label: `${a.code} ${a.name}` })),
-    ...addedActs.map((a) => ({ id: a.id, label: `${a.name} (new)` })),
+    ...addedActs.map((a) => ({ id: a.id, label: tf("newTag", { name: a.name }) })),
   ];
   const gates = [
     ...form.activities
       .filter((a) => a.kind === "gate")
       .map((a) => ({ id: a.id, label: `${a.code} ${a.name}` })),
-    ...addedActs.filter((a) => a.isGate).map((a) => ({ id: a.id, label: `${a.name} (new)` })),
+    ...addedActs
+      .filter((a) => a.isGate)
+      .map((a) => ({ id: a.id, label: tf("newTag", { name: a.name }) })),
   ];
 
   if (kind === "st-add") return <AddStakeholder form={form} counter={counter} onAdd={onAdd} />;
@@ -103,6 +109,9 @@ function AddStakeholder({
   counter: number;
   onAdd: (op: ChangeOp) => void;
 }) {
+  const t = useTranslations("changes.gov");
+  const tf = useTranslations("changes.form");
+  const te = useTranslations("enums");
   const [name, setName] = useState("");
   const [roleTitle, setRoleTitle] = useState("");
   const [power, setPower] = useState(3);
@@ -112,60 +121,58 @@ function AddStakeholder({
   const [user, setUser] = useState("");
   return (
     <div className="grid gap-2 sm:grid-cols-3">
-      <Field label="Name" wide>
-        <Input
-          value={name}
-          onChange={(e) => setName(e.target.value)}
-          aria-label="New stakeholder name"
-        />
+      <Field label={t("name")} wide>
+        <Input value={name} onChange={(e) => setName(e.target.value)} aria-label={t("newName")} />
       </Field>
-      <Field label="Role">
+      <Field label={t("role")}>
         <Input
           value={roleTitle}
           onChange={(e) => setRoleTitle(e.target.value)}
-          aria-label="New stakeholder role"
+          aria-label={t("newRole")}
         />
       </Field>
-      <Field label="Power (1-5)">
+      <Field label={t("power")}>
         <Input
           type="number"
           min={1}
           max={5}
           value={power}
           onChange={(e) => setPower(Number(e.target.value))}
-          aria-label="New stakeholder power"
+          aria-label={t("newPower")}
         />
       </Field>
-      <Field label="Interest (1-5)">
+      <Field label={t("interest")}>
         <Input
           type="number"
           min={1}
           max={5}
           value={interest}
           onChange={(e) => setInterest(Number(e.target.value))}
-          aria-label="New stakeholder interest"
+          aria-label={t("newInterest")}
         />
       </Field>
-      <Field label="Attitude">
+      <Field label={t("attitude")}>
         <select
           className={select}
           value={attitude}
           onChange={(e) => setAttitude(e.target.value as typeof attitude)}
-          aria-label="New stakeholder attitude"
+          aria-label={t("newAttitude")}
         >
-          <option value="SUPPORTER">Supporter</option>
-          <option value="NEUTRAL">Neutral</option>
-          <option value="RESISTANT">Resistant</option>
+          {ATTITUDES.map((a) => (
+            <option key={a} value={a}>
+              {enumLabel(te, "attitude", a)}
+            </option>
+          ))}
         </select>
       </Field>
-      <Field label="Linked user (optional)">
+      <Field label={t("linkedUserOptional")}>
         <select
           className={select}
           value={user}
           onChange={(e) => setUser(e.target.value)}
-          aria-label="New stakeholder linked user"
+          aria-label={t("newLinkedUser")}
         >
-          <option value="">Nobody</option>
+          <option value="">{t("nobody")}</option>
           {form.users.map((u) => (
             <option key={u.id} value={u.id}>
               {u.name}
@@ -175,7 +182,7 @@ function AddStakeholder({
       </Field>
       <label className="flex items-center gap-2 text-sm">
         <input type="checkbox" checked={external} onChange={(e) => setExternal(e.target.checked)} />{" "}
-        External
+        {t("external")}
       </label>
       <div className="flex items-end">
         <Button
@@ -200,7 +207,7 @@ function AddStakeholder({
             setRoleTitle("");
           }}
         >
-          Add to request
+          {tf("addToRequest")}
         </Button>
       </div>
     </div>
@@ -216,6 +223,9 @@ function EditStakeholder({
   removed: Set<string>;
   onAdd: (op: ChangeOp) => void;
 }) {
+  const t = useTranslations("changes.gov");
+  const tf = useTranslations("changes.form");
+  const te = useTranslations("enums");
   const [id, setId] = useState("");
   const cur = form.stakeholders.find((s) => s.id === id);
   const [draft, setDraft] = useState<Partial<ChangeFormStakeholder>>({});
@@ -228,7 +238,7 @@ function EditStakeholder({
   );
   return (
     <div className="grid gap-2 sm:grid-cols-3">
-      <Field label="Stakeholder" wide>
+      <Field label={t("stakeholder")} wide>
         <select
           className={select}
           value={id}
@@ -236,9 +246,9 @@ function EditStakeholder({
             setId(e.target.value);
             setDraft({});
           }}
-          aria-label="Stakeholder to edit"
+          aria-label={t("toEdit")}
         >
-          <option value="">Choose...</option>
+          <option value="">{tf("choose")}</option>
           {form.stakeholders
             .filter((s) => !removed.has(s.id))
             .map((s) => (
@@ -250,60 +260,62 @@ function EditStakeholder({
       </Field>
       {cur && (
         <>
-          <Field label="Name">
+          <Field label={t("name")}>
             <Input
               value={value("name")}
               onChange={(e) => set("name", e.target.value)}
-              aria-label="Edit stakeholder name"
+              aria-label={t("editName")}
             />
           </Field>
-          <Field label="Role">
+          <Field label={t("role")}>
             <Input
               value={value("roleTitle")}
               onChange={(e) => set("roleTitle", e.target.value)}
-              aria-label="Edit stakeholder role"
+              aria-label={t("editRole")}
             />
           </Field>
-          <Field label="Power (1-5)">
+          <Field label={t("power")}>
             <Input
               type="number"
               min={1}
               max={5}
               value={value("power")}
               onChange={(e) => set("power", Number(e.target.value))}
-              aria-label="Edit stakeholder power"
+              aria-label={t("editPower")}
             />
           </Field>
-          <Field label="Interest (1-5)">
+          <Field label={t("interest")}>
             <Input
               type="number"
               min={1}
               max={5}
               value={value("interest")}
               onChange={(e) => set("interest", Number(e.target.value))}
-              aria-label="Edit stakeholder interest"
+              aria-label={t("editInterest")}
             />
           </Field>
-          <Field label="Attitude">
+          <Field label={t("attitude")}>
             <select
               className={select}
               value={value("attitude")}
               onChange={(e) => set("attitude", e.target.value as ChangeFormStakeholder["attitude"])}
-              aria-label="Edit stakeholder attitude"
+              aria-label={t("editAttitude")}
             >
-              <option value="SUPPORTER">Supporter</option>
-              <option value="NEUTRAL">Neutral</option>
-              <option value="RESISTANT">Resistant</option>
+              {ATTITUDES.map((a) => (
+                <option key={a} value={a}>
+                  {enumLabel(te, "attitude", a)}
+                </option>
+              ))}
             </select>
           </Field>
-          <Field label="Linked user">
+          <Field label={t("linkedUser")}>
             <select
               className={select}
               value={value("linkedUserId") ?? ""}
               onChange={(e) => set("linkedUserId", e.target.value || null)}
-              aria-label="Edit stakeholder linked user"
+              aria-label={t("editLinkedUser")}
             >
-              <option value="">Nobody</option>
+              <option value="">{t("nobody")}</option>
               {form.users.map((u) => (
                 <option key={u.id} value={u.id}>
                   {u.name}
@@ -317,7 +329,7 @@ function EditStakeholder({
               checked={value("isExternal")}
               onChange={(e) => set("isExternal", e.target.checked)}
             />{" "}
-            External
+            {t("external")}
           </label>
         </>
       )}
@@ -331,7 +343,7 @@ function EditStakeholder({
             setDraft({});
           }}
         >
-          Add to request
+          {tf("addToRequest")}
         </Button>
       </div>
     </div>
@@ -347,6 +359,8 @@ function RemoveStakeholder({
   removed: Set<string>;
   onAdd: (op: ChangeOp) => void;
 }) {
+  const t = useTranslations("changes.gov");
+  const tf = useTranslations("changes.form");
   const [id, setId] = useState("");
   const gatesOf = (sid: string) => form.activities.filter((a) => a.approverStakeholderId === sid);
   const accountableOf = (sid: string) =>
@@ -358,14 +372,14 @@ function RemoveStakeholder({
   return (
     <div className="space-y-2">
       <div className="flex flex-wrap items-end gap-2">
-        <Field label="Stakeholder to remove">
+        <Field label={t("toRemove")}>
           <select
             className={select}
             value={id}
             onChange={(e) => setId(e.target.value)}
-            aria-label="Stakeholder to remove"
+            aria-label={t("toRemove")}
           >
-            <option value="">Choose...</option>
+            <option value="">{tf("choose")}</option>
             {form.stakeholders
               .filter((s) => !removed.has(s.id))
               .map((s) => (
@@ -383,15 +397,13 @@ function RemoveStakeholder({
             setId("");
           }}
         >
-          Add to request
+          {tf("addToRequest")}
         </Button>
       </div>
       {id && (gatesOf(id).length > 0 || accountableOf(id) > 0) && (
         <p className="text-sm text-amber-900 dark:text-amber-100" data-testid="remove-warning">
-          {gatesOf(id).length > 0 &&
-            `They approve ${gatesOf(id).length} gate${gatesOf(id).length === 1 ? "" : "s"}: choose other approvers in this request. `}
-          {accountableOf(id) > 0 &&
-            `They are Accountable on ${accountableOf(id)} activit${accountableOf(id) === 1 ? "y" : "ies"}: make someone else Accountable in this request.`}
+          {gatesOf(id).length > 0 && t("approvesGates", { n: gatesOf(id).length }) + " "}
+          {accountableOf(id) > 0 && t("isAccountable", { n: accountableOf(id) })}
         </p>
       )}
     </div>
@@ -409,22 +421,26 @@ function ChangeRaci({
   stakeholders: { id: string; name: string }[];
   onAdd: (op: ChangeOp) => void;
 }) {
+  const t = useTranslations("changes.gov");
+  const tf = useTranslations("changes.form");
+  const te = useTranslations("enums");
+  const tc = useTranslations("wizard.common");
   const [act, setAct] = useState("");
   const [who, setWho] = useState("");
-  const [role, setRole] = useState<(typeof ROLES)[number][0] | "NONE">("ACCOUNTABLE");
+  const [role, setRole] = useState<(typeof ROLES)[number] | "NONE">("ACCOUNTABLE");
   const names = new Map(form.stakeholders.map((s) => [s.id, s.name]));
   const current = form.raci.filter((c) => c.activityId === act);
   return (
     <div className="space-y-2">
       <div className="grid gap-2 sm:grid-cols-4">
-        <Field label="Activity" wide>
+        <Field label={t("activity")} wide>
           <select
             className={select}
             value={act}
             onChange={(e) => setAct(e.target.value)}
-            aria-label="RACI activity"
+            aria-label={t("raciActivity")}
           >
-            <option value="">Choose...</option>
+            <option value="">{tf("choose")}</option>
             {targets.map((t) => (
               <option key={t.id} value={t.id}>
                 {t.label}
@@ -432,14 +448,14 @@ function ChangeRaci({
             ))}
           </select>
         </Field>
-        <Field label="Person">
+        <Field label={t("person")}>
           <select
             className={select}
             value={who}
             onChange={(e) => setWho(e.target.value)}
-            aria-label="RACI person"
+            aria-label={t("raciPerson")}
           >
-            <option value="">Choose...</option>
+            <option value="">{tf("choose")}</option>
             {stakeholders.map((s) => (
               <option key={s.id} value={s.id}>
                 {s.name}
@@ -447,26 +463,29 @@ function ChangeRaci({
             ))}
           </select>
         </Field>
-        <Field label="Role">
+        <Field label={t("role")}>
           <select
             className={select}
             value={role}
             onChange={(e) => setRole(e.target.value as typeof role)}
-            aria-label="RACI role"
+            aria-label={t("raciRole")}
           >
-            {ROLES.map(([v, text]) => (
+            {ROLES.map((v) => (
               <option key={v} value={v}>
-                {text}
+                {enumLabel(te, "raciRole", v)}
               </option>
             ))}
-            <option value="NONE">No role</option>
+            <option value="NONE">{t("noRole")}</option>
           </select>
         </Field>
       </div>
       {current.length > 0 && (
         <p className="text-muted-foreground text-sm">
-          Now:{" "}
-          {current.map((c) => `${names.get(c.stakeholderId) ?? "?"} ${LETTER[c.role]}`).join(", ")}
+          {t("now", {
+            list: current
+              .map((c) => `${names.get(c.stakeholderId) ?? "?"} ${LETTER[c.role]}`)
+              .join(tc("listSeparator")),
+          })}
         </p>
       )}
       <Button
@@ -482,7 +501,7 @@ function ChangeRaci({
           setWho("");
         }}
       >
-        Add to request
+        {tf("addToRequest")}
       </Button>
     </div>
   );
@@ -499,19 +518,21 @@ function GateApprover({
   stakeholders: { id: string; name: string }[];
   onAdd: (op: ChangeOp) => void;
 }) {
+  const t = useTranslations("changes.gov");
+  const tf = useTranslations("changes.form");
   const [gate, setGate] = useState("");
   const [who, setWho] = useState("");
   const now = form.activities.find((a) => a.id === gate)?.approverStakeholderId;
   return (
     <div className="flex flex-wrap items-end gap-2">
-      <Field label="Gate">
+      <Field label={t("gate")}>
         <select
           className={select}
           value={gate}
           onChange={(e) => setGate(e.target.value)}
-          aria-label="Gate"
+          aria-label={t("gate")}
         >
-          <option value="">Choose...</option>
+          <option value="">{tf("choose")}</option>
           {gates.map((g) => (
             <option key={g.id} value={g.id}>
               {g.label}
@@ -519,14 +540,14 @@ function GateApprover({
           ))}
         </select>
       </Field>
-      <Field label="New approver">
+      <Field label={t("newApprover")}>
         <select
           className={select}
           value={who}
           onChange={(e) => setWho(e.target.value)}
-          aria-label="New approver"
+          aria-label={t("newApprover")}
         >
-          <option value="">Choose...</option>
+          <option value="">{tf("choose")}</option>
           {stakeholders.map((s) => (
             <option key={s.id} value={s.id}>
               {s.name}
@@ -542,11 +563,11 @@ function GateApprover({
           setWho("");
         }}
       >
-        Add to request
+        {tf("addToRequest")}
       </Button>
       {now && (
         <p className="text-muted-foreground w-full text-sm">
-          Now approved by {form.stakeholders.find((s) => s.id === now)?.name ?? "?"}.
+          {t("nowApprovedBy", { name: form.stakeholders.find((s) => s.id === now)?.name ?? "?" })}
         </p>
       )}
     </div>

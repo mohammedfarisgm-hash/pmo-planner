@@ -21,4 +21,11 @@ export const CONVERTED_FILES = [
   "src/components/risks/**/*.tsx",
   "src/components/comms/**/*.tsx",
   "src/components/gantt/**/*.tsx",
+  // Slice 7d: the project workspace, change control, the template library and admin.
+  "src/app/(app)/projects/[[]projectId]/(workspace)/**/*.tsx",
+  "src/app/(app)/templates/**/*.tsx",
+  "src/app/(app)/admin/**/*.tsx",
+  "src/components/tracking/**/*.tsx",
+  "src/components/change/**/*.tsx",
+  "src/components/templates/**/*.tsx",
 ];

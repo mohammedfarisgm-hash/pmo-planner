@@ -1,7 +1,11 @@
 "use client";
 
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
+import { useLocale, useTranslations } from "next-intl";
+import { useLabeller } from "@/i18n/labeller";
+import { countOf } from "@/lib/exports/lang";
+import { blockerText } from "@/lib/baseline/readiness-text";
 import { compareBaselinesAction, rebaselineAction } from "@/app/(app)/projects/tracking-actions";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
@@ -13,6 +17,7 @@ import { BlockerList } from "./blocker-list";
 import { fmtDateTime, fmtDay } from "./format";
 
 const select = "border-input bg-background h-9 rounded-md border px-2 text-sm";
+const strong = (chunks: ReactNode) => <strong>{chunks}</strong>;
 
 /**
  * Baseline history: every version with its reason, what changed between two versions, and the re-baseline
@@ -30,6 +35,12 @@ export function BaselineHistory({
   canBaseline: boolean;
 }) {
   const router = useRouter();
+  const t = useTranslations("tracking.history");
+  const tt = useTranslations("tracking");
+  const tc = useTranslations("wizard.common");
+  const L = useLabeller();
+  const tag = useLocale();
+  const day = (d: string | null | undefined) => fmtDay(d, tag);
   const [from, setFrom] = useState(baselines[1]?.version ?? baselines[0]?.version ?? 1);
   const [to, setTo] = useState(baselines[0]?.version ?? 1);
   const [delta, setDelta] = useState<BaselineDelta[] | null>(null);
@@ -43,7 +54,7 @@ export function BaselineHistory({
   const compare = async () => {
     setError(null);
     const r = await compareBaselinesAction(projectId, from, to);
-    if (!r.ok || !r.data) setError(r.error ?? "Could not compare those versions.");
+    if (!r.ok || !r.data) setError(r.error ?? t("couldNotCompare"));
     else setDelta(r.data);
   };
 
@@ -60,7 +71,7 @@ export function BaselineHistory({
     const r = await rebaselineAction(projectId, reason, needsAck ? ack : undefined);
     setBusy(false);
     if (!r.ok) {
-      setError(r.error ?? "The new baseline could not be set.");
+      setError(r.error ?? t("couldNotSet"));
       if (r.readiness) setRefused(r.readiness.blockers);
       return;
     }
@@ -69,38 +80,42 @@ export function BaselineHistory({
     router.refresh();
   };
 
-  if (baselines.length === 0)
-    return <p className="text-muted-foreground text-sm">This project has no baseline yet.</p>;
+  if (baselines.length === 0) return <p className="text-muted-foreground text-sm">{t("none")}</p>;
 
   return (
     <div className="space-y-8">
       <section aria-labelledby="versions-h" className="space-y-2">
         <h2 id="versions-h" className="text-lg font-semibold">
-          Baseline versions
+          {t("versions")}
         </h2>
         <ol className="divide-y rounded-md border" data-testid="baseline-versions">
           {baselines.map((b) => (
             <li key={b.version} className="space-y-1 p-3 text-sm" data-version={b.version}>
               <div className="flex flex-wrap items-baseline justify-between gap-2">
                 <span className="font-medium">
-                  Version {b.version}
-                  {b.version === baselines[0].version ? " (current)" : ""}
+                  {b.version === baselines[0].version
+                    ? t("versionCurrent", { n: b.version })
+                    : t("version", { n: b.version })}
                 </span>
                 <span className="text-muted-foreground">
-                  {fmtDateTime(b.createdAt)}
-                  {b.createdByName ? ` by ${b.createdByName}` : ""}
+                  {b.createdByName
+                    ? t("createdBy", { at: fmtDateTime(b.createdAt, tag), name: b.createdByName })
+                    : fmtDateTime(b.createdAt, tag)}
                 </span>
               </div>
               <div>
-                Finish {fmtDay(b.projectedFinish)} ({targetText(b, fmtDay)}), {b.activityCount}{" "}
-                activities.
+                {t("finishLine", {
+                  finish: day(b.projectedFinish),
+                  target: targetText(b, day, L),
+                  n: b.activityCount,
+                })}
               </div>
               {b.reason ? (
                 <div data-testid="baseline-reason">
-                  <span className="font-medium">Reason:</span> {b.reason}
+                  <span className="font-medium">{t("reason")}</span> {b.reason}
                 </div>
               ) : (
-                b.version === 1 && <div className="text-muted-foreground">The first baseline.</div>
+                b.version === 1 && <div className="text-muted-foreground">{t("first")}</div>
               )}
               {b.acknowledgement && (
                 <div
@@ -108,11 +123,9 @@ export function BaselineHistory({
                   data-testid="baseline-acknowledgement"
                 >
                   <span className="font-medium">
-                    {b.event
-                      ? "Approved with the preparation short of the event by"
-                      : "Approved with the finish date missed by"}{" "}
-                    {b.acknowledgement.shortfallDays} working day
-                    {b.acknowledgement.shortfallDays === 1 ? "" : "s"}:
+                    {t(b.event ? "ackEvent" : "ackFinish", {
+                      days: countOf(L, b.acknowledgement.shortfallDays, "working day"),
+                    })}
                   </span>{" "}
                   {b.acknowledgement.reason}
                 </div>
@@ -125,11 +138,11 @@ export function BaselineHistory({
       {baselines.length > 1 && (
         <section aria-labelledby="compare-h" className="space-y-2">
           <h2 id="compare-h" className="text-lg font-semibold">
-            Compare versions
+            {t("compare")}
           </h2>
           <div className="flex flex-wrap items-end gap-2">
             <label className="space-y-1 text-sm">
-              <span className="block font-medium">From</span>
+              <span className="block font-medium">{t("from")}</span>
               <select
                 className={select}
                 value={from}
@@ -137,17 +150,17 @@ export function BaselineHistory({
               >
                 {baselines.map((b) => (
                   <option key={b.version} value={b.version}>
-                    Version {b.version}
+                    {t("version", { n: b.version })}
                   </option>
                 ))}
               </select>
             </label>
             <label className="space-y-1 text-sm">
-              <span className="block font-medium">To</span>
+              <span className="block font-medium">{t("to")}</span>
               <select className={select} value={to} onChange={(e) => setTo(Number(e.target.value))}>
                 {baselines.map((b) => (
                   <option key={b.version} value={b.version}>
-                    Version {b.version}
+                    {t("version", { n: b.version })}
                   </option>
                 ))}
               </select>
@@ -158,52 +171,59 @@ export function BaselineHistory({
               onClick={() => void compare()}
               disabled={from === to}
             >
-              Compare
+              {t("compareButton")}
             </Button>
           </div>
           {delta &&
             (delta.length === 0 ? (
-              <p className="text-sm">No activity dates differ between these versions.</p>
+              <p className="text-sm">{t("noDiff")}</p>
             ) : (
               <div className="overflow-x-auto rounded-md border">
                 <table className="w-full text-sm" data-testid="baseline-delta">
-                  <caption className="sr-only">Activities that differ between versions</caption>
-                  <thead className="bg-muted text-left">
+                  <caption className="sr-only">{t("captionDelta")}</caption>
+                  <thead className="bg-muted text-start">
                     <tr>
                       <th scope="col" className="p-2">
-                        Activity
+                        {t("activity")}
                       </th>
                       <th scope="col" className="p-2">
-                        Version {from}
+                        {t("version", { n: from })}
                       </th>
                       <th scope="col" className="p-2">
-                        Version {to}
+                        {t("version", { n: to })}
                       </th>
                     </tr>
                   </thead>
                   <tbody>
                     {delta.slice(0, 60).map((d) => (
                       <tr key={d.id} className="border-t">
-                        <th scope="row" className="p-2 text-left font-normal">
-                          <span className="text-muted-foreground mr-1 tabular-nums">
+                        <th scope="row" className="p-2 text-start font-normal">
+                          <span className="text-muted-foreground me-1 tabular-nums">
                             {d.wbsCode}
                           </span>
                           {d.name}
                         </th>
                         <td className="p-2 whitespace-nowrap">
                           {d.before
-                            ? `${fmtDay(d.before.start)} to ${fmtDay(d.before.finish)}`
-                            : "not in this version"}
+                            ? tt("range", {
+                                start: day(d.before.start),
+                                finish: day(d.before.finish),
+                              })
+                            : t("notInVersion")}
                         </td>
                         <td className="p-2 whitespace-nowrap">
                           {d.after
-                            ? `${fmtDay(d.after.start)} to ${fmtDay(d.after.finish)}`
-                            : "removed"}
+                            ? tt("range", {
+                                start: day(d.after.start),
+                                finish: day(d.after.finish),
+                              })
+                            : t("removed")}
                           {d.before && d.after && d.finishShiftCalendarDays !== 0 && (
                             <span className="text-muted-foreground">
                               {" "}
-                              ({d.finishShiftCalendarDays > 0 ? "+" : ""}
-                              {d.finishShiftCalendarDays} days)
+                              {t("shiftDays", {
+                                shift: `${d.finishShiftCalendarDays > 0 ? "+" : ""}${d.finishShiftCalendarDays}`,
+                              })}
                             </span>
                           )}
                         </td>
@@ -223,27 +243,27 @@ export function BaselineHistory({
           data-testid="rebaseline-panel"
         >
           <h2 id="rebaseline-h" className="text-lg font-semibold">
-            Set a new baseline
+            {t("newBaseline")}
           </h2>
           <p className="text-muted-foreground text-sm">
-            A new baseline records the plan as it is accepted now (version{" "}
-            {baselines[0].version + 1}). Earlier versions are kept exactly as they were. You must
-            say why.
+            {t("newIntro", { n: baselines[0].version + 1 })}
           </p>
           {blockers.length > 0 && (
             <div className="space-y-2" role="alert">
-              <p className="text-sm font-medium">Fix these first:</p>
+              <p className="text-sm font-medium">{t("fixFirst")}</p>
               <BlockerList projectId={projectId} blockers={blockers} wizard={false} />
             </div>
           )}
           {needsAck && (
             <div className="space-y-2 rounded border border-amber-300 p-3">
               <p className="text-sm">
-                <strong>The finish date is missed.</strong> {readiness!.missedFinish!.message} Say
-                why this is acceptable.
+                {t.rich("missed", {
+                  message: blockerText(readiness!.missedFinish!, L),
+                  b: strong,
+                })}
               </p>
               <label className="block space-y-1 text-sm">
-                <span className="block font-medium">Why is the missed finish acceptable?</span>
+                <span className="block font-medium">{t("whyMissed")}</span>
                 <Textarea
                   value={ack}
                   onChange={(e) => setAck(e.target.value)}
@@ -254,13 +274,13 @@ export function BaselineHistory({
             </div>
           )}
           <label className="block space-y-1 text-sm">
-            <span className="block font-medium">Reason for the new baseline</span>
+            <span className="block font-medium">{t("reasonLabel")}</span>
             <Textarea
               value={reason}
               onChange={(e) => setReason(e.target.value)}
               rows={3}
               maxLength={2000}
-              placeholder="For example: the sponsor approved moving the venue date."
+              placeholder={t("reasonPlaceholder")}
             />
           </label>
           {error && (
@@ -271,12 +291,12 @@ export function BaselineHistory({
           )}
           {confirming ? (
             <div className="flex flex-wrap items-center gap-2 text-sm" role="alert">
-              This creates version {baselines[0].version + 1}. Continue?
+              {t("confirm", { n: baselines[0].version + 1 })}
               <Button type="button" onClick={() => void submit()} disabled={busy}>
-                Yes, set the new baseline
+                {t("yes")}
               </Button>
               <Button type="button" variant="outline" onClick={() => setConfirming(false)}>
-                Cancel
+                {tc("cancel")}
               </Button>
             </div>
           ) : (
@@ -286,7 +306,7 @@ export function BaselineHistory({
               onClick={() => setConfirming(true)}
               data-testid="rebaseline-button"
             >
-              Set new baseline
+              {t("setNew")}
             </Button>
           )}
         </section>

@@ -37,3 +37,28 @@ export async function gotoReady(page: Page, url: string): Promise<void> {
  * test gives up. An assertion that uses it returns the moment it is true: this is a bound on failure, not a delay.
  */
 export const SERVER_ROUND_TRIP = 30_000;
+
+/**
+ * Waits until the page shows the theme the test asked for (`localStorage.theme`) and no colour transition is still
+ * running. axe measures colours: on a cold load the `dark` class can arrive a few milliseconds after the first paint, and
+ * buttons then fade to their dark colours for 150 ms; a colour caught in the middle of that fade fails the contrast rule
+ * for a reason that is not a defect of the page (found by a probe, Phase 10 slice 7d). A condition, not a delay.
+ */
+export async function themeSettled(page: Page): Promise<void> {
+  await expect
+    .poll(
+      () =>
+        page.evaluate(() => {
+          const want = localStorage.getItem("theme");
+          const dark = document.documentElement.classList.contains("dark");
+          if ((want === "dark" || want === "light") && (want === "dark") !== dark)
+            return "the theme is not applied yet";
+          const running = document
+            .getAnimations()
+            .filter((a) => a instanceof CSSTransition && a.playState === "running").length;
+          return running > 0 ? `${running} transitions are running` : "settled";
+        }),
+      { message: "waiting for the theme and its colour transitions to settle" }
+    )
+    .toBe("settled");
+}

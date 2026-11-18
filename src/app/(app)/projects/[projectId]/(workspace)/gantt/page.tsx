@@ -1,4 +1,5 @@
 import { notFound } from "next/navigation";
+import { getTranslations } from "next-intl/server";
 import { requireActor } from "@/lib/auth/session";
 import { ForbiddenError } from "@/lib/auth/permissions";
 import { loadTracking } from "@/server/tracking";
@@ -10,11 +11,11 @@ export default async function GanttPage({ params }: { params: Promise<{ projectI
     if (e instanceof ForbiddenError) notFound();
     throw e;
   });
-  if (!view.ready)
+  if (!view.ready) {
+    const t = await getTranslations("workspace");
     return (
-      <p className="text-muted-foreground text-sm">
-        {view.notReadyReason ?? "There is no schedule to show yet."}
-      </p>
+      <p className="text-muted-foreground text-sm">{view.notReadyReason ?? t("noSchedule")}</p>
     );
+  }
   return <ProjectGantt projectId={projectId} view={view} />;
 }

@@ -2,6 +2,9 @@
 
 import { useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
+import { useLocale, useTranslations } from "next-intl";
+import { enumLabel } from "@/i18n/enum-label";
+import { localeOfTag } from "@/i18n/config";
 import { previewChangeAction, raiseChangeAction } from "@/app/(app)/projects/change-actions";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -37,6 +40,16 @@ export function ChangeRequestForm({
   const [reason, setReason] = useState("");
   const [ops, setOps] = useState<ChangeOp[]>([]);
   const [builder, setBuilder] = useState<Builder>("add");
+  const t = useTranslations("changes.form");
+  const te = useTranslations("enums");
+  const tc = useTranslations("wizard.common");
+  // English keeps the role word it always showed here (the enum value in lower case); another language uses its own word.
+  const english = localeOfTag(useLocale()) === "en";
+  const eventLabel = view.event
+    ? view.event.label === "event"
+      ? t("eventLabel")
+      : t("deadlineLabel")
+    : t("eventLabel");
   const [counter, setCounter] = useState(1);
   const [impact, setImpact] = useState<ChangeImpact | null>(null);
   const [busy, setBusy] = useState(false);
@@ -67,7 +80,7 @@ export function ChangeRequestForm({
   /** Activities a link can use: real work (not group rows), plus what this request has added so far. */
   const linkable: Choice[] = [
     ...view.activities.filter((a) => a.isLeaf).map((a) => ({ id: a.id, label: label(a) })),
-    ...added.map((a) => ({ id: a.id, label: `${a.name} (new)` })),
+    ...added.map((a) => ({ id: a.id, label: t("newTag", { name: a.name }) })),
   ];
   const parents = view.activities.filter(
     (a) => a.workstreamId === workstreamId && a.canHaveChildren && !a.isLeaf
@@ -77,11 +90,14 @@ export function ChangeRequestForm({
       key: `${a.id}|${d.predecessorId}`,
       successorId: a.id,
       predecessorId: d.predecessorId,
-      text: `${label(a)} waits for ${byId.get(d.predecessorId) ? label(byId.get(d.predecessorId)!) : "?"}`,
+      text: t("linkText", {
+        succ: label(a),
+        pred: byId.get(d.predecessorId) ? label(byId.get(d.predecessorId)!) : "?",
+      }),
     }))
   );
   const nameOf = (id: string) =>
-    byId.get(id)?.name ?? added.find((a) => a.id === id)?.name ?? "an activity";
+    byId.get(id)?.name ?? added.find((a) => a.id === id)?.name ?? t("anActivity");
 
   const stName = (id: string) =>
     view.stakeholders.find((x) => x.id === id)?.name ??
@@ -89,29 +105,67 @@ export function ChangeRequestForm({
       const added = ops.find((o) => o.op === "ADD_STAKEHOLDER" && o.id === id);
       return added && added.op === "ADD_STAKEHOLDER" ? added.name : undefined;
     })() ??
-    "a stakeholder";
+    t("aStakeholder");
   const describe = (o: ChangeOp) => {
     switch (o.op) {
       case "ADD_ACTIVITY":
-        return `Add ${o.isGate ? "gate" : o.isMilestone ? "milestone" : "activity"} "${o.name}"${o.isMilestone || o.isGate ? "" : ` (${o.duration} working days)`}${o.dependencies.length ? `, after ${nameOf(o.dependencies[0].predecessorId)}` : ""}`;
+        return (
+          (o.isGate
+            ? t("opAddGate", { name: o.name })
+            : o.isMilestone
+              ? t("opAddMilestone", { name: o.name })
+              : t("opAddTask", { name: o.name, n: o.duration })) +
+          (o.dependencies.length
+            ? tc("listSeparator") + t("opAfter", { name: nameOf(o.dependencies[0].predecessorId) })
+            : "")
+        );
       case "REMOVE_ACTIVITY":
-        return `Remove "${nameOf(o.activityId)}"`;
+        return t("opRemove", { name: nameOf(o.activityId) });
       case "SET_DEPENDENCY":
-        return `"${nameOf(o.successorId)}" waits for "${nameOf(o.predecessorId)}" (${o.type}${o.lagDays ? `, ${o.lagDays > 0 ? "+" : ""}${o.lagDays}d` : ""})`;
+        return o.lagDays
+          ? t("opLinkLag", {
+              succ: nameOf(o.successorId),
+              pred: nameOf(o.predecessorId),
+              type: o.type,
+              lag: `${o.lagDays > 0 ? "+" : ""}${o.lagDays}`,
+            })
+          : t("opLink", {
+              succ: nameOf(o.successorId),
+              pred: nameOf(o.predecessorId),
+              type: o.type,
+            });
       case "REMOVE_DEPENDENCY":
-        return `"${nameOf(o.successorId)}" no longer waits for "${nameOf(o.predecessorId)}"`;
+        return t("opUnlink", { succ: nameOf(o.successorId), pred: nameOf(o.predecessorId) });
       case "ADD_STAKEHOLDER":
-        return `Add stakeholder "${o.name}"`;
+        return t("opAddStakeholder", { name: o.name });
       case "UPDATE_STAKEHOLDER":
-        return `Edit stakeholder "${stName(o.stakeholderId)}" (${Object.keys(o.changes).join(", ")})`;
+        return t("opEditStakeholder", {
+          name: stName(o.stakeholderId),
+          fields: Object.keys(o.changes).join(", "),
+        });
       case "REMOVE_STAKEHOLDER":
-        return `Remove stakeholder "${stName(o.stakeholderId)}"`;
+        return t("opRemoveStakeholder", { name: stName(o.stakeholderId) });
       case "SET_RACI":
-        return `RACI: ${stName(o.stakeholderId)} ${o.role ? `becomes ${o.role.toLowerCase()}` : "has no role"} on "${nameOf(o.activityId)}"`;
+        return o.role
+          ? t("opRaciSet", {
+              who: stName(o.stakeholderId),
+              role: english ? o.role.toLowerCase() : enumLabel(te, "raciRole", o.role),
+              activity: nameOf(o.activityId),
+            })
+          : t("opRaciClear", { who: stName(o.stakeholderId), activity: nameOf(o.activityId) });
       case "SET_GATE_APPROVER":
-        return `Gate "${nameOf(o.activityId)}" approved by ${stName(o.stakeholderId)}`;
+        return t("opApprover", {
+          activity: nameOf(o.activityId),
+          who: stName(o.stakeholderId),
+        });
       case "SET_EVENT_DATES":
-        return `Move the ${view.event?.label ?? "event"} to ${o.eventStartDate}${o.eventFinishDate !== o.eventStartDate ? ` - ${o.eventFinishDate}` : ""}`;
+        return o.eventFinishDate !== o.eventStartDate
+          ? t("opEventRange", {
+              label: eventLabel,
+              start: o.eventStartDate,
+              finish: o.eventFinishDate,
+            })
+          : t("opEvent", { label: eventLabel, start: o.eventStartDate });
     }
   };
 
@@ -123,7 +177,7 @@ export function ChangeRequestForm({
   };
 
   const addActivity = () => {
-    if (!name.trim()) return setError("Name the new activity.");
+    if (!name.trim()) return setError(t("nameIt"));
     const milestone = kind !== "task";
     push({
       op: "ADD_ACTIVITY",
@@ -167,7 +221,7 @@ export function ChangeRequestForm({
     setBusy(false);
     if (!r.ok || !r.data) {
       setImpact(null);
-      setError(r.error ?? "Could not work out the impact.");
+      setError(r.error ?? t("couldNotImpact"));
     } else setImpact(r.data);
   };
 
@@ -176,7 +230,7 @@ export function ChangeRequestForm({
     setError(null);
     const r = await raiseChangeAction(view.projectId, { title, reason, operations: ops });
     setBusy(false);
-    if (!r.ok) return setError(r.error ?? "The request could not be raised.");
+    if (!r.ok) return setError(r.error ?? t("couldNotRaise"));
     setTitle("");
     setReason("");
     setOps([]);
@@ -194,43 +248,43 @@ export function ChangeRequestForm({
       data-testid="change-form"
     >
       <h2 id="raise-h" className="text-lg font-semibold">
-        Raise a change request
+        {t("title")}
       </h2>
       <div className="grid gap-3 sm:grid-cols-2">
         <label className="space-y-1 text-sm">
-          <span className="block font-medium">Title</span>
+          <span className="block font-medium">{t("requestTitle")}</span>
           <Input
             value={title}
             onChange={(e) => setTitle(e.target.value)}
-            aria-label="Request title"
+            aria-label={t("requestTitleLabel")}
           />
         </label>
         <label className="space-y-1 text-sm sm:col-span-2">
-          <span className="block font-medium">Why is this change needed?</span>
+          <span className="block font-medium">{t("why")}</span>
           <Textarea
             value={reason}
             onChange={(e) => setReason(e.target.value)}
             rows={2}
-            aria-label="Why the change is needed"
+            aria-label={t("whyLabel")}
           />
         </label>
       </div>
 
       <fieldset className="space-y-3 rounded border p-3">
-        <legend className="px-1 text-sm font-medium">The changes</legend>
-        <div className="flex flex-wrap gap-2" role="tablist" aria-label="Kind of change">
+        <legend className="px-1 text-sm font-medium">{t("theChanges")}</legend>
+        <div className="flex flex-wrap gap-2" role="tablist" aria-label={t("kindLabel")}>
           {(
             [
-              ["add", "Add an activity"],
-              ["remove", "Remove an activity"],
-              ["link", "Add or change a link"],
-              ["unlink", "Remove a link"],
-              ["st-add", "Add a stakeholder"],
-              ["st-edit", "Edit a stakeholder"],
-              ["st-remove", "Remove a stakeholder"],
-              ["raci", "Change a RACI role"],
-              ["approver", "Change a gate approver"],
-              ...(view.event ? ([["event", `Move the ${view.event.label}`]] as const) : []),
+              ["add", t("tabs.add")],
+              ["remove", t("tabs.remove")],
+              ["link", t("tabs.link")],
+              ["unlink", t("tabs.unlink")],
+              ["st-add", t("tabs.st-add")],
+              ["st-edit", t("tabs.st-edit")],
+              ["st-remove", t("tabs.st-remove")],
+              ["raci", t("tabs.raci")],
+              ["approver", t("tabs.approver")],
+              ...(view.event ? ([["event", t("tabEvent", { label: eventLabel })]] as const) : []),
             ] as const
           ).map(([k, text]) => (
             <Button
@@ -250,28 +304,28 @@ export function ChangeRequestForm({
         {builder === "add" && (
           <div className="grid gap-2 sm:grid-cols-3">
             <label className="space-y-1 text-sm sm:col-span-2">
-              <span className="block font-medium">Name</span>
+              <span className="block font-medium">{t("name")}</span>
               <Input
                 value={name}
                 onChange={(e) => setName(e.target.value)}
-                aria-label="New activity name"
+                aria-label={t("nameLabel")}
               />
             </label>
             <label className="space-y-1 text-sm">
-              <span className="block font-medium">Type</span>
+              <span className="block font-medium">{t("type")}</span>
               <select
                 className={select}
                 value={kind}
                 onChange={(e) => setKind(e.target.value as Kind)}
-                aria-label="New activity type"
+                aria-label={t("typeLabel")}
               >
-                <option value="task">Task</option>
-                <option value="milestone">Milestone</option>
-                <option value="gate">Approval gate</option>
+                <option value="task">{t("typeTask")}</option>
+                <option value="milestone">{t("typeMilestone")}</option>
+                <option value="gate">{t("typeGate")}</option>
               </select>
             </label>
             <label className="space-y-1 text-sm">
-              <span className="block font-medium">Workstream</span>
+              <span className="block font-medium">{t("workstream")}</span>
               <select
                 className={select}
                 value={workstreamId}
@@ -279,7 +333,7 @@ export function ChangeRequestForm({
                   setWorkstreamId(e.target.value);
                   setParentId("");
                 }}
-                aria-label="New activity workstream"
+                aria-label={t("workstreamLabel")}
               >
                 {view.workstreams.map((w) => (
                   <option key={w.id} value={w.id}>
@@ -289,14 +343,14 @@ export function ChangeRequestForm({
               </select>
             </label>
             <label className="space-y-1 text-sm">
-              <span className="block font-medium">Inside</span>
+              <span className="block font-medium">{t("inside")}</span>
               <select
                 className={select}
                 value={parentId}
                 onChange={(e) => setParentId(e.target.value)}
-                aria-label="New activity parent"
+                aria-label={t("insideLabel")}
               >
-                <option value="">Top level of the workstream</option>
+                <option value="">{t("topLevel")}</option>
                 {parents.map((p) => (
                   <option key={p.id} value={p.id}>
                     {label(p)}
@@ -306,35 +360,35 @@ export function ChangeRequestForm({
             </label>
             {kind === "task" && (
               <label className="space-y-1 text-sm">
-                <span className="block font-medium">Working days</span>
+                <span className="block font-medium">{t("workingDays")}</span>
                 <Input
                   type="number"
                   min={1}
                   max={2000}
                   value={duration}
                   onChange={(e) => setDuration(Number(e.target.value))}
-                  aria-label="New activity working days"
+                  aria-label={t("workingDaysLabel")}
                 />
               </label>
             )}
             <label className="space-y-1 text-sm">
-              <span className="block font-medium">Owner role (optional)</span>
+              <span className="block font-medium">{t("ownerRole")}</span>
               <Input
                 value={ownerRole}
                 onChange={(e) => setOwnerRole(e.target.value)}
-                aria-label="New activity owner role"
+                aria-label={t("ownerRoleLabel")}
               />
             </label>
             {kind === "gate" && (
               <label className="space-y-1 text-sm">
-                <span className="block font-medium">Approver</span>
+                <span className="block font-medium">{t("approver")}</span>
                 <select
                   className={select}
                   value={approver}
                   onChange={(e) => setApprover(e.target.value)}
-                  aria-label="New gate approver"
+                  aria-label={t("approverLabel")}
                 >
-                  <option value="">Suggest one</option>
+                  <option value="">{t("suggestOne")}</option>
                   {view.stakeholders.map((s) => (
                     <option key={s.id} value={s.id}>
                       {s.name}
@@ -344,14 +398,14 @@ export function ChangeRequestForm({
               </label>
             )}
             <label className="space-y-1 text-sm">
-              <span className="block font-medium">Starts after</span>
+              <span className="block font-medium">{t("startsAfter")}</span>
               <select
                 className={select}
                 value={predId}
                 onChange={(e) => setPredId(e.target.value)}
-                aria-label="New activity starts after"
+                aria-label={t("startsAfterLabel")}
               >
-                <option value="">Nothing</option>
+                <option value="">{t("nothing")}</option>
                 {linkable.map((c) => (
                   <option key={c.id} value={c.id}>
                     {c.label}
@@ -361,7 +415,7 @@ export function ChangeRequestForm({
             </label>
             <div className="flex items-end">
               <Button type="button" onClick={addActivity}>
-                Add to request
+                {t("addToRequest")}
               </Button>
             </div>
           </div>
@@ -370,14 +424,14 @@ export function ChangeRequestForm({
         {builder === "remove" && (
           <div className="flex flex-wrap items-end gap-2">
             <label className="min-w-64 flex-1 space-y-1 text-sm">
-              <span className="block font-medium">Activity to remove</span>
+              <span className="block font-medium">{t("toRemove")}</span>
               <select
                 className={select}
                 value={removeId}
                 onChange={(e) => setRemoveId(e.target.value)}
-                aria-label="Activity to remove"
+                aria-label={t("toRemove")}
               >
-                <option value="">Choose...</option>
+                <option value="">{t("choose")}</option>
                 {view.activities.map((a) => (
                   <option key={a.id} value={a.id} disabled={!!a.removeBlockedReason}>
                     {label(a)}
@@ -394,7 +448,7 @@ export function ChangeRequestForm({
                 setRemoveId("");
               }}
             >
-              Add to request
+              {t("addToRequest")}
             </Button>
           </div>
         )}
@@ -402,14 +456,14 @@ export function ChangeRequestForm({
         {builder === "link" && (
           <div className="grid gap-2 sm:grid-cols-4">
             <label className="space-y-1 text-sm sm:col-span-2">
-              <span className="block font-medium">This activity</span>
+              <span className="block font-medium">{t("thisActivity")}</span>
               <select
                 className={select}
                 value={succ}
                 onChange={(e) => setSucc(e.target.value)}
-                aria-label="Link: this activity"
+                aria-label={t("thisActivityLabel")}
               >
-                <option value="">Choose...</option>
+                <option value="">{t("choose")}</option>
                 {linkable.map((c) => (
                   <option key={c.id} value={c.id}>
                     {c.label}
@@ -418,14 +472,14 @@ export function ChangeRequestForm({
               </select>
             </label>
             <label className="space-y-1 text-sm sm:col-span-2">
-              <span className="block font-medium">waits for</span>
+              <span className="block font-medium">{t("waitsFor")}</span>
               <select
                 className={select}
                 value={pred}
                 onChange={(e) => setPred(e.target.value)}
-                aria-label="Link: waits for"
+                aria-label={t("waitsForLabel")}
               >
-                <option value="">Choose...</option>
+                <option value="">{t("choose")}</option>
                 {linkable
                   .filter((c) => c.id !== succ)
                   .map((c) => (
@@ -436,26 +490,27 @@ export function ChangeRequestForm({
               </select>
             </label>
             <label className="space-y-1 text-sm">
-              <span className="block font-medium">Link type</span>
+              <span className="block font-medium">{t("linkType")}</span>
               <select
                 className={select}
                 value={linkType}
                 onChange={(e) => setLinkType(e.target.value as typeof linkType)}
-                aria-label="Link type"
+                aria-label={t("linkType")}
               >
-                <option value="FS">Finish to start</option>
-                <option value="SS">Start to start</option>
-                <option value="FF">Finish to finish</option>
-                <option value="SF">Start to finish</option>
+                {(["FS", "SS", "FF", "SF"] as const).map((type) => (
+                  <option key={type} value={type}>
+                    {enumLabel(te, "dependencyType", type)}
+                  </option>
+                ))}
               </select>
             </label>
             <label className="space-y-1 text-sm">
-              <span className="block font-medium">Lag (working days)</span>
+              <span className="block font-medium">{t("lag")}</span>
               <Input
                 type="number"
                 value={lag}
                 onChange={(e) => setLag(Math.trunc(Number(e.target.value)))}
-                aria-label="Link lag"
+                aria-label={t("lagLabel")}
               />
             </label>
             <div className="flex items-end">
@@ -474,7 +529,7 @@ export function ChangeRequestForm({
                   setPred("");
                 }}
               >
-                Add to request
+                {t("addToRequest")}
               </Button>
             </div>
           </div>
@@ -491,21 +546,21 @@ export function ChangeRequestForm({
         {builder === "event" && view.event && (
           <div className="flex flex-wrap items-end gap-2" data-testid="event-builder">
             <label className="space-y-1 text-sm">
-              <span className="block font-medium">New start</span>
+              <span className="block font-medium">{t("newStart")}</span>
               <Input
                 type="date"
                 value={eventStart}
                 onChange={(e) => setEventStart(e.target.value)}
-                aria-label="New event start"
+                aria-label={t("newStartLabel")}
               />
             </label>
             <label className="space-y-1 text-sm">
-              <span className="block font-medium">New finish</span>
+              <span className="block font-medium">{t("newFinish")}</span>
               <Input
                 type="date"
                 value={eventFinish}
                 onChange={(e) => setEventFinish(e.target.value)}
-                aria-label="New event finish"
+                aria-label={t("newFinishLabel")}
               />
             </label>
             <Button
@@ -521,13 +576,12 @@ export function ChangeRequestForm({
                 });
               }}
             >
-              Add to the request
+              {t("addToTheRequest")}
             </Button>
             <p className="text-muted-foreground w-full text-xs">
-              Currently {view.event.start}
-              {view.event.finish !== view.event.start ? ` - ${view.event.finish}` : ""}. The days of
-              the event become activities, held to their days, and the finish is worked out again.
-              The impact is shown before you raise the request.
+              {view.event.finish !== view.event.start
+                ? t("currentlyRange", { start: view.event.start, finish: view.event.finish })
+                : t("currentlyOne", { start: view.event.start })}
             </p>
           </div>
         )}
@@ -535,14 +589,14 @@ export function ChangeRequestForm({
         {builder === "unlink" && (
           <div className="flex flex-wrap items-end gap-2">
             <label className="min-w-64 flex-1 space-y-1 text-sm">
-              <span className="block font-medium">Link to remove</span>
+              <span className="block font-medium">{t("linkToRemove")}</span>
               <select
                 className={select}
                 value={unlink}
                 onChange={(e) => setUnlink(e.target.value)}
-                aria-label="Link to remove"
+                aria-label={t("linkToRemove")}
               >
-                <option value="">Choose...</option>
+                <option value="">{t("choose")}</option>
                 {links.map((l) => (
                   <option key={l.key} value={l.key}>
                     {l.text}
@@ -559,17 +613,13 @@ export function ChangeRequestForm({
                 setUnlink("");
               }}
             >
-              Add to request
+              {t("addToRequest")}
             </Button>
           </div>
         )}
 
         {ops.length > 0 && (
-          <ol
-            className="space-y-1 text-sm"
-            aria-label="Changes in this request"
-            data-testid="change-ops"
-          >
+          <ol className="space-y-1 text-sm" aria-label={t("opsLabel")} data-testid="change-ops">
             {ops.map((o, i) => (
               <li key={i} className="flex items-center justify-between gap-2 rounded border p-2">
                 <span>
@@ -580,9 +630,9 @@ export function ChangeRequestForm({
                   variant="ghost"
                   size="sm"
                   onClick={() => dropOp(i)}
-                  aria-label={`Remove change ${i + 1}`}
+                  aria-label={t("removeChange", { n: i + 1 })}
                 >
-                  Remove
+                  {t("remove")}
                 </Button>
               </li>
             ))}
@@ -597,10 +647,10 @@ export function ChangeRequestForm({
           disabled={busy || ops.length === 0}
           onClick={preview}
         >
-          Show the impact
+          {t("showImpact")}
         </Button>
         <Button type="button" disabled={busy || !ready} onClick={raise}>
-          Raise the request
+          {t("raise")}
         </Button>
       </div>
       {error && (
@@ -614,7 +664,7 @@ export function ChangeRequestForm({
       )}
       {impact && (
         <div className="space-y-2" data-testid="change-preview">
-          <h3 className="font-medium">Impact if approved now</h3>
+          <h3 className="font-medium">{t("impactNow")}</h3>
           <ImpactView impact={impact} />
         </div>
       )}

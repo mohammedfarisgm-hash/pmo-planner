@@ -1,7 +1,9 @@
 import { notFound } from "next/navigation";
+import { getTranslations } from "next-intl/server";
+import { enumLabel } from "@/i18n/enum-label";
 import { requireActor } from "@/lib/auth/session";
 import { hasOrgPermission } from "@/lib/auth/permissions";
-import { ORG_ROLE_LABELS, labelOf } from "@/lib/labels";
+
 import { listOrgUsers } from "@/server/accounts";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -15,16 +17,19 @@ export default async function AdminUsersPage() {
   if (!hasOrgPermission(actor.role, "org:manage_users")) notFound();
   const members = await listOrgUsers(actor);
   const locked = await lockedUntil(members.map((m) => m.user.email));
+  const t = await getTranslations("admin.users");
+  const ta = await getTranslations("admin");
+  const te = await getTranslations("enums");
   return (
     <section className="space-y-8">
-      <h1 className="text-2xl font-semibold">Users</h1>
+      <h1 className="text-2xl font-semibold">{t("title")}</h1>
       <table className="w-full text-sm">
         <thead>
-          <tr className="text-left">
-            <th className="py-2">Name</th>
-            <th>Email</th>
-            <th>Role</th>
-            <th>Sign-in</th>
+          <tr className="text-start">
+            <th className="py-2">{t("name")}</th>
+            <th>{t("email")}</th>
+            <th>{t("role")}</th>
+            <th>{t("signIn")}</th>
           </tr>
         </thead>
         <tbody>
@@ -38,17 +43,17 @@ export default async function AdminUsersPage() {
                   <select
                     name="role"
                     defaultValue={m.role}
-                    aria-label={`Role of ${m.user.name}`}
+                    aria-label={t("roleOf", { name: m.user.name })}
                     className="rounded border px-2 py-1"
                   >
                     {ROLES.map((r) => (
                       <option key={r} value={r}>
-                        {labelOf(ORG_ROLE_LABELS, r)}
+                        {enumLabel(te, "orgRole", r)}
                       </option>
                     ))}
                   </select>
                   <Button type="submit" size="sm" variant="outline">
-                    Save
+                    {ta("save")}
                   </Button>
                 </form>
               </td>
@@ -57,14 +62,14 @@ export default async function AdminUsersPage() {
                   <form action={unlockUserAction} className="flex items-center gap-2">
                     <input type="hidden" name="userId" value={m.user.id} />
                     <span className="text-destructive text-xs" data-testid="locked-badge">
-                      Locked after too many failed attempts
+                      {t("locked")}
                     </span>
                     <Button type="submit" size="sm" variant="outline">
-                      Unlock
+                      {t("unlock")}
                     </Button>
                   </form>
                 ) : (
-                  <span className="text-muted-foreground text-xs">OK</span>
+                  <span className="text-muted-foreground text-xs">{t("ok")}</span>
                 )}
               </td>
             </tr>
@@ -72,23 +77,23 @@ export default async function AdminUsersPage() {
         </tbody>
       </table>
       <form action={createUserAction} className="grid max-w-md gap-3">
-        <h2 className="font-medium">Add user</h2>
-        <Input name="name" placeholder="Name" required />
-        <Input name="email" type="email" placeholder="Email" required />
-        <Input name="password" type="password" placeholder="Temporary password (min 8)" required />
+        <h2 className="font-medium">{t("add")}</h2>
+        <Input name="name" placeholder={t("name")} required />
+        <Input name="email" type="email" placeholder={t("email")} required />
+        <Input name="password" type="password" placeholder={t("passwordPlaceholder")} required />
         <select
           name="role"
-          aria-label="Role of the new user"
+          aria-label={t("roleOfNew")}
           className="rounded border px-2 py-2"
           defaultValue="TEAM_MEMBER"
         >
           {ROLES.map((r) => (
             <option key={r} value={r}>
-              {labelOf(ORG_ROLE_LABELS, r)}
+              {enumLabel(te, "orgRole", r)}
             </option>
           ))}
         </select>
-        <Button type="submit">Create user</Button>
+        <Button type="submit">{t("create")}</Button>
       </form>
     </section>
   );

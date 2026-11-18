@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { renderToStaticMarkup } from "react-dom/server";
+import { renderIn, textOf } from "../../helpers/intl";
 import { ImpactView } from "@/components/change/impact-view";
 import { changeImpactSchema, type ChangeImpact } from "@/lib/change/impact";
 import { syncExecutionActivities } from "@/lib/plan/execution";
@@ -169,7 +169,7 @@ describe("the change-impact view for a fixed event", () => {
     blockers: [],
     missedFinish: null,
   });
-  const html = (i: ChangeImpact) => renderToStaticMarkup(<ImpactView impact={i} />);
+  const html = (i: ChangeImpact) => renderIn("en", <ImpactView impact={i} />);
 
   it("shows the event dates and an event-based shortfall, never 'requested'", () => {
     const out = html({ ...base, event: { start: "2027-02-04", finish: "2027-02-05" } });
@@ -185,6 +185,18 @@ describe("the change-impact view for a fixed event", () => {
     const out = html(base);
     expect(out).toContain("requested Thu, 18 Feb 2027");
     expect(out).toContain("Misses the requested finish by 2 working days");
+  });
+
+  it("in Arabic the same impact keeps its figures and dates, and no English sentence is left", () => {
+    const event = { start: "2027-02-04", finish: "2027-02-05" };
+    const out = textOf(renderIn("ar", <ImpactView impact={{ ...base, event }} />));
+    expect(out).toContain("الفعالية من الخميس، 4 فبراير 2027 إلى الجمعة، 5 فبراير 2027");
+    expect(out).toContain("لا يتسع قبل الفعالية مع احتياطيه: النقص يوما عمل.");
+    expect(out).not.toMatch(/[٠-٩]/);
+    // What is left in Latin letters is what a person wrote (the activity names of the stored change lines).
+    expect(out).not.toMatch(
+      /Finish date|Critical path|working day|requested|Baseline|critical activities|added|removed/
+    );
   });
 });
 

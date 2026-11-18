@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
+import { getTranslations } from "next-intl/server";
 import { prisma } from "@/lib/db/prisma";
 import { requireActor } from "@/lib/auth/session";
 import { hasOrgPermission } from "@/lib/auth/permissions";
@@ -8,19 +9,6 @@ import { CAPABILITIES } from "@/lib/ai/types";
 import { AI_PROVIDER_LABELS, labelOf } from "@/lib/labels";
 import { ProviderCard } from "./provider-card";
 import { ChainForm, PricingForm, PricingRow, RoutingForm } from "./settings-forms";
-
-const CAPABILITY_LABELS: Record<string, string> = {
-  CLARIFYING_QUESTIONS: "Clarifying questions",
-  GENERATE_WBS: "WBS generation",
-  SUGGEST_STAKEHOLDERS: "Stakeholders",
-  GENERATE_RACI: "RACI",
-  GENERATE_RISKS: "Risks",
-  GENERATE_COMM_PLAN: "Communication plan",
-  ESTIMATE_FEASIBILITY: "Feasibility",
-  REGENERATE_SECTION: "Regenerate section",
-  STATUS_SUMMARY: "Status summary",
-  TAILOR_TEMPLATE: "Adapt a template to a project",
-};
 
 export default async function AIProvidersPage() {
   const actor = await requireActor();
@@ -42,13 +30,14 @@ export default async function AIProvidersPage() {
     .sort((a, b) => (a.chainOrder ?? 0) - (b.chainOrder ?? 0))
     .map((v) => v.providerId);
   const anyEnabled = views.some((v) => v.enabled);
+  const t = await getTranslations("admin.ai");
 
   return (
     <section className="space-y-10">
       <div className="flex items-center justify-between">
-        <h1 className="text-2xl font-semibold">AI providers and models</h1>
+        <h1 className="text-2xl font-semibold">{t("title")}</h1>
         <Link href="/admin/ai/usage" className="text-sm underline">
-          Usage and costs
+          {t("usageLink")}
         </Link>
       </div>
 
@@ -57,20 +46,19 @@ export default async function AIProvidersPage() {
           role="note"
           className="rounded-md border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900"
         >
-          No AI provider is enabled for your organization. The wizard still works using built-in
-          templates. Enable a provider below to get AI-generated plans.
+          {t("noneEnabled")}
         </p>
       )}
 
       <div className="space-y-3">
-        <h2 className="text-lg font-medium">Providers</h2>
+        <h2 className="text-lg font-medium">{t("providers")}</h2>
         {views.map((v) => (
           <ProviderCard key={v.providerId} view={v} />
         ))}
       </div>
 
       <div className="space-y-3">
-        <h2 className="text-lg font-medium">Default provider and fallback chain</h2>
+        <h2 className="text-lg font-medium">{t("chainTitle")}</h2>
         <ChainForm
           options={options}
           defaultProvider={def}
@@ -80,16 +68,13 @@ export default async function AIProvidersPage() {
       </div>
 
       <div className="space-y-1">
-        <h2 className="text-lg font-medium">Per-capability routing (optional)</h2>
-        <p className="text-muted-foreground text-sm">
-          Use a different provider/model for a specific capability. Up to three targets are tried in
-          order; leave the first on &quot;Use org default&quot; to follow the chain above.
-        </p>
+        <h2 className="text-lg font-medium">{t("routingTitle")}</h2>
+        <p className="text-muted-foreground text-sm">{t("routingIntro")}</p>
         {CAPABILITIES.map((c) => (
           <RoutingForm
             key={c}
             capability={c}
-            label={CAPABILITY_LABELS[c]}
+            label={t(`capabilities.${c}`)}
             options={options}
             current={routing
               .filter((r) => r.capability === c)
@@ -99,11 +84,8 @@ export default async function AIProvidersPage() {
       </div>
 
       <div className="space-y-3">
-        <h2 className="text-lg font-medium">Model pricing</h2>
-        <p className="text-muted-foreground text-sm">
-          Enter your price per million tokens so cost tracking works. Without a price, calls are
-          logged with tokens but no cost.
-        </p>
+        <h2 className="text-lg font-medium">{t("pricingTitle")}</h2>
+        <p className="text-muted-foreground text-sm">{t("pricingIntro")}</p>
         <PricingForm
           options={
             options.length
@@ -117,10 +99,10 @@ export default async function AIProvidersPage() {
         {pricing.length > 0 && (
           <table className="w-full text-sm">
             <thead>
-              <tr className="text-left">
-                <th className="py-2">Model</th>
-                <th>Input / 1M</th>
-                <th>Output / 1M</th>
+              <tr className="text-start">
+                <th className="py-2">{t("model")}</th>
+                <th>{t("inputPerM")}</th>
+                <th>{t("outputPerM")}</th>
                 <th />
               </tr>
             </thead>

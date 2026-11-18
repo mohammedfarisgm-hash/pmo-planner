@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
+import { useTranslations } from "next-intl";
 import { confirmReplanAction } from "@/app/(app)/projects/tracking-actions";
 import { Button } from "@/components/ui/button";
 import type { ReplanView } from "@/lib/progress/view-types";
@@ -22,6 +23,7 @@ export function ReplanPanel({
   canEdit: boolean;
 }) {
   const router = useRouter();
+  const t = useTranslations("tracking.replan");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   if (!replan || (replan.changes.length === 0 && replan.conflicts.length === 0)) return null;
@@ -30,7 +32,7 @@ export function ReplanPanel({
     setError(null);
     const r = await confirmReplanAction(projectId, replan.hash);
     setBusy(false);
-    if (!r.ok) setError(r.error ?? "Could not update the plan.");
+    if (!r.ok) setError(r.error ?? t("couldNotUpdate"));
     else router.refresh();
   };
   return (
@@ -41,13 +43,10 @@ export function ReplanPanel({
     >
       <h2 id="replan-h" className="text-lg font-semibold">
         {replan.changes.length > 0
-          ? `The plan needs updating: ${replan.changes.length} activit${replan.changes.length === 1 ? "y has" : "ies have"} moved`
-          : "Schedule warnings"}
+          ? t("needsUpdating", { n: replan.changes.length })
+          : t("warnings")}
       </h2>
-      <p className="text-muted-foreground text-sm">
-        Work done (and work not yet started) has changed what the schedule looks like. Review the
-        new dates, then accept them. The baseline stays exactly as it was.
-      </p>
+      <p className="text-muted-foreground text-sm">{t("intro")}</p>
       <ConflictList conflicts={replan.conflicts} />
       <ChangeList changes={replan.changes} />
       {error && (
@@ -57,7 +56,7 @@ export function ReplanPanel({
       )}
       {canEdit && replan.changes.length > 0 && (
         <Button type="button" onClick={() => void confirm()} disabled={busy}>
-          Accept the new plan
+          {t("accept")}
         </Button>
       )}
     </section>

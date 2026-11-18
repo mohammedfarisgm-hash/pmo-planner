@@ -1,6 +1,7 @@
 "use client";
 
 import { useActionState } from "react";
+import { useTranslations } from "next-intl";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
@@ -39,11 +40,12 @@ function ProviderSelect({
   value?: string;
   label: string;
 }) {
+  const t = useTranslations("admin.ai");
   return (
     <label className="grid gap-1 text-sm">
       <span>{label}</span>
       <select name={name} defaultValue={value ?? ""} className="rounded border px-2 py-2">
-        <option value="">None</option>
+        <option value="">{t("none")}</option>
         {options.map((o) => (
           <option key={o.id} value={o.id}>
             {o.label}
@@ -66,45 +68,43 @@ export function ChainForm({
   allowPmOverride: boolean;
 }) {
   const [state, action, pending] = useActionState<AIActionState, FormData>(saveChainAction, {});
+  const t = useTranslations("admin.ai");
   return (
     <form action={action} className="space-y-4">
       <div className="grid gap-3 sm:grid-cols-4">
         <ProviderSelect
           name="defaultProvider"
-          label="Default provider"
+          label={t("defaultProvider")}
           options={options}
           value={defaultProvider}
         />
         <ProviderSelect
           name="fallback1"
-          label="Fallback 1"
+          label={t("fallback", { n: 1 })}
           options={options}
           value={fallbacks[0]}
         />
         <ProviderSelect
           name="fallback2"
-          label="Fallback 2"
+          label={t("fallback", { n: 2 })}
           options={options}
           value={fallbacks[1]}
         />
         <ProviderSelect
           name="fallback3"
-          label="Fallback 3"
+          label={t("fallback", { n: 3 })}
           options={options}
           value={fallbacks[2]}
         />
       </div>
-      <p className="text-muted-foreground text-sm">
-        If the default fails or times out, the next provider is tried, then the built-in template.
-        The default model is the one set on each provider above.
-      </p>
+      <p className="text-muted-foreground text-sm">{t("chainHelp")}</p>
       <label className="flex items-center gap-2 text-sm">
         <input type="checkbox" name="allowPmOverride" defaultChecked={allowPmOverride} />
-        Let Project Managers choose a provider/model for a single generation
+        {t("allowOverride")}
       </label>
       <div className="flex items-center gap-3">
         <Button type="submit" disabled={pending}>
-          {pending ? "Saving..." : "Save order"}
+          {pending ? t("saving") : t("saveOrder")}
         </Button>
         <Status s={state} />
       </div>
@@ -124,6 +124,8 @@ export function RoutingForm({
   current: { providerId: string; modelId: string | null }[];
 }) {
   const [state, action, pending] = useActionState<AIActionState, FormData>(saveRoutingAction, {});
+  const t = useTranslations("admin.ai");
+  const ta = useTranslations("admin");
   return (
     <form
       action={action}
@@ -137,9 +139,9 @@ export function RoutingForm({
             name={`provider${i}`}
             defaultValue={current[i - 1]?.providerId ?? ""}
             className="rounded border px-2 py-2 text-sm"
-            aria-label={`${label} provider ${i}`}
+            aria-label={t("providerN", { label, n: i })}
           >
-            <option value="">{i === 1 ? "Use org default" : "None"}</option>
+            <option value="">{i === 1 ? t("useDefault") : t("none")}</option>
             {options.map((o) => (
               <option key={o.id} value={o.id}>
                 {o.label}
@@ -149,14 +151,14 @@ export function RoutingForm({
           <Input
             name={`model${i}`}
             defaultValue={current[i - 1]?.modelId ?? ""}
-            placeholder="Model (blank = provider default)"
-            aria-label={`${label} model ${i}`}
+            placeholder={t("modelBlank")}
+            aria-label={t("modelN", { label, n: i })}
           />
         </div>
       ))}
       <div className="flex items-center gap-2">
         <Button type="submit" size="sm" disabled={pending}>
-          Save
+          {ta("save")}
         </Button>
         <Status s={state} />
       </div>
@@ -166,12 +168,13 @@ export function RoutingForm({
 
 export function PricingForm({ options }: { options: Opt[] }) {
   const [state, action, pending] = useActionState<AIActionState, FormData>(savePricingAction, {});
+  const t = useTranslations("admin.ai");
   return (
     <form action={action} className="grid items-end gap-2 sm:grid-cols-5">
       <select
         name="providerId"
         className="rounded border px-2 py-2 text-sm"
-        aria-label="Provider"
+        aria-label={t("provider")}
         required
       >
         {options.map((o) => (
@@ -180,14 +183,14 @@ export function PricingForm({ options }: { options: Opt[] }) {
           </option>
         ))}
       </select>
-      <Input name="modelId" placeholder="Model ID" aria-label="Model ID" required />
+      <Input name="modelId" placeholder={t("modelId")} aria-label={t("modelId")} required />
       <Input
         name="inputCostPerM"
         type="number"
         step="any"
         min="0"
-        placeholder="Input $ / 1M tokens"
-        aria-label="Input cost per million tokens"
+        placeholder={t("inputPlaceholder")}
+        aria-label={t("inputLabel")}
         required
       />
       <Input
@@ -195,13 +198,13 @@ export function PricingForm({ options }: { options: Opt[] }) {
         type="number"
         step="any"
         min="0"
-        placeholder="Output $ / 1M tokens"
-        aria-label="Output cost per million tokens"
+        placeholder={t("outputPlaceholder")}
+        aria-label={t("outputLabel")}
         required
       />
       <div className="flex items-center gap-2">
         <Button type="submit" disabled={pending}>
-          Save price
+          {t("savePrice")}
         </Button>
         <Status s={state} />
       </div>
@@ -220,6 +223,7 @@ export function PricingRow({
   input: number;
   output: number;
 }) {
+  const t = useTranslations("admin.ai");
   return (
     <tr className="border-t">
       <td className="py-2">{label}</td>
@@ -229,7 +233,7 @@ export function PricingRow({
         <form action={removePricingAction}>
           <input type="hidden" name="id" value={id} />
           <Button type="submit" size="sm" variant="outline">
-            Remove
+            {t("remove")}
           </Button>
         </form>
       </td>

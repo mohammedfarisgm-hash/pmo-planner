@@ -1,6 +1,7 @@
 "use client";
 
 import { useActionState, useState, useTransition } from "react";
+import { useTranslations } from "next-intl";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -23,6 +24,9 @@ const LABELS: Record<string, string> = {
   OPENROUTER: "OpenRouter",
   OLLAMA: "Ollama / OpenAI-compatible",
 };
+
+/** An example address, not words: it is the same in every language. */
+const AZURE_ENDPOINT_EXAMPLE = "https://your-resource.openai.azure.com";
 
 /** Which connection fields each provider needs. */
 const SHAPE: Record<
@@ -48,6 +52,8 @@ const SHAPE: Record<
 
 export function ProviderCard({ view }: { view: ProviderConfigView }) {
   const shape = SHAPE[view.providerId] ?? {};
+  const t = useTranslations("admin.ai");
+  const ta = useTranslations("admin");
   const [saveState, saveAction, saving] = useActionState<AIActionState, FormData>(
     saveProviderAction,
     {}
@@ -70,10 +76,12 @@ export function ProviderCard({ view }: { view: ProviderConfigView }) {
       <summary className="flex cursor-pointer items-center justify-between gap-3">
         <span className="font-medium">{LABELS[view.providerId]}</span>
         <span className="flex items-center gap-2">
-          {view.isOrgDefault && <Badge>Default</Badge>}
-          {view.chainOrder != null && <Badge variant="outline">Fallback #{view.chainOrder}</Badge>}
+          {view.isOrgDefault && <Badge>{t("default")}</Badge>}
+          {view.chainOrder != null && (
+            <Badge variant="outline">{t("fallbackN", { n: view.chainOrder })}</Badge>
+          )}
           <Badge variant={view.enabled ? "secondary" : "outline"}>
-            {view.enabled ? "Enabled" : view.configured ? "Disabled" : "Not configured"}
+            {view.enabled ? t("enabled") : view.configured ? t("disabled") : t("notConfigured")}
           </Badge>
         </span>
       </summary>
@@ -88,12 +96,12 @@ export function ProviderCard({ view }: { view: ProviderConfigView }) {
               name="enabled"
               defaultChecked={view.enabled}
             />
-            <FieldLabel htmlFor={`en-${view.providerId}`}>Enabled</FieldLabel>
+            <FieldLabel htmlFor={`en-${view.providerId}`}>{t("enabled")}</FieldLabel>
           </Field>
 
           {shape.key && (
             <Field>
-              <FieldLabel htmlFor={`key-${view.providerId}`}>API key</FieldLabel>
+              <FieldLabel htmlFor={`key-${view.providerId}`}>{t("apiKey")}</FieldLabel>
               <Input
                 id={`key-${view.providerId}`}
                 name="apiKey"
@@ -101,21 +109,19 @@ export function ProviderCard({ view }: { view: ProviderConfigView }) {
                 autoComplete="off"
                 placeholder={
                   view.hasCredentials
-                    ? `Saved: ${view.credentialHint ?? "••••"} (leave blank to keep)`
+                    ? t("savedHint", { hint: view.credentialHint ?? "••••" })
                     : view.providerId === "OLLAMA"
-                      ? "Optional"
-                      : "Paste key"
+                      ? t("optional")
+                      : t("pasteKey")
                 }
               />
-              <FieldDescription>
-                Stored encrypted. It is never shown again after saving.
-              </FieldDescription>
+              <FieldDescription>{t("storedEncrypted")}</FieldDescription>
             </Field>
           )}
           {shape.aws && (
             <>
               <Field>
-                <FieldLabel htmlFor="akid">Access key ID</FieldLabel>
+                <FieldLabel htmlFor="akid">{t("accessKeyId")}</FieldLabel>
                 <Input
                   id="akid"
                   name="accessKeyId"
@@ -123,19 +129,19 @@ export function ProviderCard({ view }: { view: ProviderConfigView }) {
                   autoComplete="off"
                   placeholder={
                     view.hasCredentials
-                      ? `Saved: ${view.credentialHint ?? "••••"} (leave blank to keep)`
-                      : "Leave empty to use the server's IAM role"
+                      ? t("savedHint", { hint: view.credentialHint ?? "••••" })
+                      : t("iamRole")
                   }
                 />
               </Field>
               <Field>
-                <FieldLabel htmlFor="sak">Secret access key</FieldLabel>
+                <FieldLabel htmlFor="sak">{t("secretKey")}</FieldLabel>
                 <Input
                   id="sak"
                   name="secretAccessKey"
                   type="password"
                   autoComplete="off"
-                  placeholder={view.hasCredentials ? "Saved (leave blank to keep)" : ""}
+                  placeholder={view.hasCredentials ? t("savedBlank") : ""}
                 />
               </Field>
             </>
@@ -143,14 +149,14 @@ export function ProviderCard({ view }: { view: ProviderConfigView }) {
           {shape.baseUrl && (
             <Field>
               <FieldLabel htmlFor={`url-${view.providerId}`}>
-                Base URL {shape.baseUrl === "optional" && "(optional)"}
+                {shape.baseUrl === "optional" ? t("baseUrlOptional") : t("baseUrl")}
               </FieldLabel>
               <Input
                 id={`url-${view.providerId}`}
                 name="baseUrl"
                 defaultValue={view.baseUrl ?? ""}
                 placeholder={
-                  view.providerId === "OLLAMA" ? "http://localhost:11434" : "Default endpoint"
+                  view.providerId === "OLLAMA" ? "http://localhost:11434" : t("defaultEndpoint")
                 }
                 required={shape.baseUrl === "required"}
               />
@@ -158,19 +164,19 @@ export function ProviderCard({ view }: { view: ProviderConfigView }) {
           )}
           {shape.endpoint && (
             <Field>
-              <FieldLabel htmlFor="endpoint">Endpoint</FieldLabel>
+              <FieldLabel htmlFor="endpoint">{t("endpoint")}</FieldLabel>
               <Input
                 id="endpoint"
                 name="endpoint"
                 defaultValue={view.endpoint ?? ""}
-                placeholder="https://your-resource.openai.azure.com"
+                placeholder={AZURE_ENDPOINT_EXAMPLE}
                 required
               />
             </Field>
           )}
           {shape.deployment && (
             <Field>
-              <FieldLabel htmlFor="deployment">Deployment name</FieldLabel>
+              <FieldLabel htmlFor="deployment">{t("deployment")}</FieldLabel>
               <Input
                 id="deployment"
                 name="deployment"
@@ -181,25 +187,25 @@ export function ProviderCard({ view }: { view: ProviderConfigView }) {
           )}
           {shape.apiVersion && (
             <Field>
-              <FieldLabel htmlFor="apiver">API version</FieldLabel>
+              <FieldLabel htmlFor="apiver">{t("apiVersion")}</FieldLabel>
               <Input id="apiver" name="apiVersion" defaultValue={view.apiVersion ?? ""} />
             </Field>
           )}
           {shape.region && (
             <Field>
-              <FieldLabel htmlFor="region">AWS region</FieldLabel>
+              <FieldLabel htmlFor="region">{t("region")}</FieldLabel>
               <Input
                 id="region"
                 name="region"
                 defaultValue={view.region ?? ""}
-                placeholder="e.g. eu-central-1"
+                placeholder={t("regionPlaceholder")}
                 required
               />
             </Field>
           )}
 
           <Field>
-            <FieldLabel htmlFor={`model-${view.providerId}`}>Default model</FieldLabel>
+            <FieldLabel htmlFor={`model-${view.providerId}`}>{t("defaultModel")}</FieldLabel>
             <div className="flex gap-2">
               <Input
                 id={`model-${view.providerId}`}
@@ -207,7 +213,7 @@ export function ProviderCard({ view }: { view: ProviderConfigView }) {
                 list={listId}
                 value={model}
                 onChange={(e) => setModel(e.target.value)}
-                placeholder="Pick from the list or type any model ID"
+                placeholder={t("modelPlaceholder")}
               />
               <Button
                 type="button"
@@ -221,7 +227,7 @@ export function ProviderCard({ view }: { view: ProviderConfigView }) {
                   })
                 }
               >
-                {loading ? "Loading..." : "Load models"}
+                {loading ? t("loading") : t("loadModels")}
               </Button>
             </div>
             <datalist id={listId}>
@@ -233,18 +239,18 @@ export function ProviderCard({ view }: { view: ProviderConfigView }) {
             </datalist>
             <FieldDescription>
               {!view.configured
-                ? "Save the provider first, then load its live model list."
+                ? t("saveFirst")
                 : modelsError
-                  ? `Could not load models: ${modelsError}. You can still type a model ID.`
+                  ? t("couldNotLoad", { error: modelsError })
                   : models.length
-                    ? `${models.length} models available. Any other model ID can be typed.`
-                    : "Click Load models to fetch the provider's list, or type a model ID."}
+                    ? t("modelsAvailable", { n: models.length })
+                    : t("clickLoad")}
             </FieldDescription>
           </Field>
 
           <div className="grid gap-3 sm:grid-cols-3">
             <Field>
-              <FieldLabel htmlFor={`t-${view.providerId}`}>Temperature</FieldLabel>
+              <FieldLabel htmlFor={`t-${view.providerId}`}>{t("temperature")}</FieldLabel>
               <Input
                 id={`t-${view.providerId}`}
                 name="temperature"
@@ -256,7 +262,7 @@ export function ProviderCard({ view }: { view: ProviderConfigView }) {
               />
             </Field>
             <Field>
-              <FieldLabel htmlFor={`mt-${view.providerId}`}>Max tokens</FieldLabel>
+              <FieldLabel htmlFor={`mt-${view.providerId}`}>{t("maxTokens")}</FieldLabel>
               <Input
                 id={`mt-${view.providerId}`}
                 name="maxTokens"
@@ -266,7 +272,7 @@ export function ProviderCard({ view }: { view: ProviderConfigView }) {
               />
             </Field>
             <Field>
-              <FieldLabel htmlFor={`to-${view.providerId}`}>Timeout (ms)</FieldLabel>
+              <FieldLabel htmlFor={`to-${view.providerId}`}>{t("timeout")}</FieldLabel>
               <Input
                 id={`to-${view.providerId}`}
                 name="timeoutMs"
@@ -276,7 +282,7 @@ export function ProviderCard({ view }: { view: ProviderConfigView }) {
               />
             </Field>
             <Field>
-              <FieldLabel htmlFor={`cap-${view.providerId}`}>Monthly cap (USD)</FieldLabel>
+              <FieldLabel htmlFor={`cap-${view.providerId}`}>{t("capUsd")}</FieldLabel>
               <Input
                 id={`cap-${view.providerId}`}
                 name="monthlyCapUsd"
@@ -287,7 +293,7 @@ export function ProviderCard({ view }: { view: ProviderConfigView }) {
               />
             </Field>
             <Field>
-              <FieldLabel htmlFor={`tcap-${view.providerId}`}>Monthly cap (tokens)</FieldLabel>
+              <FieldLabel htmlFor={`tcap-${view.providerId}`}>{t("capTokens")}</FieldLabel>
               <Input
                 id={`tcap-${view.providerId}`}
                 name="monthlyTokenCap"
@@ -301,7 +307,7 @@ export function ProviderCard({ view }: { view: ProviderConfigView }) {
 
         <div className="flex flex-wrap items-center gap-3">
           <Button type="submit" disabled={saving}>
-            {saving ? "Saving..." : "Save"}
+            {saving ? t("saving") : ta("save")}
           </Button>
           <Button
             type="submit"
@@ -309,11 +315,11 @@ export function ProviderCard({ view }: { view: ProviderConfigView }) {
             formAction={testAction}
             disabled={testing || !view.configured}
           >
-            {testing ? "Testing..." : "Test connection"}
+            {testing ? t("testing") : t("test")}
           </Button>
           {view.configured && (
             <Button type="submit" variant="destructive" formAction={removeProviderAction}>
-              Remove
+              {t("remove")}
             </Button>
           )}
           {saveState.message && (

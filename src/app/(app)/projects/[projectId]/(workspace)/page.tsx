@@ -1,19 +1,26 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
+import type { ReactNode } from "react";
+import { useLocale, useTranslations } from "next-intl";
+import { getTranslations } from "next-intl/server";
+import { useLabeller } from "@/i18n/labeller";
+import { countOf } from "@/lib/exports/lang";
 import { AlertTriangle } from "lucide-react";
 import { requireActor } from "@/lib/auth/session";
 import { ForbiddenError } from "@/lib/auth/permissions";
 import { loadTracking } from "@/server/tracking";
 import { ChangeList } from "@/components/tracking/change-list";
 import {
-  PREPARATION_COUNT_EXPLAINED,
   contingencyShortText,
   eventAtRiskText,
   preparationCountText,
+  preparationExplained,
 } from "@/lib/progress/feasibility-text";
-import { DUE_WINDOW_EMPTY, DUE_WINDOW_LABEL, noRisksText } from "@/lib/progress/metrics";
+import { DUE_WINDOW_DAYS, ragReasonsIn } from "@/lib/progress/metrics";
 import { PercentBar, RagBadge, StatusBadge, fmtDay } from "@/components/tracking/format";
 import type { TrackedRow, TrackingView } from "@/lib/progress/view-types";
+
+const strong = (chunks: ReactNode) => <strong>{chunks}</strong>;
 
 function RowList({
   rows,
@@ -26,27 +33,29 @@ function RowList({
   testId: string;
   projectId: string;
 }) {
+  const t = useTranslations("workspace.dashboard");
+  const tag = useLocale();
   if (rows.length === 0) return <p className="text-muted-foreground text-sm">{empty}</p>;
   return (
     <ul className="divide-y rounded-md border text-sm" data-testid={testId}>
       {rows.slice(0, 8).map((r) => (
         <li key={r.id} className="flex items-center justify-between gap-3 p-2">
           <span>
-            <span className="text-muted-foreground mr-1 tabular-nums">{r.code}</span>
+            <span className="text-muted-foreground me-1 tabular-nums">{r.code}</span>
             {r.name}
             {r.assigneeName && <span className="text-muted-foreground"> ({r.assigneeName})</span>}
           </span>
           <span className="flex items-center gap-2 whitespace-nowrap">
-            {fmtDay(r.plannedFinish)}
+            {fmtDay(r.plannedFinish, tag)}
             <StatusBadge status={r.status} />
           </span>
         </li>
       ))}
       {rows.length > 8 && (
         <li className="p-2 text-xs">
-          and {rows.length - 8} more.{" "}
+          {t("more", { n: rows.length - 8 })}{" "}
           <Link className="underline" href={`/projects/${projectId}/progress`}>
-            See them in Progress
+            {t("seeInProgress")}
           </Link>
         </li>
       )}
@@ -74,6 +83,12 @@ function Stat({
 function Dashboard({ view }: { view: TrackingView }) {
   const m = view.metrics;
   const slip = m.finishVarianceDays;
+  const t = useTranslations("workspace.dashboard");
+  const tw = useTranslations("workspace");
+  const tm = useTranslations("myTasks");
+  const L = useLabeller();
+  const tag = useLocale();
+  const reasons = ragReasonsIn(m, L);
   return (
     <div className="space-y-6">
       {m.fixedDate && m.eventAtRiskDays > 0 && (
@@ -83,7 +98,7 @@ function Dashboard({ view }: { view: TrackingView }) {
           data-testid="event-at-risk"
         >
           <AlertTriangle className="mt-0.5 size-4 shrink-0" aria-hidden />
-          <strong>{eventAtRiskText(m.eventAtRiskDays)}</strong>
+          <strong>{eventAtRiskText(m.eventAtRiskDays, L)}</strong>
         </div>
       )}
       {m.fixedDate && m.contingencyShort && (
@@ -93,13 +108,13 @@ function Dashboard({ view }: { view: TrackingView }) {
           data-testid="contingency-warning"
         >
           <AlertTriangle className="mt-0.5 size-4 shrink-0" aria-hidden />
-          <strong>{contingencyShortText(m.contingencyShort)}</strong>
+          <strong>{contingencyShortText(m.contingencyShort, L)}</strong>
         </div>
       )}
       {m.fixedDate && m.preparation && (
         <p className="text-muted-foreground text-sm" data-testid="preparation-count">
-          <strong className="text-foreground">{preparationCountText(m.preparation)}</strong>{" "}
-          {PREPARATION_COUNT_EXPLAINED} Counted from today, {fmtDay(view.today)}.
+          <strong className="text-foreground">{preparationCountText(m.preparation, L)}</strong>{" "}
+          {preparationExplained(L)} {t("countedFromToday", { date: fmtDay(view.today, tag) })}
         </p>
       )}
       {!m.fixedDate && view.metrics.forecastFits === false && (
@@ -110,81 +125,81 @@ function Dashboard({ view }: { view: TrackingView }) {
         >
           <AlertTriangle className="mt-0.5 size-4 shrink-0" aria-hidden />
           <span>
-            <strong>The forecast finish is after the requested finish.</strong> The plan is forecast
-            to finish on {fmtDay(m.forecastFinish)}; the requested finish is{" "}
-            {fmtDay(m.requestedFinish)}.
+            {t.rich("forecastAfterRequested", {
+              forecast: fmtDay(m.forecastFinish, tag),
+              requested: fmtDay(m.requestedFinish, tag),
+              b: strong,
+            })}
           </span>
         </div>
       )}
       {view.replan && view.replan.changes.length > 0 && (
         <div className="rounded-md border border-amber-300 p-3 text-sm" data-testid="replan-banner">
-          <strong>
-            {view.replan.changes.length} activit
-            {view.replan.changes.length === 1 ? "y has" : "ies have"} moved
-          </strong>{" "}
-          since the plan was last accepted.{" "}
+          {t.rich("moved", { n: view.replan.changes.length, b: strong })}{" "}
           <Link className="underline" href={`/projects/${view.projectId}/progress`}>
-            Review and accept the new plan
+            {t("reviewAccept")}
           </Link>
         </div>
       )}
 
       <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
-        <Stat label="Schedule health" testId="stat-rag">
+        <Stat label={t("health")} testId="stat-rag">
           <RagBadge rag={m.rag} />
         </Stat>
-        <Stat label="Complete" testId="stat-complete">
+        <Stat label={t("complete")} testId="stat-complete">
           {m.overallPercent}%
         </Stat>
-        <Stat label="Schedule Performance Index" testId="stat-spi">
-          {m.spi === null ? "n/a" : m.spi.toFixed(2)}
+        <Stat label={t("spi")} testId="stat-spi">
+          {m.spi === null ? tw("na") : m.spi.toFixed(2)}
         </Stat>
-        <Stat label="Forecast finish" testId="stat-forecast">
-          <span className="text-base">{fmtDay(m.forecastFinish)}</span>
+        <Stat label={t("forecastFinish")} testId="stat-forecast">
+          <span className="text-base">{fmtDay(m.forecastFinish, tag)}</span>
         </Stat>
       </div>
-      {m.ragReasons.length > 0 && (
-        <ul className="list-disc pl-5 text-sm" aria-label="Why the status is not green">
-          {m.ragReasons.map((r) => (
+      {reasons.length > 0 && (
+        <ul className="list-disc ps-5 text-sm" aria-label={t("whyNotGreen")}>
+          {reasons.map((r) => (
             <li key={r}>{r}</li>
           ))}
         </ul>
       )}
       <dl className="grid gap-x-8 gap-y-1 text-sm sm:grid-cols-3">
         <div>
-          <dt className="text-muted-foreground inline">Baseline finish: </dt>
+          <dt className="text-muted-foreground inline">{t("baselineFinish")} </dt>
           <dd className="inline" data-testid="baseline-finish">
-            {fmtDay(m.baselineFinish)}
-            {view.baseline ? ` (version ${view.baseline.version})` : ""}
+            {fmtDay(m.baselineFinish, tag)}
+            {view.baseline ? " " + t("version", { n: view.baseline.version }) : ""}
           </dd>
         </div>
         {!m.fixedDate && (
           <div>
-            <dt className="text-muted-foreground inline">Requested finish: </dt>
-            <dd className="inline">{fmtDay(m.requestedFinish)}</dd>
+            <dt className="text-muted-foreground inline">{t("requestedFinish")} </dt>
+            <dd className="inline">{fmtDay(m.requestedFinish, tag)}</dd>
           </div>
         )}
         <div>
-          <dt className="text-muted-foreground inline">Against baseline: </dt>
+          <dt className="text-muted-foreground inline">{t("againstBaseline")} </dt>
           <dd className="inline" data-testid="finish-variance">
             {slip === null
-              ? "n/a"
+              ? tw("na")
               : slip === 0
-                ? "on the baseline finish"
-                : `${Math.abs(slip)} working day${Math.abs(slip) === 1 ? "" : "s"} ${slip > 0 ? "later" : "earlier"}`}
+                ? L("on the baseline finish")
+                : L(slip > 0 ? "{count} later" : "{count} earlier", {
+                    count: countOf(L, Math.abs(slip), "working day"),
+                  })}
           </dd>
         </div>
       </dl>
 
       <section aria-labelledby="streams-h" className="space-y-2">
         <h2 id="streams-h" className="text-lg font-semibold">
-          Progress by workstream
+          {t("streams")}
         </h2>
         <ul className="space-y-2" data-testid="stream-progress">
           {view.workstreams.map((w) => (
             <li key={w.id} className="flex flex-wrap items-center justify-between gap-2 text-sm">
               <span>{w.name}</span>
-              <PercentBar value={w.percentComplete} label={`${w.name} complete`} />
+              <PercentBar value={w.percentComplete} label={t("streamComplete", { name: w.name })} />
             </li>
           ))}
         </ul>
@@ -193,44 +208,49 @@ function Dashboard({ view }: { view: TrackingView }) {
       <div className="grid gap-6 md:grid-cols-2">
         <section aria-labelledby="up-h" className="space-y-2">
           <h2 id="up-h" className="text-lg font-semibold">
-            Upcoming milestones and gates
+            {t("upcoming")}
           </h2>
           <RowList
             rows={view.upcomingMilestones}
-            empty="No milestones are coming up."
+            empty={t("noUpcoming")}
             testId="upcoming"
             projectId={view.projectId}
           />
         </section>
         <section aria-labelledby="over-h" className="space-y-2">
           <h2 id="over-h" className="text-lg font-semibold">
-            Overdue ({view.overdue.length})
+            {t("overdue", { n: view.overdue.length })}
           </h2>
           <RowList
             rows={view.overdue}
-            empty="Nothing is overdue."
+            empty={t("nothingOverdue")}
             testId="overdue"
             projectId={view.projectId}
           />
         </section>
         <section aria-labelledby="week-h" className="space-y-2">
           <h2 id="week-h" className="text-lg font-semibold">
-            {DUE_WINDOW_LABEL} ({view.dueThisWeek.length})
+            {t("dueHeading", {
+              window: tm("dueWindow", { days: DUE_WINDOW_DAYS }),
+              n: view.dueThisWeek.length,
+            })}
           </h2>
           <RowList
             rows={view.dueThisWeek}
-            empty={DUE_WINDOW_EMPTY}
+            empty={t("dueEmpty", { days: DUE_WINDOW_DAYS })}
             testId="due-week"
             projectId={view.projectId}
           />
         </section>
         <section aria-labelledby="risk-h" className="space-y-2">
           <h2 id="risk-h" className="text-lg font-semibold">
-            Top risks
+            {t("topRisks")}
           </h2>
           {view.topRisks.length === 0 ? (
             <p className="text-muted-foreground text-sm" data-testid="no-risks">
-              {noRisksText(view.riskCount)}
+              {view.riskCount === 0
+                ? t("riskRegisterEmpty")
+                : t("noOpenRisks", { n: view.riskCount })}
             </p>
           ) : (
             <ul className="divide-y rounded-md border text-sm" data-testid="top-risks">
@@ -238,7 +258,7 @@ function Dashboard({ view }: { view: TrackingView }) {
                 <li key={r.id} className="flex items-center justify-between gap-3 p-2">
                   <span>{r.title}</span>
                   <span className="whitespace-nowrap">
-                    Score {r.score} ({r.likelihood} x {r.impact})
+                    {t("score", { score: r.score, likelihood: r.likelihood, impact: r.impact })}
                   </span>
                 </li>
               ))}
@@ -249,9 +269,7 @@ function Dashboard({ view }: { view: TrackingView }) {
 
       {view.replan && view.replan.changes.length > 0 && (
         <details>
-          <summary className="cursor-pointer text-sm underline">
-            What would change in the plan
-          </summary>
+          <summary className="cursor-pointer text-sm underline">{t("whatWouldChange")}</summary>
           <div className="mt-2">
             <ChangeList changes={view.replan.changes} limit={10} />
           </div>
@@ -271,17 +289,16 @@ export default async function WorkspaceDashboardPage({
     if (e instanceof ForbiddenError) notFound();
     throw e;
   });
-  if (view.projectStatus === "DRAFT" || view.projectStatus === "PLANNING")
+  if (view.projectStatus === "DRAFT" || view.projectStatus === "PLANNING") {
+    const t = await getTranslations("workspace.dashboard");
     return (
       <div className="space-y-2" data-testid="not-baselined">
-        <p>
-          This project does not have a baseline yet, so there is nothing to track. Finish the plan
-          and use <strong>Approve &amp; Baseline</strong> in the last step of the wizard.
-        </p>
+        <p>{t.rich("notBaselined", { b: strong })}</p>
         <Link href={`/projects/${projectId}/wizard/7`} className="underline">
-          Go to the last wizard step
+          {t("goLastStep")}
         </Link>
       </div>
     );
+  }
   return <Dashboard view={view} />;
 }

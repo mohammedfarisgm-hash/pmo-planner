@@ -1,4 +1,5 @@
 import { notFound } from "next/navigation";
+import { getTranslations } from "next-intl/server";
 import { requireActor } from "@/lib/auth/session";
 import { ForbiddenError } from "@/lib/auth/permissions";
 import { loadChangeControl } from "@/server/change-control";
@@ -15,22 +16,21 @@ export default async function ChangesPage({ params }: { params: Promise<{ projec
   const pending = view.requests.filter((r) => r.status === "PENDING");
   const decided = view.requests.filter((r) => r.status !== "PENDING");
   const nextVersion = (view.baselineVersion ?? 0) + 1;
+  const t = await getTranslations("changes");
+  const tc = await getTranslations("wizard.common");
+  const self = view.allowSelfApproval;
   return (
     <div className="space-y-8">
       <header className="space-y-1">
-        <h2 className="text-lg font-semibold">Change control</h2>
+        <h2 className="text-lg font-semibold">{t("title")}</h2>
         <p className="text-muted-foreground max-w-3xl text-sm">
-          Once a project is baselined its scope is frozen. To add or remove activities, or to change
-          how they depend on each other, raise a change request. It shows the effect on the finish
-          date and the critical path.{" "}
+          {t("intro")}{" "}
           {view.sponsorNames.length > 0
-            ? `${view.sponsorNames.join(", ")} (the project sponsor) or an Org Admin approves it`
-            : "An Org Admin approves it (no stakeholder named Project Sponsor is linked to a user)"}
-          ; whoever raised a request cannot approve it
-          {view.allowSelfApproval
-            ? ", unless they write a justification (your organization allows this)"
-            : ""}
-          . Approval creates a new baseline version; the earlier ones are never changed.
+            ? t(self ? "approverSponsorSelf" : "approverSponsor", {
+                names: view.sponsorNames.join(tc("listSeparator")),
+              })
+            : t(self ? "approverAdminSelf" : "approverAdmin")}{" "}
+          {t("newVersion")}
         </p>
       </header>
 
@@ -50,10 +50,10 @@ export default async function ChangesPage({ params }: { params: Promise<{ projec
 
       <section aria-labelledby="pending-h" className="space-y-2">
         <h2 id="pending-h" className="text-lg font-semibold">
-          Waiting for a decision ({pending.length})
+          {t("waiting", { n: pending.length })}
         </h2>
         {pending.length === 0 ? (
-          <p className="text-muted-foreground text-sm">No change requests are waiting.</p>
+          <p className="text-muted-foreground text-sm">{t("noneWaiting")}</p>
         ) : (
           <ul className="space-y-4" data-testid="pending-requests">
             {pending.map((r) => (
@@ -71,7 +71,7 @@ export default async function ChangesPage({ params }: { params: Promise<{ projec
       {decided.length > 0 && (
         <section aria-labelledby="decided-h" className="space-y-2">
           <h2 id="decided-h" className="text-lg font-semibold">
-            Decided ({decided.length})
+            {t("decided", { n: decided.length })}
           </h2>
           <ul className="space-y-4" data-testid="decided-requests">
             {decided.map((r) => (

@@ -47,13 +47,17 @@ export function targetText(
     event: { start: string; finish: string } | null;
     requestedFinish: string | null;
   },
-  fmt: (day: string) => string
+  fmt: (day: string) => string,
+  L: L = ENGLISH
 ): string {
   if (t.event)
     return t.event.start === t.event.finish
-      ? `event ${fmt(t.event.start)}`
-      : `event ${fmt(t.event.start)} to ${fmt(t.event.finish)}`;
-  return `requested ${t.requestedFinish ? fmt(t.requestedFinish) : "-"}`;
+      ? L("event {date}", { date: fmt(t.event.start) })
+      : L("event {start} to {finish}", {
+          start: fmt(t.event.start),
+          finish: fmt(t.event.finish),
+        });
+  return L("requested {date}", { date: t.requestedFinish ? fmt(t.requestedFinish) : "-" });
 }
 
 /** What is wrong when a fixed date does not fit: the late-preparation sentence or the short-contingency sentence. */

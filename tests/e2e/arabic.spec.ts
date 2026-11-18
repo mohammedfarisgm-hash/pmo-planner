@@ -3,7 +3,7 @@ import bcrypt from "bcryptjs";
 import AxeBuilder from "@axe-core/playwright";
 import { PrismaClient } from "@prisma/client";
 import { expect, test, type Page } from "@playwright/test";
-import { SERVER_ROUND_TRIP, hydrated } from "../helpers/e2e-ready";
+import { SERVER_ROUND_TRIP, hydrated, themeSettled } from "../helpers/e2e-ready";
 import { seedPlan } from "../helpers/seed-plan";
 
 /**
@@ -151,6 +151,7 @@ test.describe("axe on Arabic pages", () => {
       );
       await page.goto("/login");
       await hydrated(page.getByLabel("البريد الإلكتروني"));
+      await themeSettled(page);
       const r = await new AxeBuilder({ page })
         .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"])
         .analyze();
@@ -181,12 +182,14 @@ test.describe("signed-in screens in Arabic", () => {
       await expect(page.locator("main")).toContainText("فعالية / مؤتمر");
       await expect(page.locator("main")).not.toContainText("EVENT_CONFERENCE");
       await expect(page.getByLabel("البحث في المشاريع")).toBeVisible();
-      const axe = async () =>
-        (
+      const axe = async () => {
+        await themeSettled(page);
+        return (
           await new AxeBuilder({ page })
             .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"])
             .analyze()
         ).violations.map((v) => `${v.id}: ${v.nodes[0]?.html.slice(0, 100)}`);
+      };
       expect(await axe()).toEqual([]);
       await page.goto("/my-tasks");
       await expect(page.getByRole("heading", { level: 1 })).toHaveText("مهامي");
@@ -215,12 +218,14 @@ test.describe("the wizard in Arabic", () => {
     await page.getByRole("button", { name: "تسجيل الدخول" }).click();
     await page.waitForURL("**/dashboard");
   };
-  const axe = async (page: Page) =>
-    (
+  const axe = async (page: Page) => {
+    await themeSettled(page);
+    return (
       await new AxeBuilder({ page })
         .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"])
         .analyze()
     ).violations.map((v) => `${v.id}: ${v.nodes[0]?.html.slice(0, 100)}`);
+  };
   // Words of the English screens that must not be left on an Arabic one (activity and role names are not in this list).
   const ENGLISH_LEFT =
     /Next: |Back to schedule|Draft saved|Saving\.\.\.|New project|Work breakdown|Stakeholders|Timeline|Working calendar|Estimates and buffer|Schedule summary|Critical path|Approval gates|Risk register \(|Communication plan \(|Milestones and gates|Latest safe start|working days|Power \/ interest/;
@@ -344,5 +349,188 @@ test.describe("the wizard in Arabic", () => {
       await checked(7);
 
       expect(problems.filter((p) => !/favicon|Failed to load resource/.test(p))).toEqual([]);
+    });
+});
+
+/**
+ * Slice 7d: the project workspace (dashboard, Gantt, progress, history, changes, exports, team), the template library and
+ * the admin screens in Arabic. The workspace is looked at on the seeded demo project (baselined, with change requests and
+ * progress): the throwaway Project Manager is made an Editor of it for this file only and nothing is changed in it. The
+ * admin screens need an Org Admin: a second throwaway user, who only looks.
+ */
+test.describe("the workspace, templates and admin in Arabic", () => {
+  const adminEmail = `e2e-ar-admin-${tag}@demo.test`;
+  let adminId = "";
+  let demoId = "";
+
+  const signIn = async (page: Page, who: string, theme: string) => {
+    await page
+      .context()
+      .addCookies([{ name: "pmo_locale", value: "ar", domain: "localhost", path: "/" }]);
+    await page.addInitScript((th) => localStorage.setItem("theme", th), theme);
+    await page.goto("/login");
+    await hydrated(page.getByLabel("البريد الإلكتروني"));
+    await page.getByLabel("البريد الإلكتروني").fill(who);
+    await page.getByLabel("كلمة المرور").fill(PASSWORD);
+    await page.getByRole("button", { name: "تسجيل الدخول" }).click();
+    await page.waitForURL("**/dashboard");
+  };
+  const axe = async (page: Page) => {
+    await themeSettled(page);
+    return (
+      await new AxeBuilder({ page })
+        .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"])
+        .analyze()
+    ).violations.map((v) => `${v.id}: ${v.nodes[0]?.html.slice(0, 100)}`);
+  };
+  // Words of the English screens that must not be left on an Arabic one (names written by people are not in this list).
+  const ENGLISH_LEFT =
+    /All projects|Schedule health|Forecast finish|Progress by workstream|Top risks|Upcoming milestones|Against baseline|Show baseline|Show actual|Assigned to|Planned finish|Baseline versions|Compare versions|Change control|Waiting for a decision|Raise a change request|Finish date|Critical path|Download \.|Template library|Built-in templates|Stakeholder roles|Version history|Add user|Calendars and holidays|Stakeholder library|Organization settings|AI providers and models|Usage and costs|Save settings|Default provider/;
+  const checked = async (page: Page, what: string) => {
+    expect(await pageState(page), `${what}: direction`).toEqual({ lang: "ar", dir: "rtl" });
+    const text = await page.locator("main").innerText();
+    expect(text, `${what}: digits`).not.toMatch(ARABIC_INDIC);
+    expect(text.match(ENGLISH_LEFT)?.[0] ?? null, `${what}: English left`).toBeNull();
+    expect(await axe(page), `${what}: axe`).toEqual([]);
+  };
+
+  test.beforeAll(async () => {
+    const admin = await prisma.user.findUniqueOrThrow({ where: { email: "admin@demo.test" } });
+    const demo = await prisma.project.findFirstOrThrow({
+      where: { organizationId: admin.organizationId!, name: "Annual Partner Conference (demo)" },
+    });
+    demoId = demo.id;
+    await prisma.user.update({ where: { id: userId }, data: { locale: "ar" } });
+    await prisma.projectMember.create({ data: { projectId: demoId, userId, role: "EDITOR" } });
+    const second = await prisma.user.create({
+      data: {
+        organizationId: admin.organizationId!,
+        name: "E2E Arabic Admin",
+        email: adminEmail,
+        locale: "ar",
+        passwordHash: await bcrypt.hash(PASSWORD, 10),
+      },
+    });
+    adminId = second.id;
+    await prisma.membership.create({
+      data: { organizationId: admin.organizationId!, userId: adminId, role: "ORG_ADMIN" },
+    });
+  });
+
+  test.afterAll(async () => {
+    await prisma.projectMember.deleteMany({ where: { projectId: demoId, userId } });
+    await prisma.user.deleteMany({ where: { id: adminId } });
+  });
+
+  for (const theme of ["light", "dark"])
+    test(`every tab of a baselined project, and the template library (${theme})`, async ({
+      page,
+    }) => {
+      test.setTimeout(240_000);
+      const problems: string[] = [];
+      page.on("console", (m) => {
+        if (m.type() === "error") problems.push(m.text().slice(0, 200));
+      });
+      page.on("pageerror", (e) => problems.push(String(e).slice(0, 200)));
+      await signIn(page, email, theme);
+      const base = `/projects/${demoId}`;
+
+      await page.goto(base);
+      const nav = page.getByRole("navigation", { name: "المشروع" });
+      for (const tab of [
+        "لوحة المتابعة",
+        "مخطط جانت",
+        "التقدم",
+        "السجل",
+        "التغييرات",
+        "التصدير",
+        "الفريق",
+      ])
+        await expect(nav.getByRole("link", { name: tab, exact: true })).toBeVisible();
+      await expect(page.getByTestId("project-status")).toHaveText("معتمد بخط أساس");
+      await expect(page.getByTestId("stat-rag")).toContainText("صحة الجدول");
+      await expect(page.getByTestId("stat-forecast")).toContainText("2027"); // a date, in Arabic words with 0-9
+      await expect(page.getByRole("heading", { name: "التقدم حسب مسار العمل" })).toBeVisible();
+      await expect(page.getByRole("heading", { name: "أهم المخاطر" })).toBeVisible();
+      await checked(page, "dashboard");
+
+      await page.goto(`${base}/gantt`);
+      await expect(page.getByTestId("gantt")).toBeVisible();
+      await expect(page.getByRole("button", { name: "أسابيع" })).toBeVisible();
+      await expect(page.getByLabel(/^إظهار خط الأساس/)).toBeVisible();
+      await expect(page.getByLabel("إظهار الفعلي")).toBeVisible();
+      await checked(page, "gantt");
+
+      await page.goto(`${base}/progress`);
+      await expect(page.getByRole("button", { name: "كل الأعمال" })).toBeVisible();
+      await expect(page.getByTestId("progress-table")).toContainText("النهاية المخططة");
+      await checked(page, "progress");
+
+      await page.goto(`${base}/history`);
+      await expect(page.getByRole("heading", { name: "نسخ خط الأساس" })).toBeVisible();
+      await expect(page.getByTestId("baseline-versions")).toContainText("النسخة 1");
+      await checked(page, "history");
+
+      await page.goto(`${base}/changes`);
+      await expect(page.getByRole("heading", { name: "ضبط التغييرات" })).toBeVisible();
+      await expect(page.getByRole("heading", { name: /^بانتظار القرار/ })).toBeVisible();
+      await expect(page.getByRole("heading", { name: "رفع طلب تغيير" })).toBeVisible();
+      await expect(page.getByRole("tab", { name: "إضافة نشاط" })).toBeVisible();
+      await checked(page, "changes");
+
+      await page.goto(`${base}/exports`);
+      await expect(page.getByRole("heading", { name: "التصدير" })).toBeVisible();
+      await expect(page.getByTestId("export-excel")).toContainText("تنزيل .xlsx");
+      await expect(page.getByTestId("export-list")).toContainText("مصنف Excel");
+      await checked(page, "exports");
+
+      await page.goto(`${base}/team`);
+      await expect(page.getByRole("heading", { level: 1, name: "الفريق" })).toBeVisible();
+      await expect(page.getByTestId("team-row").first()).toContainText("المالك");
+      await checked(page, "team");
+
+      await page.goto("/templates");
+      await expect(page.getByRole("heading", { level: 1 })).toHaveText("مكتبة القوالب");
+      const builtIn = page.getByTestId("templates-builtin");
+      await expect(builtIn.getByRole("heading")).toContainText("القوالب المدمجة");
+      await expect(builtIn.getByTestId("template-name").first()).toHaveText("فعالية / مؤتمر");
+      await expect(builtIn.getByTestId("template-counts").first()).toContainText("نشاطاً");
+      await checked(page, "templates");
+
+      await page.goto(`/templates/${encodeURIComponent("builtin:EVENT_CONFERENCE")}`);
+      await expect(page.getByTestId("template-title")).toHaveText("فعالية / مؤتمر");
+      await expect(page.getByRole("heading", { name: "هيكل العمل" })).toBeVisible();
+      // Durations are counted in Arabic ("3 أيام", "يومان"); the names of the work stay as the plan wrote them.
+      await expect(page.getByTestId("preview-workstream").first()).toContainText(
+        /أيام|يومان|يوم واحد/
+      );
+      await checked(page, "template preview");
+
+      expect(problems.filter((p) => !/favicon|Failed to load resource/.test(p))).toEqual([]);
+    });
+
+  for (const theme of ["light", "dark"])
+    test(`the admin screens (${theme})`, async ({ page }) => {
+      test.setTimeout(180_000);
+      await signIn(page, adminEmail, theme);
+      const pages: [string, string, string][] = [
+        ["/admin/users", "المستخدمون", "إضافة مستخدم"],
+        ["/admin/ai", "مزوّدو الذكاء الاصطناعي ونماذجه", "المزوّد الافتراضي وسلسلة البدائل"],
+        ["/admin/ai/usage", "استخدام الذكاء الاصطناعي وتكاليفه", "حسب المزوّد"],
+        ["/admin/calendars", "التقاويم والعطل", "العطلة الأسبوعية:"],
+        ["/admin/library", "مكتبة أصحاب المصلحة", "إضافة دور"],
+        ["/admin/settings", "إعدادات المؤسسة", "حفظ الإعدادات"],
+      ];
+      for (const [path, heading, other] of pages) {
+        await page.goto(path);
+        await expect(page.getByRole("heading", { level: 1 })).toContainText(heading);
+        await expect(page.locator("main")).toContainText(other);
+        await checked(page, path);
+      }
+      // The role of a user is a word in Arabic, and the weekdays of a calendar are Arabic too.
+      await page.goto("/admin/users");
+      await expect(page.locator("main")).toContainText("مسؤول المؤسسة");
+      await page.goto("/admin/calendars");
+      await expect(page.getByTestId("calendar").first()).toContainText("الجمعة");
     });
 });

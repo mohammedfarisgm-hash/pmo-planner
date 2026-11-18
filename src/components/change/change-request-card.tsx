@@ -2,6 +2,10 @@
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
+import { useLocale, useTranslations } from "next-intl";
+import { enumLabel } from "@/i18n/enum-label";
+import { useLabeller } from "@/i18n/labeller";
+import { blockerText } from "@/lib/baseline/readiness-text";
 import {
   approveChangeAction,
   refreshChangeAction,
@@ -14,13 +18,6 @@ import { MIN_REASON_LENGTH, type Blocker } from "@/lib/baseline/readiness";
 import type { ChangeRequestView } from "@/lib/change/view-types";
 import { fmtDateTime } from "@/components/tracking/format";
 import { ImpactView } from "./impact-view";
-
-const STATUS_TEXT: Record<ChangeRequestView["status"], string> = {
-  PENDING: "Pending",
-  APPROVED: "Approved",
-  REJECTED: "Rejected",
-  WITHDRAWN: "Withdrawn",
-};
 
 const STATUS_CLASS: Record<ChangeRequestView["status"], string> = {
   PENDING: "border-sky-400 bg-sky-100 text-sky-900 dark:bg-sky-950 dark:text-sky-100",
@@ -43,6 +40,13 @@ export function ChangeRequestCard({
   nextVersion: number;
 }) {
   const router = useRouter();
+  const t = useTranslations("changes.card");
+  const tr = useTranslations("tracking.readiness");
+  const tc = useTranslations("wizard.common");
+  const te = useTranslations("enums");
+  const L = useLabeller();
+  const tag = useLocale();
+  const statusText = enumLabel(te, "changeStatus", r.status);
   const [comment, setComment] = useState("");
   const [selfReason, setSelfReason] = useState("");
   const [ack, setAck] = useState("");
@@ -64,7 +68,7 @@ export function ChangeRequestCard({
     const res = await fn();
     setBusy(false);
     if (!res.ok) {
-      setError(res.error ?? "That did not work.");
+      setError(res.error ?? t("didNotWork"));
       if (res.readiness) setRefused(res.readiness.blockers);
       router.refresh(); // a "needs refresh" refusal changes what this card shows
       return;
@@ -89,23 +93,26 @@ export function ChangeRequestCard({
               className="rounded-full border border-amber-400 bg-amber-100 px-2 py-0.5 text-xs text-amber-900 dark:bg-amber-950 dark:text-amber-100"
               data-testid="needs-refresh"
             >
-              Needs refresh
+              {t("needsRefresh")}
             </span>
           )}
           <span
             className={`rounded-full border px-2 py-0.5 text-xs ${STATUS_CLASS[r.status]}`}
             data-testid="change-status"
           >
-            {STATUS_TEXT[r.status]}
+            {statusText}
           </span>
         </div>
       </div>
       <p className="text-muted-foreground text-sm">
-        Raised by {r.raisedByName ?? "a former member"} on {fmtDateTime(r.createdAt)}, against
-        baseline version {r.baseVersion}.
+        {t("raisedBy", {
+          name: r.raisedByName ?? t("formerMember"),
+          at: fmtDateTime(r.createdAt, tag),
+          v: r.baseVersion,
+        })}
       </p>
       <p className="text-sm">
-        <span className="font-medium">Reason:</span> {r.reason}
+        <span className="font-medium">{t("reason")}</span> {r.reason}
       </p>
 
       <ImpactView impact={r.impact} />
@@ -113,22 +120,22 @@ export function ChangeRequestCard({
       {r.status !== "PENDING" && (
         <div className="rounded border p-2 text-sm" data-testid="decision">
           <div className="font-medium">
-            {STATUS_TEXT[r.status]}
-            {r.decidedByName ? ` by ${r.decidedByName}` : ""}
-            {r.decidedAt ? ` on ${fmtDateTime(r.decidedAt)}` : ""}
-            {r.resultingVersion ? `, creating baseline version ${r.resultingVersion}` : ""}
+            {statusText}
+            {r.decidedByName ? " " + t("by", { name: r.decidedByName }) : ""}
+            {r.decidedAt ? " " + t("on", { at: fmtDateTime(r.decidedAt, tag) }) : ""}
+            {r.resultingVersion
+              ? tc("listSeparator") + t("creating", { v: r.resultingVersion })
+              : ""}
           </div>
           {r.decisionComment && <div>{r.decisionComment}</div>}
           {r.selfApproved && r.selfApprovalReason && (
             <div data-testid="self-approval">
-              <span className="font-medium">Approved by the person who raised it:</span>{" "}
-              {r.selfApprovalReason}
+              <span className="font-medium">{t("selfApproved")}</span> {r.selfApprovalReason}
             </div>
           )}
           {r.acknowledgementReason && (
             <div>
-              <span className="font-medium">Finish date missed, acknowledged:</span>{" "}
-              {r.acknowledgementReason}
+              <span className="font-medium">{t("acknowledged")}</span> {r.acknowledgementReason}
             </div>
           )}
         </div>
@@ -138,10 +145,7 @@ export function ChangeRequestCard({
         <div className="space-y-3 border-t pt-3">
           {r.needsRefresh && (
             <p className="text-sm text-amber-900 dark:text-amber-100" role="status">
-              Another change was approved (or the plan moved) since this impact was worked out.
-              {r.can.refresh
-                ? " Refresh it to see the impact on the plan as it is now."
-                : " The person who raised it needs to refresh it before it can be approved."}
+              {t("stale")} {r.can.refresh ? t("staleRefresh") : t("staleAsk")}
             </p>
           )}
           {r.can.refresh && (
@@ -152,7 +156,7 @@ export function ChangeRequestCard({
               disabled={busy}
               onClick={() => run(() => refreshChangeAction(projectId, r.id))}
             >
-              Refresh impact
+              {t("refresh")}
             </Button>
           )}
 
@@ -160,42 +164,36 @@ export function ChangeRequestCard({
             <div className="space-y-2">
               {r.needsSelfApprovalReason && (
                 <label className="block space-y-1 text-sm">
-                  <span className="font-medium">
-                    You raised this request. Why are you approving it yourself?
-                  </span>
+                  <span className="font-medium">{t("selfWhy")}</span>
                   <Textarea
                     value={selfReason}
                     onChange={(e) => setSelfReason(e.target.value)}
                     rows={2}
-                    aria-label="Why you are approving your own request"
+                    aria-label={t("selfWhyLabel")}
                   />
-                  <span className="text-muted-foreground block text-xs">
-                    Saved on the request and in the audit log.
-                  </span>
+                  <span className="text-muted-foreground block text-xs">{t("selfSaved")}</span>
                 </label>
               )}
               {needsAck && (
                 <label className="block space-y-1 text-sm">
                   <span className="font-medium">
-                    {r.impact.event
-                      ? "The preparation is late for the event. Write why that is accepted."
-                      : "This plan misses the requested finish date. Write why that is accepted."}
+                    {r.impact.event ? t("ackEvent") : t("ackFinish")}
                   </span>
                   <Textarea
                     value={ack}
                     onChange={(e) => setAck(e.target.value)}
                     rows={2}
-                    aria-label="Acknowledgement of the missed finish date"
+                    aria-label={t("ackLabel")}
                   />
                 </label>
               )}
               <label className="block space-y-1 text-sm">
-                <span className="font-medium">Comment (optional)</span>
+                <span className="font-medium">{t("comment")}</span>
                 <Textarea
                   value={comment}
                   onChange={(e) => setComment(e.target.value)}
                   rows={2}
-                  aria-label="Approval comment"
+                  aria-label={t("commentLabel")}
                 />
               </label>
               <Button
@@ -212,7 +210,7 @@ export function ChangeRequestCard({
                   )
                 }
               >
-                Approve and create baseline version {nextVersion}
+                {t("approve", { v: nextVersion })}
               </Button>
             </div>
           )}
@@ -225,12 +223,12 @@ export function ChangeRequestCard({
           {r.can.reject && (
             <div className="space-y-2">
               <label className="block space-y-1 text-sm">
-                <span className="font-medium">Reason for rejecting</span>
+                <span className="font-medium">{t("rejectReason")}</span>
                 <Textarea
                   value={rejectReason}
                   onChange={(e) => setRejectReason(e.target.value)}
                   rows={2}
-                  aria-label="Reason for rejecting"
+                  aria-label={t("rejectReason")}
                 />
               </label>
               <Button
@@ -239,7 +237,7 @@ export function ChangeRequestCard({
                 disabled={busy || !longEnough(rejectReason)}
                 onClick={() => run(() => rejectChangeAction(projectId, r.id, rejectReason))}
               >
-                Reject
+                {t("reject")}
               </Button>
             </div>
           )}
@@ -251,7 +249,7 @@ export function ChangeRequestCard({
               disabled={busy}
               onClick={() => run(() => withdrawChangeAction(projectId, r.id))}
             >
-              Withdraw
+              {t("withdraw")}
             </Button>
           )}
 
@@ -267,7 +265,7 @@ export function ChangeRequestCard({
           {refused && refused.length > 0 && (
             <ul
               className="space-y-1 text-sm"
-              aria-label="Things to fix"
+              aria-label={tr("thingsToFix")}
               data-testid="approve-blockers"
             >
               {refused.map((b, i) => (
@@ -275,7 +273,7 @@ export function ChangeRequestCard({
                   key={i}
                   className="rounded border border-red-300 bg-red-50 p-2 text-red-900 dark:bg-red-950 dark:text-red-100"
                 >
-                  {b.message}
+                  {blockerText(b, L)}
                 </li>
               ))}
             </ul>

@@ -2,6 +2,8 @@
 
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useLocale, useTranslations } from "next-intl";
+import { useLabeller } from "@/i18n/labeller";
+import { blockerText } from "@/lib/baseline/readiness-text";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
@@ -43,6 +45,7 @@ export function MilestonesGates({
   const t = useTranslations("wizard.gates");
   const tc = useTranslations("wizard.common");
   const tag = useLocale();
+  const L = useLabeller();
   const [view, setView] = useState(initial);
   const [reason, setReason] = useState("");
   const [confirming, setConfirming] = useState(false);
@@ -262,7 +265,7 @@ export function MilestonesGates({
                 data-testid="acknowledgement"
               >
                 <p className="text-sm">
-                  {t.rich("missed", { message: view.missedFinish.message, b: strong })}
+                  {t.rich("missed", { message: blockerText(view.missedFinish, L), b: strong })}
                 </p>
                 <label className="block space-y-1 text-sm">
                   <span className="block font-medium">{t("whyAcceptable")}</span>

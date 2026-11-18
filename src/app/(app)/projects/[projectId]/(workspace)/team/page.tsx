@@ -1,9 +1,11 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
+import { getTranslations } from "next-intl/server";
+import { enumLabel } from "@/i18n/enum-label";
 import { requireActor } from "@/lib/auth/session";
 import { ForbiddenError } from "@/lib/auth/permissions";
 import { listTeam, MEMBER_ROLES } from "@/server/team";
-import { PROJECT_ROLE_LABELS, labelOf } from "@/lib/labels";
+
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { addMemberAction, changeMemberRoleAction, removeMemberAction } from "./actions";
@@ -20,15 +22,18 @@ export default async function TeamPage({
     if (e instanceof ForbiddenError) notFound(); // foreign and missing projects look the same
     throw e;
   });
+  const t = await getTranslations("team");
+  const tw = await getTranslations("workspace");
+  const te = await getTranslations("enums");
   return (
     <section className="max-w-2xl space-y-6">
       <Link href="/dashboard" className="text-muted-foreground text-sm underline">
-        All projects
+        {tw("allProjects")}
       </Link>
-      <h1 className="text-2xl font-semibold">Team</h1>
+      <h1 className="text-2xl font-semibold">{t("title")}</h1>
       {sp.saved && (
         <p role="status" className="rounded border border-green-600 p-2 text-sm">
-          Saved.
+          {t("saved")}
         </p>
       )}
       {sp.error && (
@@ -37,12 +42,12 @@ export default async function TeamPage({
         </p>
       )}
       <table className="w-full text-sm">
-        <caption className="sr-only">Project team</caption>
+        <caption className="sr-only">{t("caption")}</caption>
         <thead>
-          <tr className="text-left">
-            <th className="py-2">Name</th>
-            <th>Email</th>
-            <th>Role</th>
+          <tr className="text-start">
+            <th className="py-2">{t("name")}</th>
+            <th>{t("email")}</th>
+            <th>{t("role")}</th>
           </tr>
         </thead>
         <tbody>
@@ -50,7 +55,7 @@ export default async function TeamPage({
             <td className="py-2">{team.owner.name}</td>
             <td>{team.owner.email}</td>
             <td>
-              <Badge>Owner</Badge>
+              <Badge>{enumLabel(te, "projectRole", "OWNER")}</Badge>
             </td>
           </tr>
           {team.members.map((m) => (
@@ -67,16 +72,16 @@ export default async function TeamPage({
                         name="role"
                         defaultValue={m.role}
                         className="rounded border px-2 py-1"
-                        aria-label={`Role of ${m.user.name}`}
+                        aria-label={t("roleOf", { name: m.user.name })}
                       >
                         {MEMBER_ROLES.map((r) => (
                           <option key={r} value={r}>
-                            {labelOf(PROJECT_ROLE_LABELS, r)}
+                            {enumLabel(te, "projectRole", r)}
                           </option>
                         ))}
                       </select>
                       <Button type="submit" size="sm" variant="outline">
-                        Save
+                        {t("save")}
                       </Button>
                     </form>
                     <form action={removeMemberAction}>
@@ -86,14 +91,14 @@ export default async function TeamPage({
                         type="submit"
                         size="sm"
                         variant="ghost"
-                        aria-label={`Remove ${m.user.name}`}
+                        aria-label={t("removeLabel", { name: m.user.name })}
                       >
-                        Remove
+                        {t("remove")}
                       </Button>
                     </form>
                   </div>
                 ) : (
-                  <Badge variant="secondary">{labelOf(PROJECT_ROLE_LABELS, m.role)}</Badge>
+                  <Badge variant="secondary">{enumLabel(te, "projectRole", m.role)}</Badge>
                 )}
               </td>
             </tr>
@@ -103,8 +108,13 @@ export default async function TeamPage({
       {team.canManage && (
         <form action={addMemberAction} className="flex flex-wrap items-center gap-2 border-t pt-4">
           <input type="hidden" name="projectId" value={projectId} />
-          <select name="userId" className="rounded border px-2 py-1.5" aria-label="Person" required>
-            <option value="">Add a person...</option>
+          <select
+            name="userId"
+            className="rounded border px-2 py-1.5"
+            aria-label={t("person")}
+            required
+          >
+            <option value="">{t("addPerson")}</option>
             {team.candidates.map((u) => (
               <option key={u.id} value={u.id}>
                 {u.name} ({u.email})
@@ -115,15 +125,15 @@ export default async function TeamPage({
             name="role"
             defaultValue="CONTRIBUTOR"
             className="rounded border px-2 py-1.5"
-            aria-label="Role"
+            aria-label={t("role")}
           >
             {MEMBER_ROLES.map((r) => (
               <option key={r} value={r}>
-                {labelOf(PROJECT_ROLE_LABELS, r)}
+                {enumLabel(te, "projectRole", r)}
               </option>
             ))}
           </select>
-          <Button type="submit">Add to team</Button>
+          <Button type="submit">{t("add")}</Button>
         </form>
       )}
     </section>

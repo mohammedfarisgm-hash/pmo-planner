@@ -2,6 +2,9 @@
 
 import { useCallback, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
+import { useLocale, useTranslations } from "next-intl";
+import { useLabeller } from "@/i18n/labeller";
+import { countOf } from "@/lib/exports/lang";
 import { applyChangeAction, proposeChangeAction } from "@/app/(app)/projects/tracking-actions";
 import {
   GANTT_COLORS,
@@ -18,24 +21,42 @@ import { ChangeList, ConflictList } from "./change-list";
 import { ReplanPanel } from "./replan-panel";
 import { StatusBadge, fmtDay } from "./format";
 
-const ZOOMS: { id: GanttZoom; label: string }[] = [
-  { id: "day", label: "Days" },
-  { id: "week", label: "Weeks" },
-  { id: "month", label: "Months" },
-];
+const ZOOMS: GanttZoom[] = ["day", "week", "month"];
 
-function describe(change: RescheduleChange, name: string, v: RescheduleView): string {
+/** A translator of this screen's messages and the two formatters its sentences need. */
+interface Words {
+  t: (key: string, values?: Record<string, string | number>) => string;
+  /** A calendar day, for a reader. */
+  day: (d: string | null | undefined) => string;
+  /** "3 working days", in the person's language. */
+  days: (n: number) => string;
+}
+
+function describe(
+  change: RescheduleChange,
+  name: string,
+  v: RescheduleView,
+  { t, day, days }: Words
+): string {
   if (change.kind === "constraint")
     return change.startNoEarlierThan
-      ? `Do not start "${name}" before ${fmtDay(v.snapped.start)}`
-      : `Remove the start constraint from "${name}"`;
+      ? t("constraintSet", { name, date: day(v.snapped.start) })
+      : t("constraintRemove", { name });
   const snap = (asked: string, got?: string) =>
-    got && got !== asked
-      ? ` (dropped on ${fmtDay(asked)}, the nearest working day is ${fmtDay(got)})`
-      : "";
+    got && got !== asked ? " " + t("snapped", { asked: day(asked), got: day(got) }) : "";
   if (change.kind === "move")
-    return `Move "${name}" to start on ${fmtDay(v.snapped.start)}${snap(change.start, v.snapped.start)}`;
-  return `Change the length of "${name}" to ${v.patch.duration} working day${v.patch.duration === 1 ? "" : "s"}, ${fmtDay(v.snapped.start)} to ${fmtDay(v.snapped.end)}${snap(change.end, v.snapped.end)}`;
+    return t("move", {
+      name,
+      date: day(v.snapped.start),
+      snap: snap(change.start, v.snapped.start),
+    });
+  return t("resize", {
+    name,
+    days: days(v.patch.duration ?? 0),
+    start: day(v.snapped.start),
+    finish: day(v.snapped.end),
+    snap: snap(change.end, v.snapped.end),
+  });
 }
 
 /**
@@ -45,6 +66,17 @@ function describe(change: RescheduleChange, name: string, v: RescheduleView): st
  */
 export function ProjectGantt({ projectId, view }: { projectId: string; view: TrackingView }) {
   const router = useRouter();
+  const t = useTranslations("tracking.gantt");
+  const tt = useTranslations("tracking");
+  const ts = useTranslations("wizard.schedule");
+  const tc = useTranslations("wizard.common");
+  const L = useLabeller();
+  const tag = useLocale();
+  const words: Words = {
+    t,
+    day: (d) => fmtDay(d, tag),
+    days: (n) => countOf(L, n, "working day"),
+  };
   const [zoom, setZoom] = useState<GanttZoom>("week");
   const [showBaseline, setShowBaseline] = useState(!!view.baseline);
   const [showActual, setShowActual] = useState(true);
@@ -82,7 +114,7 @@ export function ProjectGantt({ projectId, view }: { projectId: string; view: Tra
     setBusy(false);
     if (!r.ok || !r.data) {
       setProposal(null);
-      setError(r.error ?? "Could not work out that change.");
+      setError(r.error ?? t("couldNotWorkOut"));
       return;
     }
     setProposal({ change, view: r.data });
@@ -100,14 +132,14 @@ export function ProjectGantt({ projectId, view }: { projectId: string; view: Tra
     const r = await applyChangeAction(projectId, proposal.change, proposal.view.hash);
     setBusy(false);
     if (!r.ok) {
-      setError(r.error ?? "Could not apply the change.");
+      setError(r.error ?? t("couldNotApply"));
       return;
     }
     setProposal(null);
     router.refresh();
   };
 
-  const nameOf = (id: string) => byId.get(id)?.name ?? "this activity";
+  const nameOf = (id: string) => byId.get(id)?.name ?? t("thisActivity");
 
   return (
     <div className="space-y-4">
@@ -127,26 +159,31 @@ export function ProjectGantt({ projectId, view }: { projectId: string; view: Tra
           data-applicable={proposal.view.applicable ? "true" : "false"}
         >
           <h2 id="review-h" className="text-lg font-semibold">
-            Review this change
+            {t("reviewTitle")}
           </h2>
           <p data-testid="reschedule-summary">
-            {describe(proposal.change, nameOf(proposal.change.activityId), proposal.view)}.
+            {describe(proposal.change, nameOf(proposal.change.activityId), proposal.view, words)}.
           </p>
           <p className="text-muted-foreground text-sm">
-            Project finish: {fmtDay(proposal.view.before.finish)} now,{" "}
-            {fmtDay(proposal.view.after.finish)} after this change
-            {proposal.view.after.fits
-              ? "."
-              : proposal.view.after.fixedEvent
-                ? `, which leaves the preparation ${proposal.view.after.shortfallDays} working day${proposal.view.after.shortfallDays === 1 ? "" : "s"} short before the event with its contingency.`
-                : `, which is ${proposal.view.after.shortfallDays} working day${proposal.view.after.shortfallDays === 1 ? "" : "s"} past the requested finish.`}
+            {t(
+              proposal.view.after.fits
+                ? "finishFits"
+                : proposal.view.after.fixedEvent
+                  ? "finishShortEvent"
+                  : "finishPast",
+              {
+                before: fmtDay(proposal.view.before.finish, tag),
+                after: fmtDay(proposal.view.after.finish, tag),
+                days: words.days(proposal.view.after.shortfallDays),
+              }
+            )}
           </p>
           <ConflictList conflicts={proposal.view.conflicts} />
           {proposal.view.applicable ? (
             <ChangeList changes={proposal.view.changes} />
           ) : (
             <p className="text-sm" data-testid="reschedule-nothing">
-              Nothing would change, so there is nothing to confirm.
+              {t("nothingToConfirm")}
             </p>
           )}
           <div className="flex gap-2">
@@ -155,7 +192,7 @@ export function ProjectGantt({ projectId, view }: { projectId: string; view: Tra
               onClick={() => void confirm()}
               disabled={busy || !proposal.view.applicable}
             >
-              Confirm change
+              {t("confirm")}
             </Button>
             <Button
               type="button"
@@ -163,24 +200,24 @@ export function ProjectGantt({ projectId, view }: { projectId: string; view: Tra
               onClick={() => setProposal(null)}
               disabled={busy}
             >
-              Cancel
+              {tc("cancel")}
             </Button>
           </div>
         </section>
       )}
 
       <div className="flex flex-wrap items-center gap-4">
-        <div className="flex gap-1" role="group" aria-label="Zoom">
+        <div className="flex gap-1" role="group" aria-label={ts("zoom")}>
           {ZOOMS.map((z) => (
             <Button
-              key={z.id}
+              key={z}
               type="button"
               size="sm"
-              variant={zoom === z.id ? "default" : "outline"}
-              aria-pressed={zoom === z.id}
-              onClick={() => setZoom(z.id)}
+              variant={zoom === z ? "default" : "outline"}
+              aria-pressed={zoom === z}
+              onClick={() => setZoom(z)}
             >
-              {z.label}
+              {t(`zoomLevels.${z}`)}
             </Button>
           ))}
         </div>
@@ -191,7 +228,9 @@ export function ProjectGantt({ projectId, view }: { projectId: string; view: Tra
             disabled={!view.baseline}
             onChange={(e) => setShowBaseline(e.target.checked)}
           />
-          Show baseline{view.baseline ? ` (version ${view.baseline.version})` : ""}
+          {view.baseline
+            ? t("showBaselineVersion", { n: view.baseline.version })
+            : t("showBaseline")}
         </label>
         <label className="flex items-center gap-1 text-sm">
           <input
@@ -199,23 +238,23 @@ export function ProjectGantt({ projectId, view }: { projectId: string; view: Tra
             checked={showActual}
             onChange={(e) => setShowActual(e.target.checked)}
           />
-          Show actual
+          {t("showActual")}
         </label>
       </div>
-      <ul className="flex flex-wrap gap-4 text-xs" aria-label="Legend">
+      <ul className="flex flex-wrap gap-4 text-xs" aria-label={ts("legend")}>
         {(
           [
-            ["Critical path", GANTT_COLORS.critical],
+            [ts("legendCritical"), GANTT_COLORS.critical],
             ...(rows.some((r) => r.atRisk)
-              ? ([["At risk (negative float)", GANTT_COLORS.atRisk]] as const)
+              ? ([[ts("legendAtRisk"), GANTT_COLORS.atRisk]] as const)
               : []),
-            ["Other work", GANTT_COLORS.normal],
-            ["Group", GANTT_COLORS.summary],
-            ["Approval gate", GANTT_COLORS.gate],
-            ["Milestone", GANTT_COLORS.milestone],
-            ["Baseline", GANTT_COLORS.baseline],
-            ["Actual", GANTT_COLORS.actual],
-            ["Today", GANTT_COLORS.today],
+            [ts("legendOther"), GANTT_COLORS.normal],
+            [ts("legendGroup"), GANTT_COLORS.summary],
+            [ts("legendGate"), GANTT_COLORS.gate],
+            [ts("legendMilestone"), GANTT_COLORS.milestone],
+            [t("legendBaseline"), GANTT_COLORS.baseline],
+            [t("legendActual"), GANTT_COLORS.actual],
+            [t("legendToday"), GANTT_COLORS.today],
           ] as const
         ).map(([label, color]) => (
           <li key={label} className="flex items-center gap-1">
@@ -228,12 +267,7 @@ export function ProjectGantt({ projectId, view }: { projectId: string; view: Tra
           </li>
         ))}
       </ul>
-      {view.canEdit && (
-        <p className="text-muted-foreground text-xs">
-          Drag a bar to move it, or drag its edge to change its length. You will see what changes
-          before anything is saved. Dropped dates snap to the nearest working day.
-        </p>
-      )}
+      {view.canEdit && <p className="text-muted-foreground text-xs">{t("dragHelp")}</p>}
 
       <GanttChart
         rows={rows}
@@ -258,34 +292,40 @@ export function ProjectGantt({ projectId, view }: { projectId: string; view: Tra
           </h2>
           <dl className="grid gap-x-6 gap-y-1 text-sm sm:grid-cols-2">
             <div>
-              <dt className="text-muted-foreground inline">Status: </dt>
+              <dt className="text-muted-foreground inline">{t("status")} </dt>
               <dd className="inline">
                 <StatusBadge status={sel.status} /> {sel.isLeaf ? `${sel.percentComplete}%` : ""}
               </dd>
             </div>
             <div>
-              <dt className="text-muted-foreground inline">Plan: </dt>
+              <dt className="text-muted-foreground inline">{t("plan")} </dt>
               <dd className="inline">
-                {fmtDay(sel.plannedStart)} to {fmtDay(sel.plannedFinish)}
+                {tt("range", {
+                  start: fmtDay(sel.plannedStart, tag),
+                  finish: fmtDay(sel.plannedFinish, tag),
+                })}
               </dd>
             </div>
             <div>
-              <dt className="text-muted-foreground inline">Baseline: </dt>
+              <dt className="text-muted-foreground inline">{t("baseline")} </dt>
               <dd className="inline">
                 {sel.baselineStart
-                  ? `${fmtDay(sel.baselineStart)} to ${fmtDay(sel.baselineFinish)}`
-                  : "none yet"}
+                  ? tt("range", {
+                      start: fmtDay(sel.baselineStart, tag),
+                      finish: fmtDay(sel.baselineFinish, tag),
+                    })
+                  : t("noneYet")}
               </dd>
             </div>
             <div>
-              <dt className="text-muted-foreground inline">Assigned to: </dt>
-              <dd className="inline">{sel.assigneeName ?? "nobody"}</dd>
+              <dt className="text-muted-foreground inline">{t("assignedTo")} </dt>
+              <dd className="inline">{sel.assigneeName ?? t("nobody")}</dd>
             </div>
           </dl>
           {sel.isLeaf && view.canEdit && sel.status !== "DONE" && (
             <div className="flex flex-wrap items-end gap-2 pt-2">
               <label className="space-y-1 text-sm">
-                <span className="block font-medium">Start no earlier than</span>
+                <span className="block font-medium">{t("snet")}</span>
                 <Input
                   type="date"
                   value={constraint}
@@ -306,7 +346,7 @@ export function ProjectGantt({ projectId, view }: { projectId: string; view: Tra
                   })
                 }
               >
-                Set constraint
+                {t("setConstraint")}
               </Button>
               {sel.startNoEarlierThan && (
                 <Button
@@ -322,13 +362,13 @@ export function ProjectGantt({ projectId, view }: { projectId: string; view: Tra
                     })
                   }
                 >
-                  Remove constraint
+                  {t("removeConstraint")}
                 </Button>
               )}
               <p id="constraint-help" className="text-muted-foreground w-full text-xs">
                 {sel.startNoEarlierThan
-                  ? `This activity may not start before ${fmtDay(sel.startNoEarlierThan)} (a link can still hold it later).`
-                  : "No start constraint. Dragging the bar sets one; you can also type a date here instead of dragging."}
+                  ? t("constraintHelpSet", { date: fmtDay(sel.startNoEarlierThan, tag) })
+                  : t("constraintHelpNone")}
               </p>
             </div>
           )}

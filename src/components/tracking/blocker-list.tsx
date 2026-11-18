@@ -1,12 +1,16 @@
 import Link from "next/link";
 import { AlertTriangle } from "lucide-react";
+import { useTranslations } from "next-intl";
+import { useLabeller } from "@/i18n/labeller";
+import { blockerText, warningText } from "@/lib/baseline/readiness-text";
 import type { Blocker, ReadinessWarning } from "@/lib/baseline/readiness";
 
-const FIX_STEP: Partial<Record<Blocker["fixIn"], { step: number; label: string }>> = {
-  plan: { step: 3, label: "Fix in the work breakdown" },
-  timeline: { step: 5, label: "Fix in the timeline" },
-  schedule: { step: 6, label: "Fix in the schedule" },
-  raci: { step: 7, label: "Fix in the RACI matrix" },
+/** The wizard step where a blocker is fixed; the link's words are `tracking.readiness.fix`. */
+const FIX_STEP: Partial<Record<Blocker["fixIn"], number>> = {
+  plan: 3,
+  timeline: 5,
+  schedule: 6,
+  raci: 7,
 };
 
 /**
@@ -22,11 +26,13 @@ export function BlockerList({
   blockers: readonly Blocker[];
   wizard: boolean;
 }) {
+  const t = useTranslations("tracking.readiness");
+  const L = useLabeller();
   if (blockers.length === 0) return null;
   return (
-    <ul className="space-y-1" aria-label="Things to fix" data-testid="blocker-list">
+    <ul className="space-y-1" aria-label={t("thingsToFix")} data-testid="blocker-list">
       {blockers.map((b, i) => {
-        const fix = FIX_STEP[b.fixIn];
+        const step = FIX_STEP[b.fixIn];
         return (
           <li
             key={`${b.kind}-${i}`}
@@ -36,12 +42,12 @@ export function BlockerList({
           >
             <AlertTriangle className="mt-0.5 size-4 shrink-0" aria-hidden />
             <span>
-              {b.message}
-              {wizard && fix && (
+              {blockerText(b, L)}
+              {wizard && step && (
                 <>
                   {" "}
-                  <Link className="underline" href={`/projects/${projectId}/wizard/${fix.step}`}>
-                    {fix.label}
+                  <Link className="underline" href={`/projects/${projectId}/wizard/${step}`}>
+                    {t(`fix.${b.fixIn}`)}
                   </Link>
                 </>
               )}
@@ -49,7 +55,7 @@ export function BlockerList({
                 <>
                   {" "}
                   <Link className="underline" href={`/projects/${projectId}/progress`}>
-                    Review the re-plan
+                    {t("reviewReplan")}
                   </Link>
                 </>
               )}
@@ -61,11 +67,12 @@ export function BlockerList({
   );
 }
 
-const WARNING_STEP: Record<ReadinessWarning["fixIn"], { step: number; label: string }> = {
-  intake: { step: 1, label: "Open the charter details" },
-  risks: { step: 7, label: "Open the risk register" },
-  comms: { step: 7, label: "Open the communication plan" },
-  schedule: { step: 5, label: "Open the schedule" },
+/** The wizard step a warning points to; the link's words are `tracking.readiness.open`. */
+const WARNING_STEP: Record<ReadinessWarning["fixIn"], number> = {
+  intake: 1,
+  risks: 7,
+  comms: 7,
+  schedule: 5,
 };
 
 /** Things worth a look before baselining. They never stop it. */
@@ -78,11 +85,13 @@ export function WarningList({
   warnings: readonly ReadinessWarning[];
   wizard: boolean;
 }) {
+  const t = useTranslations("tracking.readiness");
+  const L = useLabeller();
   if (warnings.length === 0) return null;
   return (
-    <ul className="space-y-1" aria-label="Worth a look" data-testid="warning-list">
+    <ul className="space-y-1" aria-label={t("worthALook")} data-testid="warning-list">
       {warnings.map((w) => {
-        const fix = WARNING_STEP[w.fixIn];
+        const step = WARNING_STEP[w.fixIn];
         return (
           <li
             key={w.kind}
@@ -92,12 +101,12 @@ export function WarningList({
           >
             <AlertTriangle className="mt-0.5 size-4 shrink-0" aria-hidden />
             <span>
-              {w.message}
+              {warningText(w, L)}
               {wizard && (
                 <>
                   {" "}
-                  <Link className="underline" href={`/projects/${projectId}/wizard/${fix.step}`}>
-                    {fix.label}
+                  <Link className="underline" href={`/projects/${projectId}/wizard/${step}`}>
+                    {t(`open.${w.fixIn}`)}
                   </Link>
                 </>
               )}

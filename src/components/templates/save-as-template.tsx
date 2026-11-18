@@ -1,7 +1,7 @@
+import { useTranslations } from "next-intl";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { saveAsTemplateAction } from "@/app/(app)/templates/actions";
-import { SAVE_TEMPLATE_WARNING } from "@/lib/templates/view";
 
 /**
  * "Save as template" on a project: a private template with the plan's structure (never dates, names, progress or
@@ -14,12 +14,13 @@ export function SaveAsTemplate({
   projectId: string;
   projectName: string;
 }) {
+  const t = useTranslations("templates");
   return (
     <details className="relative text-sm" data-testid="save-as-template">
-      <summary className="cursor-pointer underline">Save as template</summary>
+      <summary className="cursor-pointer underline">{t("saveAs")}</summary>
       <form
         action={saveAsTemplateAction}
-        className="bg-background absolute right-0 z-10 mt-1 grid w-80 gap-2 rounded-md border p-3 shadow"
+        className="bg-background absolute end-0 z-10 mt-1 grid w-80 gap-2 rounded-md border p-3 shadow"
       >
         <input type="hidden" name="projectId" value={projectId} />
         <input type="hidden" name="back" value={`/projects/${projectId}`} />
@@ -28,22 +29,24 @@ export function SaveAsTemplate({
           className="rounded border border-amber-300 bg-amber-50 p-2 text-xs text-amber-900 dark:bg-amber-950 dark:text-amber-100"
           data-testid="save-template-warning"
         >
-          {SAVE_TEMPLATE_WARNING}
+          {t("saveWarning")}
         </p>
-        <p className="text-muted-foreground text-xs">
-          Keeps the structure: work, durations, links, roles, RACI, risks and communication plan. No
-          dates, names or progress. It stays private to you.
-        </p>
+        <p className="text-muted-foreground text-xs">{t("keeps")}</p>
         <label className="grid gap-1">
-          Template name
-          <Input name="name" required maxLength={200} defaultValue={`${projectName} template`} />
+          {t("nameLabel")}
+          <Input
+            name="name"
+            required
+            maxLength={200}
+            defaultValue={t("defaultName", { project: projectName })}
+          />
         </label>
         <label className="grid gap-1">
-          Description (optional)
+          {t("descriptionOptional")}
           <Input name="description" maxLength={2000} />
         </label>
         <Button type="submit" size="sm">
-          Save template
+          {t("saveTemplate")}
         </Button>
       </form>
     </details>

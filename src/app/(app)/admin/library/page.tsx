@@ -1,4 +1,5 @@
 import { notFound } from "next/navigation";
+import { getTranslations } from "next-intl/server";
 import { requireActor } from "@/lib/auth/session";
 import { hasOrgPermission } from "@/lib/auth/permissions";
 import { listLibrary } from "@/server/stakeholder-library";
@@ -14,17 +15,15 @@ export default async function StakeholderLibraryPage({
   const actor = await requireActor();
   if (!hasOrgPermission(actor.role, "org:manage_library")) notFound();
   const [entries, sp] = await Promise.all([listLibrary(actor), searchParams]);
+  const t = await getTranslations("admin.library");
+  const ta = await getTranslations("admin");
   return (
     <section className="space-y-6">
-      <h1 className="text-2xl font-semibold">Stakeholder library</h1>
-      <p className="text-muted-foreground max-w-prose text-sm">
-        The roles your organization works with most. When a project manager asks for stakeholder
-        suggestions, these are offered first, with the concerns you list here as the starting point.
-        Power, interest and attitude are assessed per project.
-      </p>
+      <h1 className="text-2xl font-semibold">{t("title")}</h1>
+      <p className="text-muted-foreground max-w-prose text-sm">{t("intro")}</p>
       {sp.saved && (
         <p role="status" className="rounded border border-green-600 p-2 text-sm">
-          Saved.
+          {ta("saved")}
         </p>
       )}
       {sp.error && (
@@ -38,28 +37,22 @@ export default async function StakeholderLibraryPage({
         className="grid gap-3 rounded-md border p-4 md:grid-cols-[1fr_2fr_auto_auto] md:items-end"
       >
         <label className="grid gap-1 text-sm">
-          New role
-          <Input name="roleName" required maxLength={160} placeholder="e.g. Works Council" />
+          {t("newRole")}
+          <Input name="roleName" required maxLength={160} placeholder={t("newRolePlaceholder")} />
         </label>
         <label className="grid gap-1 text-sm">
-          Usual concerns
-          <Input
-            name="defaultConcerns"
-            maxLength={1000}
-            placeholder="What they typically care about"
-          />
+          {t("concerns")}
+          <Input name="defaultConcerns" maxLength={1000} placeholder={t("concernsPlaceholder")} />
         </label>
         <label className="flex items-center gap-2 pb-2 text-sm">
-          <input type="checkbox" name="isExternal" /> External
+          <input type="checkbox" name="isExternal" /> {t("external")}
         </label>
-        <Button type="submit">Add role</Button>
+        <Button type="submit">{t("addRole")}</Button>
       </form>
 
-      <ul className="divide-y rounded-md border" aria-label="Library roles">
+      <ul className="divide-y rounded-md border" aria-label={t("listLabel")}>
         {entries.length === 0 && (
-          <li className="text-muted-foreground p-4 text-sm">
-            The library is empty. Suggestions will use common private-sector roles instead.
-          </li>
+          <li className="text-muted-foreground p-4 text-sm">{t("empty")}</li>
         )}
         {entries.map((e) => (
           <li key={e.id} data-testid="library-entry" className="p-3">
@@ -73,28 +66,29 @@ export default async function StakeholderLibraryPage({
                 defaultValue={e.roleName}
                 required
                 maxLength={160}
-                aria-label={`Role name: ${e.roleName}`}
+                aria-label={t("roleName", { name: e.roleName })}
               />
               <Input
                 name="defaultConcerns"
                 defaultValue={e.defaultConcerns ?? ""}
                 maxLength={1000}
-                aria-label={`Usual concerns of ${e.roleName}`}
+                aria-label={t("concernsOf", { name: e.roleName })}
               />
               <label className="flex items-center gap-2 text-sm">
-                <input type="checkbox" name="isExternal" defaultChecked={e.isExternal} /> External
+                <input type="checkbox" name="isExternal" defaultChecked={e.isExternal} />{" "}
+                {t("external")}
               </label>
               <Button type="submit" size="sm" variant="outline">
-                Save
+                {ta("save")}
               </Button>
               <Button
                 type="submit"
                 size="sm"
                 variant="ghost"
                 formAction={deleteEntryAction}
-                aria-label={`Delete ${e.roleName}`}
+                aria-label={t("deleteLabel", { name: e.roleName })}
               >
-                Delete
+                {t("delete")}
               </Button>
             </form>
           </li>

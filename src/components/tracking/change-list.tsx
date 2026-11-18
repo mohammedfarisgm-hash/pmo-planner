@@ -1,24 +1,20 @@
 import { AlertTriangle, Info } from "lucide-react";
+import { useLocale, useTranslations } from "next-intl";
+import { useLabeller } from "@/i18n/labeller";
+import { countOf, type L } from "@/lib/exports/lang";
 import type { ScheduleChange, ScheduleConflict } from "@/lib/scheduler";
 import { fmtDay } from "./format";
 
-const KIND_TEXT: Record<ScheduleChange["kinds"][number], string> = {
-  added: "New",
-  removed: "Removed",
-  moved: "Moved",
-  resized: "Length changed",
-  became_critical: "Now critical",
-  no_longer_critical: "No longer critical",
-};
-
-const shift = (n: number | null) =>
-  n === null || n === 0 ? "" : `${n > 0 ? "+" : ""}${n} working day${Math.abs(n) === 1 ? "" : "s"}`;
+/** "+3 working days", "-1 working day", or nothing when the finish does not move. */
+const shift = (n: number | null, L: L) =>
+  n === null || n === 0 ? "" : `${n > 0 ? "+" : "-"}${countOf(L, Math.abs(n), "working day")}`;
 
 /** Conflicts: what the change breaks or puts at risk. Errors say "Problem", warnings "Heads-up". */
 export function ConflictList({ conflicts }: { conflicts: readonly ScheduleConflict[] }) {
+  const t = useTranslations("tracking.changeList");
   if (conflicts.length === 0) return null;
   return (
-    <ul className="space-y-1" aria-label="Conflicts">
+    <ul className="space-y-1" aria-label={t("conflicts")}>
       {conflicts.map((c, i) => (
         <li
           key={`${c.kind}-${i}`}
@@ -36,7 +32,7 @@ export function ConflictList({ conflicts }: { conflicts: readonly ScheduleConfli
             <Info className="mt-0.5 size-4 shrink-0" aria-hidden />
           )}
           <span>
-            <strong>{c.severity === "error" ? "Problem: " : "Heads-up: "}</strong>
+            <strong>{c.severity === "error" ? t("problem") : t("headsUp")} </strong>
             {c.message}
           </span>
         </li>
@@ -53,46 +49,60 @@ export function ChangeList({
   changes: readonly ScheduleChange[];
   limit?: number;
 }) {
-  if (changes.length === 0)
-    return <p className="text-muted-foreground text-sm">No dates change.</p>;
+  const t = useTranslations("tracking.changeList");
+  const tt = useTranslations("tracking");
+  const tc = useTranslations("wizard.common");
+  const L = useLabeller();
+  const tag = useLocale();
+  if (changes.length === 0) return <p className="text-muted-foreground text-sm">{t("noChange")}</p>;
   const shown = changes.slice(0, limit);
   return (
     <div className="overflow-x-auto rounded-md border">
       <table className="w-full text-sm" data-testid="change-table">
-        <caption className="sr-only">Activities whose dates change</caption>
-        <thead className="bg-muted text-left">
+        <caption className="sr-only">{t("caption")}</caption>
+        <thead className="bg-muted text-start">
           <tr>
             <th scope="col" className="p-2">
-              Activity
+              {t("activity")}
             </th>
             <th scope="col" className="p-2">
-              Now
+              {t("now")}
             </th>
             <th scope="col" className="p-2">
-              After
+              {t("after")}
             </th>
             <th scope="col" className="p-2">
-              Change
+              {t("change")}
             </th>
           </tr>
         </thead>
         <tbody>
           {shown.map((c) => (
             <tr key={c.id} className="border-t" data-testid="change-row">
-              <th scope="row" className="p-2 text-left font-normal">
-                <span className="text-muted-foreground mr-1 tabular-nums">{c.wbsCode}</span>
+              <th scope="row" className="p-2 text-start font-normal">
+                <span className="text-muted-foreground me-1 tabular-nums">{c.wbsCode}</span>
                 {c.name}
               </th>
               <td className="p-2 whitespace-nowrap">
-                {c.before ? `${fmtDay(c.before.start)} to ${fmtDay(c.before.finish)}` : "-"}
+                {c.before
+                  ? tt("range", {
+                      start: fmtDay(c.before.start, tag),
+                      finish: fmtDay(c.before.finish, tag),
+                    })
+                  : "-"}
               </td>
               <td className="p-2 whitespace-nowrap">
-                {c.after ? `${fmtDay(c.after.start)} to ${fmtDay(c.after.finish)}` : "-"}
+                {c.after
+                  ? tt("range", {
+                      start: fmtDay(c.after.start, tag),
+                      finish: fmtDay(c.after.finish, tag),
+                    })
+                  : "-"}
               </td>
               <td className="p-2">
-                {c.kinds.map((k) => KIND_TEXT[k]).join(", ")}
-                {shift(c.finishShiftDays) && (
-                  <span className="text-muted-foreground"> ({shift(c.finishShiftDays)})</span>
+                {c.kinds.map((k) => t(`kinds.${k}`)).join(tc("listSeparator"))}
+                {shift(c.finishShiftDays, L) && (
+                  <span className="text-muted-foreground"> ({shift(c.finishShiftDays, L)})</span>
                 )}
               </td>
             </tr>
@@ -101,7 +111,7 @@ export function ChangeList({
       </table>
       {changes.length > limit && (
         <p className="text-muted-foreground border-t p-2 text-xs">
-          and {changes.length - limit} more.
+          {tt("more", { n: changes.length - limit })}
         </p>
       )}
     </div>

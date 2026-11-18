@@ -1,8 +1,10 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
+import { getTranslations } from "next-intl/server";
+import { enumLabel } from "@/i18n/enum-label";
 import { requireActor } from "@/lib/auth/session";
 import { ForbiddenError, hasOrgPermission } from "@/lib/auth/permissions";
-import { PROJECT_TYPE_LABELS, isProjectType } from "@/lib/plan/project-types";
+import { isProjectType } from "@/lib/plan/project-types";
 import { TemplateFormatError } from "@/lib/templates/schema";
 import { getTemplate, listTemplateVersions } from "@/server/templates";
 import { listProjects } from "@/server/projects";
@@ -25,6 +27,8 @@ export default async function TemplatePreviewPage({
   const actor = await requireActor();
   if (!hasOrgPermission(actor.role, "template:use")) notFound();
   const [{ ref: raw }, sp] = await Promise.all([params, searchParams]);
+  const words = await getTranslations("templates");
+  const te = await getTranslations("enums");
   const ref = decodeURIComponent(raw);
   let detail;
   try {
@@ -35,13 +39,13 @@ export default async function TemplatePreviewPage({
       return (
         <section className="space-y-3">
           <Link href="/templates" className="text-muted-foreground text-sm underline">
-            All templates
+            {words("allTemplates")}
           </Link>
           <p
             role="alert"
             className="border-destructive text-destructive rounded border p-3 text-sm"
           >
-            This template cannot be read: {e.message}
+            {words("cannotRead", { message: e.message })}
           </p>
         </section>
       );
@@ -56,21 +60,28 @@ export default async function TemplatePreviewPage({
     <section className="space-y-6" data-testid="template-preview">
       <div className="space-y-2">
         <Link href="/templates" className="text-muted-foreground text-sm underline">
-          All templates
+          {words("allTemplates")}
         </Link>
         <div className="flex flex-wrap items-center gap-2">
           <h1 className="text-2xl font-semibold" data-testid="template-title">
-            {t.name}
+            {/* A built-in template is named after its project type: say it in the person's language. */}
+            {t.kind === "BUILT_IN" && isProjectType(t.projectType)
+              ? enumLabel(te, "projectType", t.projectType)
+              : t.name}
           </h1>
-          <Badge variant="secondary">
-            {t.kind === "BUILT_IN" ? "Built-in" : t.kind === "ORG_SHARED" ? "Shared" : "Private"}
-          </Badge>
-          {t.archived && <Badge variant="outline">Archived</Badge>}
+          <Badge variant="secondary">{words(`kinds.${t.kind}`)}</Badge>
+          {t.archived && <Badge variant="outline">{words("archived")}</Badge>}
         </div>
         <p className="text-muted-foreground text-sm">
-          {PROJECT_TYPE_LABELS[isProjectType(t.projectType) ? t.projectType : "CUSTOM"]} · used{" "}
-          {t.usageCount} {t.usageCount === 1 ? "time" : "times"}
-          {t.ownerName ? ` · by ${t.ownerName}` : ""}
+          {words(t.ownerName ? "usedLineBy" : "usedLine", {
+            type: enumLabel(
+              te,
+              "projectType",
+              isProjectType(t.projectType) ? t.projectType : "CUSTOM"
+            ),
+            n: t.usageCount,
+            name: t.ownerName ?? "",
+          })}
         </p>
         {t.description && <p className="max-w-prose text-sm">{t.description}</p>}
         <CountsLine t={t} />
@@ -89,7 +100,7 @@ export default async function TemplatePreviewPage({
 
       <section className="space-y-3" aria-labelledby="wbs-h">
         <h2 id="wbs-h" className="text-lg font-semibold">
-          Work breakdown
+          {words("wbs")}
         </h2>
         {preview.workstreams.map((w) => (
           <div key={w.name} className="rounded-md border" data-testid="preview-workstream">
@@ -99,20 +110,24 @@ export default async function TemplatePreviewPage({
                 <li
                   key={`${a.name}-${i}`}
                   className="flex flex-wrap items-center justify-between gap-2 px-3 py-1.5"
-                  style={{ paddingLeft: `${0.75 + a.depth * 1.25}rem` }}
+                  style={{ paddingInlineStart: `${0.75 + a.depth * 1.25}rem` }}
                   data-testid="preview-activity"
                 >
                   <span>
                     {a.isGate ? "◆ " : a.isMilestone ? "◇ " : ""}
                     {a.name}
-                    {a.eventDay ? ` (event day ${a.eventDay})` : ""}
+                    {a.eventDay ? " " + words("eventDay", { n: a.eventDay }) : ""}
                     {a.placement && <span className="text-muted-foreground"> · {a.placement}</span>}
                   </span>
                   <span className="text-muted-foreground text-xs whitespace-nowrap">
-                    {a.ownerRole && `${a.ownerRole} · `}
-                    {a.durationM} {a.durationM === 1 ? "day" : "days"}
-                    {a.after > 0 && ` · after ${a.after}`}
-                    {a.standard && " · PMBOK"}
+                    {[
+                      a.ownerRole,
+                      words("days", { n: a.durationM }),
+                      a.after > 0 ? words("after", { n: a.after }) : "",
+                      a.standard ? words("pmbok") : "",
+                    ]
+                      .filter(Boolean)
+                      .join(" · ")}
                   </span>
                 </li>
               ))}
@@ -124,17 +139,19 @@ export default async function TemplatePreviewPage({
       {preview.stakeholders.length > 0 && (
         <section className="space-y-2" aria-labelledby="roles-h">
           <h2 id="roles-h" className="text-lg font-semibold">
-            Stakeholder roles ({preview.stakeholders.length})
+            {words("roles", { n: preview.stakeholders.length })}
           </h2>
           <ul className="divide-y rounded-md border text-sm" data-testid="preview-roles">
             {preview.stakeholders.map((s) => (
               <li key={s.role} className="flex justify-between gap-2 px-3 py-1.5">
                 <span>
                   {s.role}
-                  {s.isExternal && <span className="text-muted-foreground"> · external</span>}
+                  {s.isExternal && (
+                    <span className="text-muted-foreground"> · {words("external")}</span>
+                  )}
                 </span>
                 <span className="text-muted-foreground text-xs">
-                  power {s.power}, interest {s.interest}
+                  {words("powerInterest", { power: s.power, interest: s.interest })}
                 </span>
               </li>
             ))}
@@ -145,14 +162,14 @@ export default async function TemplatePreviewPage({
       {preview.risks.length > 0 && (
         <section className="space-y-2" aria-labelledby="risks-h">
           <h2 id="risks-h" className="text-lg font-semibold">
-            Risks ({preview.risks.length})
+            {words("risks", { n: preview.risks.length })}
           </h2>
           <ul className="divide-y rounded-md border text-sm" data-testid="preview-risks">
             {preview.risks.map((r) => (
               <li key={r.title} className="flex justify-between gap-2 px-3 py-1.5">
                 <span>{r.title}</span>
                 <span className="text-muted-foreground text-xs">
-                  score {r.score}
+                  {words("score", { score: r.score })}
                   {r.ownerRole && ` · ${r.ownerRole}`}
                 </span>
               </li>
@@ -164,12 +181,9 @@ export default async function TemplatePreviewPage({
       {!isBuiltInRef(t.ref) && (
         <section className="space-y-3" aria-labelledby="versions-h" data-testid="template-versions">
           <h2 id="versions-h" className="text-lg font-semibold">
-            Version history
+            {words("versionHistory")}
           </h2>
-          <p className="text-muted-foreground max-w-prose text-sm">
-            The content a template had before it was replaced is kept here. Restoring an older
-            version makes it the current content again (as a new version); nothing is ever deleted.
-          </p>
+          <p className="text-muted-foreground max-w-prose text-sm">{words("versionIntro")}</p>
           <ul className="divide-y rounded-md border text-sm">
             {versions.map((v) => (
               <li
@@ -179,19 +193,22 @@ export default async function TemplatePreviewPage({
                 data-version={v.version}
               >
                 <span>
-                  <strong>Version {v.version}</strong>
-                  {v.current ? " (current)" : ""}
+                  <strong>{words("version", { n: v.version })}</strong>
+                  {v.current ? " " + words("current") : ""}
                   <span className="text-muted-foreground">
                     {" "}
                     · {new Date(v.at).toISOString().slice(0, 10)}
-                    {v.changedByName ? ` · replaced by ${v.changedByName}` : ""}
+                    {v.changedByName ? " · " + words("replacedBy", { name: v.changedByName }) : ""}
                     {v.note ? ` · ${v.note}` : ""}
                   </span>
                 </span>
                 <span className="flex items-center gap-3">
                   <span className="text-muted-foreground text-xs">
-                    {v.counts.activities} activities, {v.counts.stakeholders} roles,{" "}
-                    {v.counts.risks} risks
+                    {words("versionCounts", {
+                      activities: v.counts.activities,
+                      roles: v.counts.stakeholders,
+                      risks: v.counts.risks,
+                    })}
                   </span>
                   {v.canRestore && (
                     <form action={restoreTemplateVersionAction}>
@@ -199,7 +216,7 @@ export default async function TemplatePreviewPage({
                       <input type="hidden" name="back" value={back} />
                       <input type="hidden" name="version" value={v.version} />
                       <Button type="submit" size="sm" variant="outline">
-                        Restore version {v.version}
+                        {words("restoreVersion", { n: v.version })}
                       </Button>
                     </form>
                   )}
@@ -216,11 +233,10 @@ export default async function TemplatePreviewPage({
               <input type="hidden" name="ref" value={t.ref} />
               <input type="hidden" name="back" value={back} />
               <p role="note" className="text-muted-foreground text-xs">
-                Replaces the content of this template with the structure of a project (never dates,
-                names or progress). The current content is kept as version {versions[0]?.version}.
+                {words("updateNote", { n: versions[0]?.version ?? 1 })}
               </p>
               <label className="grid gap-1 text-sm">
-                Project
+                {words("project")}
                 <select name="projectId" className="rounded border px-2 py-2" required>
                   {projects.map((p) => (
                     <option key={p.id} value={p.id}>
@@ -230,11 +246,11 @@ export default async function TemplatePreviewPage({
                 </select>
               </label>
               <label className="grid gap-1 text-sm">
-                Note (optional)
-                <Input name="note" maxLength={300} placeholder="Why it changed" />
+                {words("noteOptional")}
+                <Input name="note" maxLength={300} placeholder={words("notePlaceholder")} />
               </label>
               <Button type="submit" size="sm" variant="outline" className="justify-self-start">
-                Update from this project
+                {words("update")}
               </Button>
             </form>
           )}

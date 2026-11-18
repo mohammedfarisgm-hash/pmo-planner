@@ -190,6 +190,17 @@ export function overdueActivities(
  * What the dashboard says when it has no risk to list. An empty register must never read as good news ("No open
  * risks"): it says the register is empty. Only a register whose risks are all closed says "no open risks".
  */
+/**
+ * The reasons of a status in a person's language: the stored ones are English, so another language builds them again
+ * from the same figures (`ragInput`), exactly as the exports do.
+ */
+export function ragReasonsIn(
+  m: { rag: Rag | null; ragReasons: string[]; ragInput?: RagInput | null },
+  L: L
+): string[] {
+  return L.lang !== "en" && m.rag && m.ragInput ? ragStatus(m.ragInput, L).reasons : m.ragReasons;
+}
+
 export function noRisksText(totalRisks: number): string {
   return totalRisks === 0
     ? "Risk register is empty."

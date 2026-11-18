@@ -2,6 +2,8 @@
 
 import { Fragment, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
+import { useLocale, useTranslations } from "next-intl";
+import { enumLabel } from "@/i18n/enum-label";
 import {
   assignActivityAction,
   progressHistoryAction,
@@ -9,11 +11,7 @@ import {
 } from "@/app/(app)/projects/tracking-actions";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import {
-  PROGRESS_STATUS_LABEL,
-  PROGRESS_STATUSES,
-  type ProgressStatus,
-} from "@/lib/progress/rules";
+import { PROGRESS_STATUSES, type ProgressStatus } from "@/lib/progress/rules";
 import type { TrackedRow, TrackingView } from "@/lib/progress/view-types";
 import { StatusBadge, fmtDateTime, fmtDay } from "./format";
 import { ReplanPanel } from "./replan-panel";
@@ -47,6 +45,10 @@ function formFor(r: TrackedRow): Form {
  */
 export function ProgressTable({ projectId, view }: { projectId: string; view: TrackingView }) {
   const router = useRouter();
+  const t = useTranslations("tracking.progress");
+  const tc = useTranslations("wizard.common");
+  const te = useTranslations("enums");
+  const tag = useLocale();
   const [filter, setFilter] = useState<Filter>(view.canReportAll ? "all" : "mine");
   const [open, setOpen] = useState<string | null>(null);
   const [form, setForm] = useState<Form | null>(null);
@@ -101,17 +103,17 @@ export function ProgressTable({ projectId, view }: { projectId: string; view: Tr
     });
     setBusy(false);
     if (!res.ok) {
-      setError(res.error ?? "Could not save.");
+      setError(res.error ?? t("couldNotSave"));
       return;
     }
-    setNotice(res.data?.adjustments.length ? res.data.adjustments.join(" ") : "Saved.");
+    setNotice(res.data?.adjustments.length ? res.data.adjustments.join(" ") : t("saved"));
     setOpen(null);
     router.refresh();
   };
   const assign = async (r: TrackedRow, userId: string) => {
     setError(null);
     const res = await assignActivityAction(projectId, r.id, userId || null);
-    if (!res.ok) setError(res.error ?? "Could not assign.");
+    if (!res.ok) setError(res.error ?? t("couldNotAssign"));
     else router.refresh();
   };
   const loadHistory = async (r: TrackedRow) => {
@@ -120,26 +122,18 @@ export function ProgressTable({ projectId, view }: { projectId: string; view: Tr
   };
 
   if (view.projectStatus === "DRAFT" || view.projectStatus === "PLANNING")
-    return (
-      <p className="text-muted-foreground text-sm">
-        Progress can be reported once the plan has a baseline.
-      </p>
-    );
+    return <p className="text-muted-foreground text-sm">{t("notBaselined")}</p>;
 
   return (
     <div className="space-y-4">
       <ReplanPanel projectId={projectId} replan={view.replan} canEdit={view.canEdit} />
-      <div
-        className="flex flex-wrap items-center gap-2"
-        role="group"
-        aria-label="Filter activities"
-      >
+      <div className="flex flex-wrap items-center gap-2" role="group" aria-label={t("filterLabel")}>
         {(
           [
-            ["all", "All work"],
-            ["mine", "Assigned to me"],
-            ["overdue", `Overdue (${view.overdue.length})`],
-            ["blocked", "Blocked"],
+            ["all", t("filterAll")],
+            ["mine", t("filterMine")],
+            ["overdue", t("filterOverdue", { n: view.overdue.length })],
+            ["blocked", t("filterBlocked")],
           ] as const
         ).map(([id, label]) => (
           <Button
@@ -166,25 +160,21 @@ export function ProgressTable({ projectId, view }: { projectId: string; view: Tr
       )}
       {shown.length === 0 ? (
         <p className="text-muted-foreground text-sm">
-          {filter === "mine"
-            ? "Nothing is assigned to you."
-            : filter === "all"
-              ? "There is no work to show."
-              : "Nothing matches this filter."}
+          {filter === "mine" ? t("emptyMine") : filter === "all" ? t("emptyAll") : t("emptyFilter")}
         </p>
       ) : (
         <div className="overflow-x-auto rounded-md border">
           <table className="w-full min-w-[56rem] text-sm" data-testid="progress-table">
-            <caption className="sr-only">Progress by activity</caption>
-            <thead className="bg-muted text-left">
+            <caption className="sr-only">{t("caption")}</caption>
+            <thead className="bg-muted text-start">
               <tr>
                 {[
-                  "Activity",
-                  "Assigned to",
-                  "Status",
-                  "Done",
-                  "Planned finish",
-                  "Baseline finish",
+                  t("activity"),
+                  t("assignedTo"),
+                  t("status"),
+                  t("done"),
+                  t("plannedFinish"),
+                  t("baselineFinish"),
                   "",
                 ].map((h) => (
                   <th key={h || "x"} scope="col" className="p-2">
@@ -204,12 +194,12 @@ export function ProgressTable({ projectId, view }: { projectId: string; view: Tr
                       data-activity={r.id}
                       data-overdue={overdue.has(r.id) ? "true" : undefined}
                     >
-                      <th scope="row" className="p-2 text-left font-normal">
-                        <span className="text-muted-foreground mr-1 tabular-nums">{r.code}</span>
+                      <th scope="row" className="p-2 text-start font-normal">
+                        <span className="text-muted-foreground me-1 tabular-nums">{r.code}</span>
                         {r.name}
                         {overdue.has(r.id) && (
-                          <span className="ml-2 rounded border border-red-300 px-1 text-xs text-red-800 dark:text-red-300">
-                            Overdue
+                          <span className="ms-2 rounded border border-red-300 px-1 text-xs text-red-800 dark:text-red-300">
+                            {t("overdueTag")}
                           </span>
                         )}
                       </th>
@@ -217,11 +207,11 @@ export function ProgressTable({ projectId, view }: { projectId: string; view: Tr
                         {view.canReportAll ? (
                           <select
                             className={select}
-                            aria-label={`Assigned to, ${r.code} ${r.name}`}
+                            aria-label={t("assignedToFor", { activity: `${r.code} ${r.name}` })}
                             value={r.assigneeId ?? ""}
                             onChange={(e) => void assign(r, e.target.value)}
                           >
-                            <option value="">Nobody</option>
+                            <option value="">{t("nobody")}</option>
                             {view.members.map((m) => (
                               <option key={m.id} value={m.id}>
                                 {m.name}
@@ -229,15 +219,15 @@ export function ProgressTable({ projectId, view }: { projectId: string; view: Tr
                             ))}
                           </select>
                         ) : (
-                          (r.assigneeName ?? "Nobody")
+                          (r.assigneeName ?? t("nobody"))
                         )}
                       </td>
                       <td className="p-2">
                         <StatusBadge status={r.status} />
                       </td>
                       <td className="p-2 tabular-nums">{point ? "" : `${r.percentComplete}%`}</td>
-                      <td className="p-2 whitespace-nowrap">{fmtDay(r.plannedFinish)}</td>
-                      <td className="p-2 whitespace-nowrap">{fmtDay(r.baselineFinish)}</td>
+                      <td className="p-2 whitespace-nowrap">{fmtDay(r.plannedFinish, tag)}</td>
+                      <td className="p-2 whitespace-nowrap">{fmtDay(r.baselineFinish, tag)}</td>
                       <td className="p-2 whitespace-nowrap">
                         {mayUpdate(r) && (
                           <Button
@@ -247,7 +237,7 @@ export function ProgressTable({ projectId, view }: { projectId: string; view: Tr
                             onClick={() => (open === r.id ? setOpen(null) : start(r))}
                             aria-expanded={open === r.id}
                           >
-                            Update
+                            {t("update")}
                           </Button>
                         )}{" "}
                         <Button
@@ -255,9 +245,9 @@ export function ProgressTable({ projectId, view }: { projectId: string; view: Tr
                           size="sm"
                           variant="ghost"
                           onClick={() => void loadHistory(r)}
-                          aria-label={`History for ${r.code} ${r.name}`}
+                          aria-label={t("historyFor", { activity: `${r.code} ${r.name}` })}
                         >
-                          History
+                          {t("history")}
                         </Button>
                       </td>
                     </tr>
@@ -266,7 +256,7 @@ export function ProgressTable({ projectId, view }: { projectId: string; view: Tr
                         <td colSpan={7} className="space-y-3 p-3">
                           <div className="flex flex-wrap items-end gap-3">
                             <label className="space-y-1 text-sm">
-                              <span className="block font-medium">Status</span>
+                              <span className="block font-medium">{t("status")}</span>
                               <select
                                 className={select}
                                 value={form.status}
@@ -278,14 +268,14 @@ export function ProgressTable({ projectId, view }: { projectId: string; view: Tr
                                   (s) => !point || s === "NOT_STARTED" || s === "DONE"
                                 ).map((s) => (
                                   <option key={s} value={s}>
-                                    {PROGRESS_STATUS_LABEL[s]}
+                                    {enumLabel(te, "progressStatus", s)}
                                   </option>
                                 ))}
                               </select>
                             </label>
                             {!point && (
                               <label className="space-y-1 text-sm">
-                                <span className="block font-medium">Percent complete</span>
+                                <span className="block font-medium">{t("percent")}</span>
                                 <Input
                                   type="number"
                                   min={0}
@@ -298,7 +288,7 @@ export function ProgressTable({ projectId, view }: { projectId: string; view: Tr
                               </label>
                             )}
                             <label className="space-y-1 text-sm">
-                              <span className="block font-medium">Actual start</span>
+                              <span className="block font-medium">{t("actualStart")}</span>
                               <Input
                                 type="date"
                                 max={view.today}
@@ -308,7 +298,7 @@ export function ProgressTable({ projectId, view }: { projectId: string; view: Tr
                               />
                             </label>
                             <label className="space-y-1 text-sm">
-                              <span className="block font-medium">Actual finish</span>
+                              <span className="block font-medium">{t("actualFinish")}</span>
                               <Input
                                 type="date"
                                 max={view.today}
@@ -319,7 +309,7 @@ export function ProgressTable({ projectId, view }: { projectId: string; view: Tr
                             </label>
                           </div>
                           <label className="block space-y-1 text-sm">
-                            <span className="block font-medium">Comment (optional)</span>
+                            <span className="block font-medium">{t("comment")}</span>
                             <Input
                               value={form.comment}
                               maxLength={2000}
@@ -338,7 +328,7 @@ export function ProgressTable({ projectId, view }: { projectId: string; view: Tr
                               disabled={busy}
                               onClick={() => void save(r)}
                             >
-                              Save progress
+                              {t("save")}
                             </Button>
                             <Button
                               type="button"
@@ -346,7 +336,7 @@ export function ProgressTable({ projectId, view }: { projectId: string; view: Tr
                               variant="outline"
                               onClick={() => setOpen(null)}
                             >
-                              Cancel
+                              {tc("cancel")}
                             </Button>
                           </div>
                         </td>
@@ -356,13 +346,18 @@ export function ProgressTable({ projectId, view }: { projectId: string; view: Tr
                       <tr data-testid="progress-history">
                         <td colSpan={7} className="p-3 text-xs">
                           {history[r.id].length === 0 ? (
-                            "No updates yet."
+                            t("noUpdates")
                           ) : (
                             <ul className="space-y-1">
                               {history[r.id].map((h) => (
                                 <li key={h.id}>
-                                  {fmtDateTime(h.at)}, {h.by}: {PROGRESS_STATUS_LABEL[h.status]},{" "}
-                                  {h.percentComplete}%{h.comment ? `. ${h.comment}` : ""}
+                                  {t("historyLine", {
+                                    at: fmtDateTime(h.at, tag),
+                                    by: h.by,
+                                    status: enumLabel(te, "progressStatus", h.status),
+                                    percent: h.percentComplete,
+                                  })}
+                                  {h.comment ? `. ${h.comment}` : ""}
                                 </li>
                               ))}
                             </ul>

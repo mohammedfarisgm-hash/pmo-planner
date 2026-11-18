@@ -1,9 +1,11 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
+import { getTranslations } from "next-intl/server";
+import { enumLabel } from "@/i18n/enum-label";
 import { requireActor } from "@/lib/auth/session";
 import { ForbiddenError, hasOrgPermission } from "@/lib/auth/permissions";
 import { getProject } from "@/server/projects";
-import { PROJECT_STATUS_LABELS, labelOf } from "@/lib/labels";
+
 import { Badge } from "@/components/ui/badge";
 import { SaveAsTemplate } from "@/components/templates/save-as-template";
 import { WorkspaceNav } from "@/components/tracking/workspace-nav";
@@ -22,12 +24,14 @@ export default async function WorkspaceLayout({
     throw e;
   });
   const planning = project.status === "DRAFT" || project.status === "PLANNING";
+  const t = await getTranslations("workspace");
+  const te = await getTranslations("enums");
   return (
     <section className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
           <Link href="/dashboard" className="text-muted-foreground text-sm underline">
-            All projects
+            {t("allProjects")}
           </Link>
           <h1 className="text-2xl font-semibold" data-testid="project-name">
             {project.name}
@@ -42,11 +46,11 @@ export default async function WorkspaceLayout({
               href={`/projects/${project.id}/wizard/${project.wizardStep}`}
               className="text-sm underline"
             >
-              Continue planning (step {project.wizardStep})
+              {t("continuePlanning", { step: project.wizardStep })}
             </Link>
           )}
           <Badge variant="secondary" data-testid="project-status">
-            {labelOf(PROJECT_STATUS_LABELS, project.status)}
+            {enumLabel(te, "projectStatus", project.status)}
           </Badge>
         </div>
       </div>

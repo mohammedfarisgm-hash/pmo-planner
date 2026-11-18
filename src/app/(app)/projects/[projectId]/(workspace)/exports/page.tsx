@@ -1,48 +1,20 @@
 import { notFound } from "next/navigation";
+import { getTranslations } from "next-intl/server";
+import { LOCALE_NAMES } from "@/i18n/config";
 import { Download } from "lucide-react";
 import { requireActor } from "@/lib/auth/session";
 import { ForbiddenError } from "@/lib/auth/permissions";
-import { TABLE_IDS, type TableId } from "@/lib/exports/tables";
+import { TABLE_IDS } from "@/lib/exports/tables";
 import { baselineTag, cleanFileNamePart } from "@/lib/exports/sanitize";
 import { todayDay } from "@/lib/clock";
 import { loadExportsHeader } from "@/server/exports";
 
-const TABLE_LABEL: Record<TableId, string> = {
-  timeline: "Timeline and event dates",
-  schedule: "WBS and schedule",
-  stakeholders: "Stakeholders",
-  raci: "RACI",
-  risks: "Risks",
-  comms: "Communication plan",
-  milestones: "Milestones",
-  changes: "Change log (all requests)",
-};
-
+/** The files, in order; their names and descriptions are `exportsPage.formats` and `exportsPage.about`. */
 const FORMATS = [
-  {
-    key: "excel",
-    label: "Excel workbook",
-    ext: ".xlsx",
-    text: "WBS and schedule, stakeholders, RACI, risks, communication plan, milestones and the Change Log of every change request with its status. The audit copy.",
-  },
-  {
-    key: "pdf",
-    label: "Project plan (PDF)",
-    ext: ".pdf",
-    text: "Cover, charter summary, scope, WBS, schedule with a Gantt snapshot, stakeholders, RACI, risks, communication plan and a change log of approved requests.",
-  },
-  {
-    key: "pptx",
-    label: "Status deck (PowerPoint)",
-    ext: ".pptx",
-    text: "Eight slides: summary, RAG overview, milestones, progress by workstream, top risks, decisions needed and next steps.",
-  },
-  {
-    key: "msproject",
-    label: "MS Project XML",
-    ext: ".xml",
-    text: "Tasks with the working calendar and holidays, dependencies with type and lag, start-no-earlier-than constraints and baseline dates.",
-  },
+  { key: "excel", ext: ".xlsx" },
+  { key: "pdf", ext: ".pdf" },
+  { key: "pptx", ext: ".pptx" },
+  { key: "msproject", ext: ".xml" },
 ] as const;
 
 export default async function ExportsPage({ params }: { params: Promise<{ projectId: string }> }) {
@@ -53,30 +25,32 @@ export default async function ExportsPage({ params }: { params: Promise<{ projec
   };
   const head = await loadExportsHeader(actor, projectId).catch(guard);
   const base = `/api/projects/${head.projectId}/export`;
+  const t = await getTranslations("exportsPage");
   const example = `${cleanFileNamePart(head.projectName) || "project"}_excel_${todayDay()}_${baselineTag(head.baselineVersion)}.xlsx`;
   return (
     <div className="space-y-8">
       <header className="space-y-1">
-        <h2 className="text-lg font-semibold">Exports</h2>
+        <h2 className="text-lg font-semibold">{t("title")}</h2>
         <p className="text-muted-foreground max-w-3xl text-sm">
-          Every file is built from the project as it is now and shows the baseline version and the
-          date it was made. Files are named like <code className="text-xs">{example}</code>. Each
-          download is recorded in the audit log.
+          {t.rich("intro", {
+            example,
+            code: (chunks) => <code className="text-xs">{chunks}</code>,
+          })}
         </p>
       </header>
 
       <ul className="grid gap-3 sm:grid-cols-2" data-testid="export-list">
         {FORMATS.map((f) => (
           <li key={f.key} className="space-y-2 rounded-md border p-4">
-            <h3 className="font-medium">{f.label}</h3>
-            <p className="text-muted-foreground text-sm">{f.text}</p>
+            <h3 className="font-medium">{t(`formats.${f.key}`)}</h3>
+            <p className="text-muted-foreground text-sm">{t(`about.${f.key}`)}</p>
             <a
               href={`${base}/${f.key}`}
               download
               data-testid={`export-${f.key}`}
               className="bg-primary text-primary-foreground inline-flex items-center gap-2 rounded-md px-3 py-1.5 text-sm"
             >
-              <Download className="size-4" aria-hidden /> Download {f.ext}
+              <Download className="size-4" aria-hidden /> {t("download", { ext: f.ext })}
             </a>
             {f.key !== "msproject" && (
               <a
@@ -86,7 +60,7 @@ export default async function ExportsPage({ params }: { params: Promise<{ projec
                 lang="ar"
                 className="ms-2 inline-flex items-center gap-2 rounded-md border px-3 py-1.5 text-sm"
               >
-                <Download className="size-4" aria-hidden /> العربية {f.ext}
+                <Download className="size-4" aria-hidden /> {LOCALE_NAMES.ar} {f.ext}
               </a>
             )}
           </li>
@@ -95,32 +69,29 @@ export default async function ExportsPage({ params }: { params: Promise<{ projec
 
       <section aria-labelledby="csv-h" className="space-y-2">
         <h3 id="csv-h" className="font-medium">
-          CSV
+          {t("csvTitle")}
         </h3>
-        <p className="text-muted-foreground text-sm">
-          One table per file (UTF-8, comma separated). Text that could be read as a spreadsheet
-          formula is stored with a leading quote.
-        </p>
+        <p className="text-muted-foreground text-sm">{t("csvIntro")}</p>
         <ul className="flex flex-wrap gap-2">
-          {TABLE_IDS.map((t) => (
-            <li key={t}>
+          {TABLE_IDS.map((table) => (
+            <li key={table}>
               <a
-                href={`${base}/csv?table=${t}`}
+                href={`${base}/csv?table=${table}`}
                 download
-                data-testid={`export-csv-${t}`}
+                data-testid={`export-csv-${table}`}
                 className="inline-flex items-center gap-2 rounded-md border px-3 py-1.5 text-sm"
               >
-                <Download className="size-4" aria-hidden /> {TABLE_LABEL[t]}
+                <Download className="size-4" aria-hidden /> {t(`tables.${table}`)}
               </a>
               <a
-                href={`${base}/csv?table=${t}&lang=ar`}
+                href={`${base}/csv?table=${table}&lang=ar`}
                 download
-                data-testid={`export-csv-${t}-ar`}
+                data-testid={`export-csv-${table}-ar`}
                 lang="ar"
-                aria-label={`${TABLE_LABEL[t]} (Arabic)`}
+                aria-label={t("arabicCsv", { table: t(`tables.${table}`) })}
                 className="ms-1 inline-flex items-center rounded-md border px-2 py-1.5 text-sm"
               >
-                ع
+                {LOCALE_NAMES.ar.slice(1, 2)}
               </a>
             </li>
           ))}

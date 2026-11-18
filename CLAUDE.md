@@ -300,7 +300,7 @@ Detailed history, decisions, known bugs and the next-phase starting point are in
 - [x] Phase 7 — Approve & Baseline, progress tracking, dashboard, auto re-planning diff, drag-to-reschedule, Milestones and Gates tab (see section 21)
 - [x] Phase 8 — exports (Excel with Change Log, PDF plan, PowerPoint status deck, MS Project XML, CSV; see section 23)
 - [x] Phase 9 — template library (save as template, library page, start from template with optional AI tailoring, JSON export and import; see section 26)
-- [~] Phase 10 — accessibility, performance, full-flow E2E, sign-in lockout, Arabic exports and housekeeping are done (sections 27-33); Arabic for the new-project form and the wizard is done (slice 7c); Arabic for the workspace, admin and template screens and for the text made on the server is NOT (slice 7d, see docs/PROGRESS.md "RESUME HERE")
+- [~] Phase 10 — accessibility, performance, full-flow E2E, sign-in lockout, Arabic exports and housekeeping are done (sections 27-33); Arabic for every screen is done (slices 7a-7d); the text written inside services and rules (schedule conflicts, feasibility options, action errors...) is still English on an Arabic screen (see docs/PROGRESS.md "RESUME HERE" and section 1an)
 
 ## 13. Phase 1 notes
 
@@ -540,7 +540,12 @@ Detailed history, decisions, known bugs and the next-phase starting point are in
   - English messages that mirror a constant or a rule's own sentence are compared with it in `tests/unit/i18n/i18n.test.ts` (enum groups, process groups, RACI violations, Gantt marker names): add the pair there when you add such a message.
   - A callback that must stay the same function between renders reads its words from a ref (`use-generate.ts`); the WBS editor makes a row's words once (`useRowText`) for all rows.
   - In Arabic the power / interest grid mirrors and so do its Left / Right arrow keys.
-  - The browser check for a converted screen is in `tests/e2e/arabic.spec.ts` (its own throwaway user: never switch the shared demo users to Arabic, the English tests sign in as them).
+    - The browser check for a converted screen is in `tests/e2e/arabic.spec.ts` (its own throwaway user: never switch the shared demo users to Arabic, the English tests sign in as them).
+- **Slice 7d (workspace, change control, templates, admin; docs/PROGRESS.md section 1an):**
+  - What the readiness check says in another language is `blockerText` / `warningText` (`src/lib/baseline/readiness-text.ts`, pure, used by screens and exports); the reasons of a status are `ragReasonsIn(metrics, L)`; a stored change line is `changeLine(line, L)`; `targetText` takes the labeller. Use these on a screen, never the raw `message`.
+  - A component that takes words from the messages is unit-tested with `renderIn(locale, element)` (`tests/helpers/intl.tsx`).
+  - Before axe on a page, wait with `themeSettled(page)` (`tests/helpers/e2e-ready.ts`): on a cold load the dark class arrives just after the first paint and buttons fade for 150 ms.
+  - **Still English on an Arabic screen: text written inside services and pure rules** (schedule conflicts, feasibility options, not-ready reasons, Gantt tooltip details, action errors and flash messages, generation progress). The list and the two ways to do it are in section 1an.
 
 ## 32. Export languages (Phase 10)
 

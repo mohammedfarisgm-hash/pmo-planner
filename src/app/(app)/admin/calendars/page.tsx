@@ -1,4 +1,6 @@
 import { notFound } from "next/navigation";
+import { useLocale, useTranslations } from "next-intl";
+import { getTranslations } from "next-intl/server";
 import { requireActor } from "@/lib/auth/session";
 import { hasOrgPermission } from "@/lib/auth/permissions";
 import { listCalendars } from "@/server/calendars";
@@ -12,15 +14,24 @@ import {
   updateCalendarAction,
 } from "./actions";
 
-const DAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+/** "Sun" ... "Sat" in the language of the formatter tag (1 January 2023 was a Sunday). */
+const weekdays = (tag: string) =>
+  [0, 1, 2, 3, 4, 5, 6].map((d) =>
+    new Date(Date.UTC(2023, 0, 1 + d)).toLocaleDateString(tag, {
+      weekday: "short",
+      timeZone: "UTC",
+    })
+  );
 
 function WeekendPicker({ selected }: { selected: number[] }) {
+  const t = useTranslations("admin.calendars");
+  const days = weekdays(useLocale());
   return (
     <fieldset className="flex flex-wrap items-center gap-3 text-sm">
-      <legend className="sr-only">Weekend days</legend>
-      <span className="text-muted-foreground">Weekend:</span>
-      {DAYS.map((d, i) => (
-        <label key={d} className="flex items-center gap-1">
+      <legend className="sr-only">{t("weekendDays")}</legend>
+      <span className="text-muted-foreground">{t("weekend")}</span>
+      {days.map((d, i) => (
+        <label key={i} className="flex items-center gap-1">
           <input
             type="checkbox"
             name="weekendDays"
@@ -42,17 +53,15 @@ export default async function CalendarsPage({
   const actor = await requireActor();
   if (!hasOrgPermission(actor.role, "org:manage_calendars")) notFound();
   const [calendars, sp] = await Promise.all([listCalendars(actor), searchParams]);
+  const t = await getTranslations("admin.calendars");
+  const ta = await getTranslations("admin");
   return (
     <section className="space-y-8">
-      <h1 className="text-2xl font-semibold">Calendars and holidays</h1>
-      <p className="text-muted-foreground max-w-prose text-sm">
-        The working week and the holidays the scheduler will skip. The default is Sunday to Thursday
-        with Friday and Saturday off. Projects pick one of these calendars and can add their own
-        blackout dates.
-      </p>
+      <h1 className="text-2xl font-semibold">{t("title")}</h1>
+      <p className="text-muted-foreground max-w-prose text-sm">{t("intro")}</p>
       {sp.saved && (
         <p role="status" className="rounded border border-green-600 p-2 text-sm">
-          Saved.
+          {ta("saved")}
         </p>
       )}
       {sp.error && (
@@ -71,35 +80,35 @@ export default async function CalendarsPage({
                 defaultValue={c.name}
                 required
                 className="max-w-xs"
-                aria-label="Calendar name"
+                aria-label={t("calendarName")}
               />
               <Button type="submit" size="sm" variant="outline">
-                Save
+                {ta("save")}
               </Button>
             </div>
             <WeekendPicker selected={c.weekendDays} />
           </form>
 
           <table className="w-full text-sm">
-            <caption className="sr-only">Holidays for {c.name}</caption>
+            <caption className="sr-only">{t("holidaysFor", { name: c.name })}</caption>
             <tbody>
               {c.holidays.map((h) => (
                 <tr key={h.id} className="border-t">
                   <td className="py-1.5">{h.date.toISOString().slice(0, 10)}</td>
                   <td>{h.name}</td>
                   <td className="text-muted-foreground">
-                    {h.isBlackout ? "Blackout" : "Public holiday"}
+                    {h.isBlackout ? t("blackout") : t("publicHoliday")}
                   </td>
-                  <td className="text-right">
+                  <td className="text-end">
                     <form action={removeHolidayAction}>
                       <input type="hidden" name="holidayId" value={h.id} />
                       <Button
                         type="submit"
                         size="sm"
                         variant="ghost"
-                        aria-label={`Remove ${h.name}`}
+                        aria-label={t("removeLabel", { name: h.name })}
                       >
-                        Remove
+                        {t("remove")}
                       </Button>
                     </form>
                   </td>
@@ -107,7 +116,7 @@ export default async function CalendarsPage({
               ))}
               {c.holidays.length === 0 && (
                 <tr>
-                  <td className="text-muted-foreground py-2">No holidays yet.</td>
+                  <td className="text-muted-foreground py-2">{t("noHolidays")}</td>
                 </tr>
               )}
             </tbody>
@@ -115,42 +124,44 @@ export default async function CalendarsPage({
 
           <form action={addHolidayAction} className="flex flex-wrap items-center gap-2">
             <input type="hidden" name="calendarId" value={c.id} />
-            <Input type="date" name="date" required className="w-40" aria-label="Date" />
+            <Input type="date" name="date" required className="w-40" aria-label={t("date")} />
             <Input
               name="name"
-              placeholder="Holiday name"
+              placeholder={t("holidayName")}
               required
               className="max-w-56"
-              aria-label="Holiday name"
+              aria-label={t("holidayName")}
             />
             <label className="flex items-center gap-1 text-sm">
-              <input type="checkbox" name="isBlackout" /> Blackout
+              <input type="checkbox" name="isBlackout" /> {t("blackout")}
             </label>
             <Button type="submit" size="sm">
-              Add
+              {t("add")}
             </Button>
           </form>
 
           <form action={deleteCalendarAction}>
             <input type="hidden" name="calendarId" value={c.id} />
             <Button type="submit" size="sm" variant="outline">
-              Delete calendar{c._count.projects ? ` (used by ${c._count.projects})` : ""}
+              {c._count.projects
+                ? t("deleteCalendarUsed", { n: c._count.projects })
+                : t("deleteCalendar")}
             </Button>
           </form>
         </article>
       ))}
 
       <form action={createCalendarAction} className="space-y-3 rounded-md border p-4">
-        <h2 className="font-medium">New calendar</h2>
+        <h2 className="font-medium">{t("newCalendar")}</h2>
         <Input
           name="name"
-          placeholder="Name"
+          placeholder={t("name")}
           required
           className="max-w-xs"
-          aria-label="New calendar name"
+          aria-label={t("newCalendarName")}
         />
         <WeekendPicker selected={[5, 6]} />
-        <Button type="submit">Create calendar</Button>
+        <Button type="submit">{t("create")}</Button>
       </form>
     </section>
   );

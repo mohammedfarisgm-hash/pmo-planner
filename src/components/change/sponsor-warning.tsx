@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
+import { useTranslations } from "next-intl";
 import { AlertTriangle } from "lucide-react";
 import { addSponsorAsViewerAction } from "@/app/(app)/projects/change-actions";
 import { Button } from "@/components/ui/button";
@@ -19,9 +20,11 @@ export function SponsorWarning({
   warning: SponsorAccessWarning;
 }) {
   const router = useRouter();
+  const t = useTranslations("changes.sponsor");
+  const tc = useTranslations("wizard.common");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const names = warning.users.map((u) => u.name).join(", ");
+  const names = warning.users.map((u) => u.name).join(tc("listSeparator"));
   return (
     <div
       role="alert"
@@ -30,12 +33,7 @@ export function SponsorWarning({
     >
       <div className="flex items-start gap-2">
         <AlertTriangle className="mt-0.5 size-4 shrink-0" aria-hidden />
-        <p>
-          {names} {warning.users.length === 1 ? "is" : "are"} linked to the Project Sponsor but{" "}
-          {warning.users.length === 1 ? "is" : "are"} not on this project, so{" "}
-          {warning.users.length === 1 ? "they cannot" : "they cannot"} see or approve change
-          requests.
-        </p>
+        <p>{t(warning.users.length === 1 ? "linkedOne" : "linkedMany", { names })}</p>
       </div>
       {warning.canFix ? (
         <Button
@@ -47,16 +45,14 @@ export function SponsorWarning({
             setError(null);
             const r = await addSponsorAsViewerAction(projectId);
             setBusy(false);
-            if (!r.ok) return setError(r.error ?? "Could not add them.");
+            if (!r.ok) return setError(r.error ?? t("couldNotAdd"));
             router.refresh();
           }}
         >
-          Add sponsor as Viewer
+          {t("addViewer")}
         </Button>
       ) : (
-        <p className="text-xs">
-          Ask the project owner or an Org Admin to add them on the Team tab.
-        </p>
+        <p className="text-xs">{t("askOwner")}</p>
       )}
       {error && (
         <p role="alert" className="text-red-700 dark:text-red-300">

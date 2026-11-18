@@ -1,8 +1,11 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
+import { useTranslations } from "next-intl";
+import { getTranslations } from "next-intl/server";
+import { enumLabel } from "@/i18n/enum-label";
 import { requireActor } from "@/lib/auth/session";
 import { hasOrgPermission } from "@/lib/auth/permissions";
-import { PROJECT_TYPES, PROJECT_TYPE_LABELS, isProjectType } from "@/lib/plan/project-types";
+import { PROJECT_TYPES, isProjectType } from "@/lib/plan/project-types";
 import { listTemplates } from "@/server/templates";
 import type { TemplateSummary } from "@/lib/templates/view";
 import { Badge } from "@/components/ui/badge";
@@ -11,9 +14,11 @@ import { TemplateActions } from "@/components/templates/template-actions";
 import { CountsLine } from "@/components/templates/counts-line";
 import { importTemplateAction } from "./actions";
 
-const KIND_LABEL = { BUILT_IN: "Built-in", PRIVATE: "Private", ORG_SHARED: "Shared" } as const;
-
 function Row({ t, back }: { t: TemplateSummary; back: string }) {
+  const words = useTranslations("templates");
+  const te = useTranslations("enums");
+  const typeOf = (type: string | null | undefined) =>
+    enumLabel(te, "projectType", type && isProjectType(type) ? type : "CUSTOM");
   return (
     <li
       className="space-y-1 p-4"
@@ -29,37 +34,36 @@ function Row({ t, back }: { t: TemplateSummary; back: string }) {
             className="font-medium underline"
             data-testid="template-name"
           >
-            {t.name}
+            {/* A built-in template is named after its project type: say it in the person's language. */}
+            {t.kind === "BUILT_IN" && isProjectType(t.projectType) ? typeOf(t.projectType) : t.name}
           </Link>
-          <Badge variant="secondary">{KIND_LABEL[t.kind]}</Badge>
-          {t.archived && <Badge variant="outline">Archived</Badge>}
+          <Badge variant="secondary">{words(`kinds.${t.kind}`)}</Badge>
+          {t.archived && <Badge variant="outline">{words("archived")}</Badge>}
           {t.invalid && (
             <Badge
               variant="outline"
               className="border-red-700 text-red-800 dark:border-red-400 dark:text-red-300"
             >
-              Cannot be read
+              {words("unreadable")}
             </Badge>
           )}
-          <span className="text-muted-foreground text-xs">
-            {PROJECT_TYPE_LABELS[isProjectType(t.projectType) ? t.projectType : "CUSTOM"]}
-          </span>
+          <span className="text-muted-foreground text-xs">{typeOf(t.projectType)}</span>
         </div>
         <span className="text-muted-foreground text-xs" data-testid="template-usage">
-          Used {t.usageCount} {t.usageCount === 1 ? "time" : "times"}
+          {words("used", { n: t.usageCount })}
         </span>
       </div>
       {t.description && <p className="text-muted-foreground text-sm">{t.description}</p>}
       <div className="flex flex-wrap items-center gap-3">
         <CountsLine t={t} />
         {t.ownerName && !t.isMine && (
-          <span className="text-muted-foreground text-xs">by {t.ownerName}</span>
+          <span className="text-muted-foreground text-xs">
+            {words("by", { name: t.ownerName })}
+          </span>
         )}
         {t.sourceBuiltIn && (
           <span className="text-muted-foreground text-xs">
-            copy of the built-in{" "}
-            {PROJECT_TYPE_LABELS[isProjectType(t.sourceBuiltIn) ? t.sourceBuiltIn : "CUSTOM"]}{" "}
-            template
+            {words("copyOf", { type: typeOf(t.sourceBuiltIn) })}
           </span>
         )}
       </div>
@@ -120,17 +124,13 @@ export default async function TemplatesPage({
   const others = all.filter((t) => t.kind === "PRIVATE" && !t.isMine);
   const back = `/templates${type || showArchived ? `?${new URLSearchParams({ ...(type ? { type } : {}), ...(showArchived ? { archived: "1" } : {}) })}` : ""}`;
   const isAdmin = hasOrgPermission(actor.role, "org:manage_templates");
+  const words = await getTranslations("templates");
+  const te = await getTranslations("enums");
 
   return (
     <section className="space-y-6">
-      <h1 className="text-2xl font-semibold">Template library</h1>
-      <p className="text-muted-foreground max-w-prose text-sm">
-        A template keeps the structure of a plan: the work, durations, links, standard PMBOK items
-        and gates, roles, the RACI, risks and the communication plan. It never keeps dates, names,
-        e-mail addresses, progress or baselines. Your own templates are private until an
-        administrator shares them with the organization. Built-in templates cannot be changed, but
-        you can copy them.
-      </p>
+      <h1 className="text-2xl font-semibold">{words("title")}</h1>
+      <p className="text-muted-foreground max-w-prose text-sm">{words("intro")}</p>
       {sp.saved && (
         <p role="status" className="rounded border border-green-600 p-2 text-sm">
           {sp.saved}
@@ -144,56 +144,56 @@ export default async function TemplatesPage({
 
       <form method="get" className="flex flex-wrap items-end gap-3 rounded-md border p-3 text-sm">
         <label className="grid gap-1">
-          Project type
+          {words("projectType")}
           <select
             name="type"
             defaultValue={type}
             className="border-input bg-background h-8 rounded-md border px-2"
           >
-            <option value="">All types</option>
-            {PROJECT_TYPES.map((t) => (
-              <option key={t} value={t}>
-                {PROJECT_TYPE_LABELS[t]}
+            <option value="">{words("allTypes")}</option>
+            {PROJECT_TYPES.map((projectType) => (
+              <option key={projectType} value={projectType}>
+                {enumLabel(te, "projectType", projectType)}
               </option>
             ))}
           </select>
         </label>
         <label className="flex items-center gap-2 pb-1">
-          <input type="checkbox" name="archived" value="1" defaultChecked={showArchived} /> Show
-          archived
+          <input type="checkbox" name="archived" value="1" defaultChecked={showArchived} />{" "}
+          {words("showArchived")}
         </label>
         <Button type="submit" size="sm" variant="outline">
-          Filter
+          {words("filter")}
         </Button>
       </form>
 
       <Group
-        title="My templates"
+        title={words("mine")}
         list={mine}
-        empty="You have not saved a template yet. Open a project and choose Save as template, or import a file below."
+        empty={words("emptyMine")}
         back={back}
         testId="templates-mine"
       />
       <Group
-        title="Shared with the organization"
+        title={words("shared")}
         list={shared}
-        empty="Nothing has been shared yet. An administrator can share a template."
+        empty={words("emptyShared")}
         back={back}
         testId="templates-shared"
       />
       {isAdmin && (
         <Group
-          title="Other members' private templates"
+          title={words("others")}
           list={others}
-          empty="None."
+          empty={words("emptyOthers")}
           back={back}
           testId="templates-others"
         />
       )}
       <Group
-        title="Built-in templates"
+        title={words("builtIn")}
         list={builtIn}
-        empty="No built-in template for this type."
+        empty={words("emptyBuiltIn")}
         back={back}
         testId="templates-builtin"
       />
@@ -204,20 +204,18 @@ export default async function TemplatesPage({
         data-testid="template-import"
       >
         <input type="hidden" name="back" value={back} />
-        <h2 className="text-lg font-semibold">Import a template file</h2>
-        <p className="text-muted-foreground">
-          A JSON file exported from this app (at most 1 MB). It becomes a private template of yours.
-        </p>
+        <h2 className="text-lg font-semibold">{words("importTitle")}</h2>
+        <p className="text-muted-foreground">{words("importIntro")}</p>
         <input
           type="file"
           name="file"
           accept=".json,application/json"
           required
-          aria-label="Template file (JSON)"
+          aria-label={words("fileLabel")}
         />
         <div>
           <Button type="submit" size="sm">
-            Import
+            {words("import")}
           </Button>
         </div>
       </form>

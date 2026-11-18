@@ -320,6 +320,9 @@ export const LABELS_AR: Record<string, string> = {
     "تُحسب من أبكر بداية (أو من اليوم إذا كان ذلك اليوم قد مضى) حتى اليوم السابق لليوم الأول للفعالية، وحتى اعتماد الإطلاق. أيام الفعالية والأعمال التي تليها (الإغلاق والاستبيان والتسوية) غير محسوبة.",
   "The earliest start ({start}) has passed, so work is counted from today ({today}).":
     "مضى موعد أبكر بداية ({start})، لذلك يُحسب العمل من اليوم ({today}).",
+  "event {date}": "الفعالية {date}",
+  "event {start} to {finish}": "الفعالية من {start} إلى {finish}",
+  "requested {date}": "المطلوب {date}",
   "No contingency buffer.": "لا يوجد احتياطي للطوارئ.",
   "{total} of contingency ({pct}% of the {of}): {parts}.":
     "{total} من الاحتياطي ({pct}% من {of}): {parts}.",
@@ -363,6 +366,12 @@ export const LABELS_AR: Record<string, string> = {
     "تحركت أنشطة منذ آخر اعتماد للخطة: راجعوا إعادة الجدولة وأكدوها.",
   "The event dates are not set.": "لم تُحدد تواريخ الفعالية.",
   "The plan cannot be baselined yet.": "لا يمكن اعتماد خط الأساس للخطة بعد.",
+  "The risk register is empty. A baseline freezes it as it is.":
+    "سجل المخاطر فارغ. خط الأساس يثبّته كما هو.",
+  "The communication plan is empty: nobody is told anything on a schedule.":
+    "خطة التواصل فارغة: لا أحد يُبلَّغ بشيء وفق جدول.",
+  "The charter has no budget.": "الميثاق بلا ميزانية.",
+  "The charter lists no deliverables.": "الميثاق لا يذكر أي مخرجات.",
   'Critical risk "{title}" (score {score}) has no owner.':
     'الخطر الحرج "{title}" (الدرجة {score}) بلا مالك.',
   "Gate {code} {name} was due on {date} and is not approved.":

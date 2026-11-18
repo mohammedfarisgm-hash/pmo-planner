@@ -50,6 +50,7 @@ describe("the Arabic dictionary and what the writers ask for", () => {
     "src/lib/exports/status-facts.ts",
     "src/lib/exports/model.ts",
     "src/lib/exports/change-lines.ts",
+    "src/lib/baseline/readiness-text.ts",
   ];
   // Every plain string passed to the labeller: L("..."), also over several lines.
   const asked = new Set<string>();
