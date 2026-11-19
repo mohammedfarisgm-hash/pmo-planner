@@ -8,7 +8,7 @@ import {
   readyInTimeText,
   PREPARATION_COUNT_EXPLAINED,
 } from "@/lib/progress/feasibility-text";
-import { bufferText, type BufferView } from "@/lib/progress/buffer";
+import { bufferLeftText, bufferText, type BufferView } from "@/lib/progress/buffer";
 import { ragStatus, type RagInput } from "@/lib/progress/metrics";
 import {
   decisionFacts,
@@ -156,6 +156,7 @@ describe("the contingency buffer", () => {
     pct: 10,
     of: "preparation path",
     totalDays: 6,
+    leftDays: null,
     beforeGates: [
       { name: "Plan Approval", days: 2 },
       { name: "Go-Live Approval", days: 4 },
@@ -202,6 +203,43 @@ describe("the contingency buffer", () => {
       view({ beforeGates: [], totalDays: 2, tailDays: 2 }),
       "2 working days of contingency (10% of the preparation path): 2 working days at the end of the project.",
     ],
+    // After a baseline: what was set aside and what is left of it come first.
+    [
+      "after a baseline, before the gates, part of it used",
+      view({ leftDays: 4 }),
+      "6 working days of contingency set aside, 4 left. Set aside as 10% of the preparation path: 6 working days before approval gates (2 before Plan Approval, 4 before Go-Live Approval).",
+    ],
+    [
+      "after a baseline, all of it before Go-Live Approval, all of it left",
+      view({
+        leftDays: 6,
+        beforeGates: [{ name: "Go-Live Approval", days: 6 }],
+        heldBefore: "Go-Live Approval",
+      }),
+      "6 working days of contingency set aside, 6 left. Set aside as 10% of the preparation path, all of it before Go-Live Approval.",
+    ],
+    [
+      "after a baseline, none left",
+      view({
+        leftDays: 0,
+        beforeGates: [{ name: "Go-Live Approval", days: 6 }],
+        heldBefore: "Go-Live Approval",
+      }),
+      "6 working days of contingency set aside, none left. Set aside as 10% of the preparation path, all of it before Go-Live Approval.",
+    ],
+    [
+      "after a baseline, at the end, one left",
+      view({
+        of: "critical path",
+        leftDays: 1,
+        beforeGates: [],
+        totalDays: 3,
+        tailDays: 3,
+        tailStart: "2027-06-10",
+        tailFinish: "2027-06-14",
+      }),
+      "3 working days of contingency set aside, 1 left. Set aside as 10% of the critical path: 3 working days at the end of the project, 2027-06-10 to 2027-06-14.",
+    ],
   ])("%s", (_n, b, english) => {
     const texts = both((L) => bufferText(b, L));
     expect(texts.en).toBe(english);
@@ -210,6 +248,20 @@ describe("the contingency buffer", () => {
   it("none", () => {
     expect(bufferText(null)).toBe("No contingency buffer.");
     expectArabicOf(both((L) => bufferText(null, L)));
+  });
+  it("the short form, for a deck's cell: said only after a baseline", () => {
+    expect(bufferLeftText(view())).toBeNull();
+    expect(bufferLeftText(null)).toBeNull();
+    const some = both((L) => bufferLeftText(view({ leftDays: 4 }), L) ?? "");
+    expect(some.en).toBe("6 working days of contingency set aside, 4 left");
+    expect(some.ar).toBe("خُصص للاحتياطي 6 أيام عمل، والمتبقي منها 4");
+    expectArabicOf(some);
+    const none = both((L) => bufferLeftText(view({ leftDays: 0 }), L) ?? "");
+    expect(none.en).toBe("6 working days of contingency set aside, none left");
+    expect(none.ar).toBe("خُصص للاحتياطي 6 أيام عمل، ولم يبقَ منها شيء");
+    expectArabicOf(none);
+    // the long line begins with exactly these words
+    expect(bufferText(view({ leftDays: 4 })).startsWith(some.en + ". ")).toBe(true);
   });
 });
 

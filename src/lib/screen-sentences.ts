@@ -42,7 +42,7 @@ export const ACTION_SENTENCES: readonly string[] = [
   "Template imported to your templates.",
   "Template updated. The earlier content is kept in its version history.",
   "Version restored as the current content.",
-  "Check the descriptions before you save. Names of people the project does not know (for example a supplier's contact typed into a description or an activity) may still be copied into the template.",
+  "Check its descriptions: names of people the project does not know (for example a supplier's contact typed into a description or an activity) may have been copied into the template.",
   // ---- progress lines of a generation (the generation route, the orchestrator, the services)
   "Reviewing your intake...",
   "Adding activities...",

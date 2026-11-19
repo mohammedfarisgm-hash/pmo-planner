@@ -7,6 +7,7 @@ import { useLabeller } from "@/i18n/labeller";
 import { countOf } from "@/lib/exports/lang";
 import { AlertTriangle } from "lucide-react";
 import { requireActor } from "@/lib/auth/session";
+import { forReader } from "@/server/reader-language";
 import { ForbiddenError } from "@/lib/auth/permissions";
 import { loadTracking } from "@/server/tracking";
 import { ChangeList } from "@/components/tracking/change-list";
@@ -16,6 +17,7 @@ import {
   preparationCountText,
   preparationExplained,
 } from "@/lib/progress/feasibility-text";
+import { bufferText } from "@/lib/progress/buffer";
 import { DUE_WINDOW_DAYS, ragReasonsIn } from "@/lib/progress/metrics";
 import { PercentBar, RagBadge, StatusBadge, fmtDay } from "@/components/tracking/format";
 import type { TrackedRow, TrackingView } from "@/lib/progress/view-types";
@@ -189,6 +191,13 @@ function Dashboard({ view }: { view: TrackingView }) {
                   })}
           </dd>
         </div>
+        {/* What the baseline set aside and what is left of it: the sentence every export carries. */}
+        <div className="sm:col-span-3">
+          <dt className="text-muted-foreground inline">{t("contingency")} </dt>
+          <dd className="inline" data-testid="contingency-line">
+            {bufferText(m.buffer, L)}
+          </dd>
+        </div>
       </dl>
 
       <section aria-labelledby="streams-h" className="space-y-2">
@@ -281,24 +290,60 @@ function Dashboard({ view }: { view: TrackingView }) {
 
 export default async function WorkspaceDashboardPage({
   params,
+  searchParams,
 }: {
   params: Promise<{ projectId: string }>;
+  searchParams: Promise<{ saved?: string; error?: string }>;
 }) {
-  const [{ projectId }, actor] = await Promise.all([params, requireActor()]);
+  const [{ projectId }, sp, actor] = await Promise.all([params, searchParams, requireActor()]);
   const view = await loadTracking(actor, projectId).catch((e) => {
     if (e instanceof ForbiddenError) notFound();
     throw e;
   });
+  // What "Save as template" (in the header of every project page) answered with: it comes back to this page.
+  const notice = (
+    <>
+      {sp.saved && (
+        <p
+          role="status"
+          className="rounded border border-green-600 p-2 text-sm"
+          data-testid="saved-notice"
+        >
+          {await forReader(sp.saved)}{" "}
+          <Link href="/templates" className="underline">
+            {(await getTranslations("workspace"))("openTemplates")}
+          </Link>
+        </p>
+      )}
+      {sp.error && (
+        <p
+          role="alert"
+          className="border-destructive text-destructive rounded border p-2 text-sm"
+          data-testid="error-notice"
+        >
+          {await forReader(sp.error)}
+        </p>
+      )}
+    </>
+  );
   if (view.projectStatus === "DRAFT" || view.projectStatus === "PLANNING") {
     const t = await getTranslations("workspace.dashboard");
     return (
-      <div className="space-y-2" data-testid="not-baselined">
-        <p>{t.rich("notBaselined", { b: strong })}</p>
-        <Link href={`/projects/${projectId}/wizard/7`} className="underline">
-          {t("goLastStep")}
-        </Link>
+      <div className="space-y-4">
+        {notice}
+        <div className="space-y-2" data-testid="not-baselined">
+          <p>{t.rich("notBaselined", { b: strong })}</p>
+          <Link href={`/projects/${projectId}/wizard/7`} className="underline">
+            {t("goLastStep")}
+          </Link>
+        </div>
       </div>
     );
   }
-  return <Dashboard view={view} />;
+  return (
+    <div className="space-y-4">
+      {notice}
+      <Dashboard view={view} />
+    </div>
+  );
 }

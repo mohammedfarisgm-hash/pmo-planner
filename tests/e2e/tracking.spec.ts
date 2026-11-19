@@ -291,9 +291,31 @@ test("tracking: progress, the dashboard, the re-plan diff, drag with confirmatio
   const { id } = await project("track", { governance: true });
   await login(page, "pm@demo.test");
   await approveThroughTheUi(page, id);
+  // ---- The contingency line: what the baseline set aside and what is left. Nothing has slipped yet: all of it is left.
+  const line = page.getByTestId("contingency-line");
+  await expect(line).toContainText("of contingency set aside");
+  const said = (await line.innerText()).match(
+    /^(\d+) working days? of contingency set aside, (\d+) left\. Set aside as \d+% of the /
+  );
+  expect(said, await line.innerText()).not.toBeNull();
+  expect(said![2]).toBe(said![1]);
+  const setAside = Number(said![1]);
+  // ---- Once baselined, the timeline step can only be read: where the contingency is held cannot be changed any more.
+  await page.goto(`/projects/${id}/wizard/5`);
+  for (const radio of await page.getByTestId("contingency-rule").getByRole("radio").all())
+    await expect(radio).toBeDisabled();
+  expect(await page.getByTestId("contingency-rule").getByRole("radio").count()).toBe(2);
+  await page.goto(`/projects/${id}`);
   // The baseline was set five weeks before the fixed clock: nothing is done, so the plan is behind.
   await backdate(prisma, id, WEEKS_AGO);
   await page.reload();
+  // What was set aside is the baseline's and does not change; what is left can only be that much or less.
+  const later = (await line.innerText()).match(
+    /^(\d+) working days? of contingency set aside, (?:(\d+)|none) left\./
+  );
+  expect(later, await line.innerText()).not.toBeNull();
+  expect(Number(later![1])).toBe(setAside);
+  expect(Number(later![2] ?? 0)).toBeLessThanOrEqual(setAside);
 
   // ---- Dashboard: "today" is the fixed clock, nothing is done, so the plan is behind.
   await expect(page.getByTestId("project-status")).toHaveText("Baselined");

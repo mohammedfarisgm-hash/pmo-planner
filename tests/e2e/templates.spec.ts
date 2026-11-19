@@ -77,6 +77,11 @@ test("save as template, find, filter, preview, rename, copy, archive, share and 
   await page.getByLabel("Description (optional)").fill("Two-day event pattern");
   await page.getByRole("button", { name: "Save template" }).click();
   await page.waitForURL(/saved=/);
+  // The project page says so (a project that is still being planned: the message is above "no baseline yet").
+  await expect(page.getByTestId("saved-notice")).toContainText(
+    "Saved as a template. Find it under Templates."
+  );
+  await expect(page.getByTestId("not-baselined")).toBeVisible();
 
   // --- It is in my templates, private, with its counts and no uses yet.
   await page.goto("/templates");
@@ -226,6 +231,66 @@ test("people without template access get a 404, and a private template is not re
   expect((await viewer.page.goto("/templates"))?.status()).toBe(404);
   expect((await viewer.page.goto(`/templates/${t.id}`))?.status()).toBe(404);
   await viewer.context.close();
+});
+
+test("Save as template says what happened on the project page: saved (with the way to the library), or why not", async ({
+  browser,
+}) => {
+  test.setTimeout(120_000);
+  const pm = await signedIn(browser, "pm@demo.test");
+  const page = pm.page;
+  // The seeded demo project: baselined, so the message sits above its dashboard. Only a template is made from it.
+  const demo = await prisma.project.findFirstOrThrow({
+    where: { name: "Annual Partner Conference (demo)" },
+  });
+  const NAME = `Confirmed pattern ${tag}`;
+  const open = async (path: string) => {
+    await page.goto(path);
+    await page.getByTestId("save-as-template").locator("summary").click();
+    await expect(page.getByLabel("Template name")).toBeVisible();
+  };
+  try {
+    // --- Saved. The control is in the header of every tab; the answer is shown on the project's dashboard.
+    await open(`/projects/${demo.id}/gantt`);
+    await page.getByLabel("Template name").fill(NAME);
+    await page.getByRole("button", { name: "Save template" }).click();
+    await page.waitForURL(/saved=/);
+    const notice = page.getByTestId("saved-notice");
+    await expect(notice).toBeVisible();
+    await expect(notice).toHaveAttribute("role", "status");
+    await expect(notice).toContainText(
+      "Saved as a template. Find it under Templates. Check its descriptions: names of people the project does not know"
+    );
+    // "before you save" is what the form says; it would be wrong once the template exists
+    await expect(notice).not.toContainText("before you save");
+    await expect(page.getByTestId("error-notice")).toHaveCount(0);
+    await expect(page.getByTestId("stat-forecast")).toBeVisible(); // the dashboard is still there, under the message
+    expect(await prisma.template.count({ where: { name: NAME } })).toBe(1);
+    // The message leads to the library, where the template is.
+    await notice.getByRole("link", { name: "Open Templates" }).click();
+    await page.waitForURL("**/templates");
+    await expect(row(page, NAME)).toBeVisible();
+    // The message is gone once the person moves on (it is not shown again on the project's other pages).
+    await page.goto(`/projects/${demo.id}`);
+    await expect(page.getByTestId("stat-forecast")).toBeVisible();
+    await expect(page.getByTestId("saved-notice")).toHaveCount(0);
+
+    // --- Refused: a name must not hold an e-mail address. The page says why, and nothing is saved.
+    const BAD = `Ask someone-${tag}@example.test`;
+    await open(`/projects/${demo.id}`);
+    await page.getByLabel("Template name").fill(BAD);
+    await page.getByRole("button", { name: "Save template" }).click();
+    await page.waitForURL(/error=/);
+    const refused = page.getByTestId("error-notice");
+    await expect(refused).toHaveAttribute("role", "alert");
+    await expect(refused).toHaveText("A template name cannot contain an e-mail address");
+    await expect(page.getByTestId("saved-notice")).toHaveCount(0);
+    expect(await prisma.template.count({ where: { name: { contains: `someone-${tag}` } } })).toBe(
+      0
+    );
+  } finally {
+    await pm.context.close();
+  }
 });
 
 test("version history: update a template from a project, see both versions, restore the first", async ({

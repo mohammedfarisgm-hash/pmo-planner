@@ -47,7 +47,7 @@ import {
   type TrackedActivity,
 } from "@/lib/progress/metrics";
 import { healthOf, trackedFromRows } from "@/lib/progress/health";
-import { bufferView } from "@/lib/progress/buffer";
+import { bufferView, contingencySpare } from "@/lib/progress/buffer";
 import { normalizeProgress, type ProgressStatus } from "@/lib/progress/rules";
 import type {
   BaselineInfo,
@@ -407,6 +407,15 @@ export async function loadTracking(actor: Actor, projectId: string): Promise<Tra
           shortDays: feas.contingencyShortDays,
         }
       : null;
+  // After a baseline the buffer line says what is left of the contingency. The contingency of a fixed date belongs to the
+  // preparation (see `contingencySpare`).
+  const spareForBuffer =
+    core.baseline && feas
+      ? contingencySpare({
+          feasibility: feas,
+          preparationOnly: fixedDate && c.plan.activities.some((a) => a.eventDay != null),
+        })
+      : null;
   const health = healthOf({
     tracked,
     calendar: cal,
@@ -534,6 +543,7 @@ export async function loadTracking(actor: Actor, projectId: string): Promise<Tra
             bufferBefore: core.current.bufferBefore,
             tailBuffer: core.current.tailBuffer,
             heldBeforeId,
+            spareDays: spareForBuffer,
             gateName: (id) => c.plan.activities.find((a) => a.id === id)?.name ?? "a gate",
             lastActivityFinish: core.current.schedule.finishDay,
             projectedFinish: core.current.projectedFinish,

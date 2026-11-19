@@ -5,7 +5,7 @@ import { revalidatePath } from "next/cache";
 import { requireActor } from "@/lib/auth/session";
 import { ForbiddenError } from "@/lib/auth/permissions";
 import { TEMPLATE_LIMITS, TemplateFormatError } from "@/lib/templates/schema";
-import { SAVE_TEMPLATE_WARNING, safeBackPath } from "@/lib/templates/view";
+import { SAVED_TEMPLATE_REMINDER, safeBackPath } from "@/lib/templates/view";
 import {
   TemplateError,
   duplicateTemplate,
@@ -92,7 +92,7 @@ export async function importTemplateAction(fd: FormData): Promise<void> {
 /** "Save as template" on a project: a private template of the signed-in person. */
 export async function saveAsTemplateAction(fd: FormData): Promise<void> {
   const actor = await requireActor();
-  await run(fd, `Saved as a template. Find it under Templates. ${SAVE_TEMPLATE_WARNING}`, () =>
+  await run(fd, `Saved as a template. Find it under Templates. ${SAVED_TEMPLATE_REMINDER}`, () =>
     saveProjectAsTemplate(actor, text(fd, "projectId"), {
       name: text(fd, "name"),
       description: text(fd, "description"),

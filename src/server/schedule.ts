@@ -111,6 +111,12 @@ export const timelineSchema = z
       .min(0, "The buffer cannot be negative")
       .max(50, "The buffer is limited to 50%"),
     basis: z.enum(["MOST_LIKELY", "PERT"]),
+    /**
+     * Where a project with a fixed date holds its contingency: true = the whole of it before Go-Live Approval, false =
+     * shared out in front of the approval gates. Left out = the project keeps the rule it has. Like everything on this
+     * step it can only be changed before the first baseline (`loadEditable`).
+     */
+    contingencyBeforeGoLive: z.boolean().optional(),
   })
   .superRefine((v, ctx) => {
     const add = (message: string, path: string) =>
@@ -209,7 +215,10 @@ export async function saveTimeline(actor: Actor, projectId: string, input: unkno
     calendarId: project.calendarId,
     bufferPct: Number(project.bufferPct),
     basis: project.scheduleBasis,
+    contingencyBeforeGoLive: project.contingencyBeforeGoLive,
   };
+  // The contingency rule is the project's own unless this save chooses one.
+  const beforeGoLive = t.contingencyBeforeGoLive ?? project.contingencyBeforeGoLive;
   // "No fixed date" has no event: its dates are cleared. With an event the finish is worked out from the plan.
   const noFixed = !!t.noFixedDate;
   const evStart = noFixed ? null : (t.eventStartDate ?? null);
@@ -229,6 +238,7 @@ export async function saveTimeline(actor: Actor, projectId: string, input: unkno
         calendarId: t.calendarId,
         bufferPct: t.bufferPct,
         scheduleBasis: t.basis,
+        contingencyBeforeGoLive: beforeGoLive,
       },
     });
     await writeAudit(
@@ -239,7 +249,8 @@ export async function saveTimeline(actor: Actor, projectId: string, input: unkno
         entityId: project.id,
         action: "UPDATE",
         before,
-        after: t,
+        // The rule as it is after this save, chosen here or kept: the audit row always says which one applies.
+        after: { ...t, contingencyBeforeGoLive: beforeGoLive },
       },
       tx
     );

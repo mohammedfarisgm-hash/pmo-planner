@@ -157,6 +157,13 @@ export const SAVE_TEMPLATE_WARNING =
   "Check the descriptions before you save. Names of people the project does not know (for example a supplier's contact typed into a description or an activity) may still be copied into the template.";
 
 /**
+ * Said with the confirmation once a project HAS been saved as a template: the same caution, about the template that now
+ * exists (the form says it before the save; "before you save" would be wrong afterwards).
+ */
+export const SAVED_TEMPLATE_REMINDER =
+  "Check its descriptions: names of people the project does not know (for example a supplier's contact typed into a description or an activity) may have been copied into the template.";
+
+/**
  * Where a library form sends the person back to: only a path inside this app. A form field is user input, so an absolute
  * URL, a protocol-relative one (`//host`) and a backslash trick are all replaced by the library page.
  */

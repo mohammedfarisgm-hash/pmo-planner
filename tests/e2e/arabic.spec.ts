@@ -450,6 +450,11 @@ test.describe("the workspace, templates and admin in Arabic", () => {
       await expect(page.getByTestId("project-status")).toHaveText("معتمد بخط أساس");
       await expect(page.getByTestId("stat-rag")).toContainText("صحة الجدول");
       await expect(page.getByTestId("stat-forecast")).toContainText("2027"); // a date, in Arabic words with 0-9
+      // What the baseline set aside as contingency and what is left of it, in the words of the Arabic exports.
+      const contingency = page.getByTestId("contingency-line");
+      await expect(contingency).toContainText("خُصص للاحتياطي");
+      expect(await contingency.innerText()).toMatch(/والمتبقي منها \d+|ولم يبقَ منها شيء/);
+      expect(await contingency.innerText()).not.toMatch(/set aside|contingency| left/);
       await expect(page.getByRole("heading", { name: "التقدم حسب مسار العمل" })).toBeVisible();
       await expect(page.getByRole("heading", { name: "أهم المخاطر" })).toBeVisible();
       await checked(page, "dashboard");
@@ -675,6 +680,21 @@ test.describe("sentences written by the server, in Arabic", () => {
       "تم النسخ إلى قوالبك."
     );
     expect(await page.locator("main").innerText()).not.toMatch(/Copied to your templates/);
+
+    // 2b. "Save as template" on a project page: the confirmation is on the page, in Arabic, with the way to the library.
+    await page.goto(`/projects/${lateId}`);
+    await page.getByTestId("save-as-template").locator("summary").click();
+    await page.getByRole("button", { name: "حفظ القالب" }).click();
+    await page.waitForURL(/saved=/);
+    const savedNotice = page.getByTestId("saved-notice");
+    await expect(savedNotice).toContainText("حُفظ كقالب. تجده ضمن القوالب. راجع أوصافه:");
+    await expect(savedNotice.getByRole("link", { name: "فتح القوالب" })).toHaveAttribute(
+      "href",
+      "/templates"
+    );
+    expect(await savedNotice.innerText()).not.toMatch(
+      /Saved as a template|Check its descriptions|Open Templates/
+    );
 
     // 3. The lines of a generation's stream (the questions of the intake; the test server's provider answers at once).
     const res = await page.request.post("/api/wizard/generate", {

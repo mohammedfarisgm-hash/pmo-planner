@@ -237,6 +237,8 @@ export function sampleModel(opts: { evil?: boolean } = {}): ExportModel {
     pct: 10,
     of: "preparation path" as const,
     totalDays: 5,
+    // What a baseline's own buffer says: nothing is "left" of a snapshot.
+    leftDays: null as number | null,
     beforeGates: [{ name: "Plan Approval", days: 3 }],
     heldBefore: null,
     tailDays: 2,
@@ -275,7 +277,8 @@ export function sampleModel(opts: { evil?: boolean } = {}): ExportModel {
       dateMode: "event" as const,
       // The schedule ends on the last activity; two working days of contingency are carried after it, as in a real plan.
       requestedFinish: tail.finish,
-      buffer: tailBuffer,
+      // The project is baselined and tracked: a delay has used one of the five days of contingency.
+      buffer: { ...tailBuffer, leftDays: 4 },
       baselineBuffer: tailBuffer,
       forecastFinish: tail.finish,
       baselineFinish: tail.finish,

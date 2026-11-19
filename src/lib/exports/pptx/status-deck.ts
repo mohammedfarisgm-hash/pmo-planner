@@ -1,3 +1,4 @@
+import { bufferLeftText } from "@/lib/progress/buffer";
 import { readyInTimeText } from "@/lib/progress/feasibility-text";
 import PptxGenJS from "pptxgenjs";
 import { topOpenRisks } from "@/lib/risks/model";
@@ -346,14 +347,15 @@ export async function buildStatusDeck(input: DeckInput): Promise<Buffer> {
           ? [
               row(
                 L("Contingency buffer"),
+                // After a baseline: what was set aside and what is left, in the words of every other export.
                 meta.buffer.tailDays > 0 && meta.buffer.tailStart && meta.buffer.tailFinish
                   ? L("{days} ({tail} at the end: {start} to {finish})", {
-                      days: bufferDays(meta.buffer.totalDays),
+                      days: bufferLeftText(meta.buffer, L) ?? bufferDays(meta.buffer.totalDays),
                       tail: meta.buffer.tailDays,
                       start: meta.buffer.tailStart,
                       finish: meta.buffer.tailFinish,
                     })
-                  : bufferDays(meta.buffer.totalDays)
+                  : (bufferLeftText(meta.buffer, L) ?? bufferDays(meta.buffer.totalDays))
               ),
             ]
           : []),

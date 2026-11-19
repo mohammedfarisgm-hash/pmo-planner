@@ -241,6 +241,93 @@ test("a project that existed before the rule keeps its contingency in front of t
   await expect(page.getByTestId("buffer-help")).toHaveText(
     "Contingency time, placed before the approval gates. Default 10%."
   );
+  // ... and the choice on that step shows the rule the project has.
+  await expect(
+    page.getByTestId("contingency-rule").getByRole("radio", { name: /^Before the early gates/ })
+  ).toBeChecked();
+});
+
+test("Step 5: where the contingency is held can be chosen before the baseline; Step 6 follows, and the choice is audited", async ({
+  page,
+}) => {
+  const { id } = await project("event-rule-choice", {
+    event: ["2027-04-18", "2028-03-05", "2028-03-07"],
+  });
+  const ruleInDb = async () =>
+    (await prisma.project.findUniqueOrThrow({ where: { id } })).contingencyBeforeGoLive;
+  const gatesWithBuffer = async () => {
+    await gotoReady(page, `/projects/${id}/wizard/6`);
+    await expect(page.getByTestId("gate-row").first()).toBeVisible();
+    const gates = await page.getByTestId("gate-row").evaluateAll((rows) =>
+      rows.map((r) => {
+        const cells = (r as HTMLTableRowElement).cells;
+        return { gate: cells[0].textContent ?? "", buffer: cells[2].textContent ?? "" };
+      })
+    );
+    return gates.filter((g) => g.buffer.trim() !== "none").map((g) => g.gate);
+  };
+  await login(page, "pm@demo.test");
+  await gotoReady(page, `/projects/${id}/wizard/5`);
+  const rule = page.getByTestId("contingency-rule");
+  const goLive = rule.getByRole("radio", { name: /^Before Go-Live Approval/ });
+  const early = rule.getByRole("radio", { name: /^Before the early gates/ });
+  await hydrated(early);
+  // A project made now: before Go-Live Approval.
+  await expect(rule).toContainText("Where the contingency is held");
+  await expect(goLive).toBeChecked();
+  expect(await ruleInDb()).toBe(true);
+
+  // Choose the other rule: the help text follows at once, the save follows by itself.
+  await early.check();
+  await expect(page.getByTestId("buffer-help")).toHaveText(
+    "Contingency time, placed before the approval gates. Default 10%."
+  );
+  await expect.poll(ruleInDb, { timeout: SERVER_ROUND_TRIP }).toBe(false);
+  // Audited: who, and the rule before and after.
+  const pm = await prisma.user.findUniqueOrThrow({ where: { email: "pm@demo.test" } });
+  const audit = await prisma.auditLog.findFirstOrThrow({
+    where: { entityType: "ProjectTimeline", entityId: id },
+    orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+  });
+  expect(audit.userId).toBe(pm.id);
+  expect((audit.before as { contingencyBeforeGoLive?: boolean }).contingencyBeforeGoLive).toBe(
+    true
+  );
+  expect((audit.after as { contingencyBeforeGoLive?: boolean }).contingencyBeforeGoLive).toBe(
+    false
+  );
+  // Kept after a reload.
+  await page.reload();
+  await expect(early).toBeChecked();
+  // Step 6: shared out, so a gate other than Go-Live Approval carries some of it.
+  expect((await gatesWithBuffer()).some((g) => !g.includes("Go-Live Approval"))).toBe(true);
+
+  // And back: the whole of it before Go-Live Approval again.
+  await gotoReady(page, `/projects/${id}/wizard/5`);
+  await hydrated(goLive);
+  await goLive.check();
+  await expect(page.getByTestId("buffer-help")).toHaveText(
+    "Contingency time, held before Go-Live Approval. Default 10%."
+  );
+  await expect.poll(ruleInDb, { timeout: SERVER_ROUND_TRIP }).toBe(true);
+  const only = await gatesWithBuffer();
+  expect(only).toHaveLength(1);
+  expect(only[0]).toContain("Go-Live Approval");
+
+  // With no fixed date there is nothing to be ready for: the choice is not offered, and the project keeps its rule.
+  await gotoReady(page, `/projects/${id}/wizard/5`);
+  await hydrated(page.getByLabel("No fixed date"));
+  await page.getByLabel("No fixed date").check();
+  await expect(page.getByTestId("contingency-rule")).toHaveCount(0);
+  await expect(page.getByTestId("buffer-help")).toHaveText(
+    "Contingency time, placed before the approval gates. Default 10%."
+  );
+  await expect
+    .poll(async () => (await prisma.project.findUniqueOrThrow({ where: { id } })).noFixedDate, {
+      timeout: SERVER_ROUND_TRIP,
+    })
+    .toBe(true);
+  expect(await ruleInDb()).toBe(true);
 });
 
 test("Step 6 with an event too soon: the warning names the event, and 'move the event later' fixes it", async ({

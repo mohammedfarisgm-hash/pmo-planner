@@ -9,7 +9,7 @@ import { buildMsProjectXml } from "@/lib/exports/msproject-xml/msproject";
 import { buildPlanPdf } from "@/lib/exports/pdf/plan-document";
 import { buildStatusDeck } from "@/lib/exports/pptx/status-deck";
 import { applyDecisionPhrasing, statusFacts, templateStatusText } from "@/lib/exports/status-facts";
-import { bufferText } from "@/lib/progress/buffer";
+import { bufferLeftText, bufferText } from "@/lib/progress/buffer";
 import { sampleModel } from "../../helpers/export-model";
 import { parsePdf } from "../../helpers/pdf-text";
 import { parsePptx } from "../../helpers/pptx-text";
@@ -131,6 +131,71 @@ describe("every export reports the same finish date", () => {
     expect(all).toContain("Contingency buffer");
     expect(all).toContain(`${buffer.tailDays} at the end`);
   }, 60_000);
+
+  it("after a baseline every export says what was set aside and what is left, in the same words", async () => {
+    // The sample is a baselined, tracked project: five working days were set aside and a delay has used one.
+    const lead = bufferLeftText(buffer)!;
+    expect(lead).toBe("5 working days of contingency set aside, 4 left");
+    const flat = (s: string) => s.replace(/\s+/g, " ");
+    // Excel and CSV: the Timeline's own line
+    const timeline = buildTable(model, "timeline").rows.find(
+      (r) => r.item === "Contingency buffer"
+    )!;
+    expect(String(timeline.note)).toBe(bufferText(buffer));
+    expect(String(timeline.note).startsWith(lead + ". Set aside as 10% of the ")).toBe(true);
+    expect(tableToCsv(buildTable(model, "timeline"))).toContain(lead);
+    // MS Project: the project's own note and the note on the buffer task
+    const notesOf = (m: typeof model) =>
+      (
+        new XMLParser({
+          ignoreAttributes: false,
+          parseTagValue: false,
+          isArray: (n) => n === "Task",
+        }).parse(buildMsProjectXml(m)).Project.Tasks.Task as Record<string, string>[]
+      ).map((t) => String(t.Notes ?? ""));
+    const notes = notesOf(model);
+    expect(notes[0]).toContain(bufferText(buffer));
+    expect(notes.at(-1)).toBe(bufferText(buffer));
+    // A plan whose contingency is all in front of a gate has no buffer task: the project's note still says it.
+    const reserve = sampleModel();
+    reserve.meta.buffer = {
+      ...buffer,
+      beforeGates: [{ name: "Go-Live Approval", days: 5 }],
+      heldBefore: "Go-Live Approval",
+      tailDays: 0,
+      tailStart: null,
+      tailFinish: null,
+    };
+    const reserveNotes = notesOf(reserve);
+    expect(reserveNotes.filter((n) => n.includes("of contingency"))).toHaveLength(1);
+    expect(reserveNotes[0]).toContain(
+      "5 working days of contingency set aside, 4 left. Set aside as 10% of the preparation path, all of it before Go-Live Approval."
+    );
+    // PDF: the charter summary and the schedule
+    const pdf = flat((await parsePdf(await buildPlanPdf(model))).pages.join(" "));
+    expect(pdf.split(lead).length - 1).toBeGreaterThanOrEqual(2);
+    // PowerPoint: the status slide's cell
+    const facts = statusFacts(model);
+    const deck = await parsePptx(
+      await buildStatusDeck({
+        model,
+        text: templateStatusText(facts),
+        decisions: applyDecisionPhrasing(facts, []),
+        source: "template",
+      })
+    );
+    expect(flat(deck.slides.join(" "))).toContain(lead);
+
+    // Before a baseline nothing has been set aside yet: no export says "left".
+    const planned = sampleModel();
+    planned.meta.buffer = { ...planned.meta.buffer!, leftDays: null };
+    expect(bufferLeftText(planned.meta.buffer)).toBeNull();
+    expect(
+      bufferText(planned.meta.buffer).startsWith("5 working days of contingency (10% of the ")
+    ).toBe(true);
+    expect(tableToCsv(buildTable(planned, "timeline"))).not.toMatch(/set aside| left/);
+    expect(buildMsProjectXml(planned)).not.toMatch(/set aside/);
+  }, 120_000);
 
   it("a plan with no end-of-project buffer needs no extra line anywhere", async () => {
     const plain = sampleModel();

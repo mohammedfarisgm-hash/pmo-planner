@@ -11,7 +11,7 @@ import {
   LEAD_INS,
 } from "@/lib/screen-sentences";
 import { isKnownScreenText, screenLine, screenText } from "@/lib/screen-text";
-import { SAVE_TEMPLATE_WARNING } from "@/lib/templates/view";
+import { SAVED_TEMPLATE_REMINDER, SAVE_TEMPLATE_WARNING } from "@/lib/templates/view";
 
 /**
  * Slice 7f: what a server action answers with, "saved" messages and the progress lines of a generation are said in the
@@ -336,13 +336,16 @@ describe("server-written sentences: sentences inside sentences", () => {
     );
     expect(latinLeft(three)).toEqual([]);
     expect(
-      screenText(`Saved as a template. Find it under Templates. ${SAVE_TEMPLATE_WARNING}`, AR)
+      screenText(`Saved as a template. Find it under Templates. ${SAVED_TEMPLATE_REMINDER}`, AR)
     ).toBe(
-      `${LABELS_AR["Saved as a template. Find it under Templates."]} ${LABELS_AR[SAVE_TEMPLATE_WARNING]}`
+      `${LABELS_AR["Saved as a template. Find it under Templates."]} ${LABELS_AR[SAVED_TEMPLATE_REMINDER]}`
     );
+    // After the save the caution is about the template that now exists: "before you save" is only said in the form.
+    expect(SAVED_TEMPLATE_REMINDER).not.toMatch(/before you save/);
+    expect(SAVE_TEMPLATE_WARNING).toMatch(/before you save/);
     // the action really writes that sentence
     expect(fs.readFileSync("src/app/(app)/templates/actions.ts", "utf8")).toContain(
-      "`Saved as a template. Find it under Templates. ${SAVE_TEMPLATE_WARNING}`"
+      "`Saved as a template. Find it under Templates. ${SAVED_TEMPLATE_REMINDER}`"
     );
   });
 

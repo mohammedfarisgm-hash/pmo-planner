@@ -129,6 +129,8 @@ export function TimelineStep({
     initial.calendarId ?? initial.calendars[0]?.id ?? ""
   );
   const [buffer, setBuffer] = useState(String(initial.bufferPct));
+  // Where a fixed date's contingency is held: all of it before Go-Live Approval, or shared out before the approval gates.
+  const [beforeGoLive, setBeforeGoLive] = useState(initial.contingencyBeforeGoLive);
   const [basis, setBasis] = useState<DurationBasis>(initial.basis);
   const [bDate, setBDate] = useState("");
   const [bName, setBName] = useState("");
@@ -144,6 +146,7 @@ export function TimelineStep({
     calendarId,
     buffer,
     basis,
+    beforeGoLive,
   });
   useEffect(() => {
     latest.current = {
@@ -155,6 +158,7 @@ export function TimelineStep({
       calendarId,
       buffer,
       basis,
+      beforeGoLive,
     };
   });
 
@@ -174,6 +178,7 @@ export function TimelineStep({
       calendarId: v.calendarId || null,
       bufferPct,
       basis: v.basis,
+      contingencyBeforeGoLive: v.beforeGoLive,
     });
     if (!r.ok) throw new Error(r.error ?? tc("couldNotSave"));
   });
@@ -616,11 +621,36 @@ export function TimelineStep({
             />
             <span className="text-muted-foreground" data-testid="buffer-help">
               {/* A fixed date, on a project planned with that rule: the whole contingency is before Go-Live Approval. */}
-              {initial.contingencyBeforeGoLive && !noFixed
-                ? t("bufferHelpGoLive")
-                : t("bufferHelp")}
+              {beforeGoLive && !noFixed ? t("bufferHelpGoLive") : t("bufferHelp")}
             </span>
           </label>
+          {/* The rule only means something when there is a date to be ready for. */}
+          {!noFixed && (
+            <fieldset className="space-y-2" data-testid="contingency-rule">
+              <legend className="text-sm font-medium">{t("contingencyPlace")}</legend>
+              {(
+                [
+                  [true, t("placeGoLive"), t("placeGoLiveHint")],
+                  [false, t("placeGates"), t("placeGatesHint")],
+                ] as const
+              ).map(([value, label, hint]) => (
+                <label key={String(value)} className="flex items-start gap-2 text-sm">
+                  <input
+                    type="radio"
+                    name="contingency-rule"
+                    className="mt-1"
+                    checked={beforeGoLive === value}
+                    disabled={!canEdit}
+                    onChange={() => change(setBeforeGoLive)(value)}
+                  />
+                  <span>
+                    {label}
+                    <span className="text-muted-foreground block">{hint}</span>
+                  </span>
+                </label>
+              ))}
+            </fieldset>
+          )}
         </section>
 
         {error && (

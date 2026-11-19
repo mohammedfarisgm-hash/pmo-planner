@@ -11,14 +11,24 @@ import { ENGLISH, comma, countOf, semicolon, type L } from "@/lib/exports/lang";
  *
  * A project with a fixed date that is planned with "contingency before Go-Live Approval" (every project made since that
  * rule) holds the WHOLE of it in front of that one gate: `heldBefore` names it, and the sentence says so.
+ *
+ * Once a baseline has set the contingency aside, the line also says how much of it is LEFT (`leftDays`): the working days
+ * of it that the time that remains still covers. A delay first uses the float in front of the contingency, then the
+ * contingency itself; "left" is what a further delay can still use before the date that cannot move is missed. It is the
+ * same number as the dashboard's "short by K" read the other way (set aside = left + short, while the work is in time).
  */
 export interface BufferView {
   /** The buffer as a percentage of the critical path, or (fixed-date event) of the preparation path. */
   pct: number;
   /** What the percentage is of: the whole critical path, or the preparation path up to Go-Live Approval. */
   of: "critical path" | "preparation path";
-  /** Working days of contingency in total. */
+  /** Working days of contingency in total: after a baseline, what the baseline set aside. */
   totalDays: number;
+  /**
+   * After a baseline: how many of those working days are left (0 to `totalDays`). Null before a baseline: nothing has
+   * been set aside yet, the line only says what the plan asks for.
+   */
+  leftDays: number | null;
   /** Contingency placed in front of approval gates (those gates are later by this much). */
   beforeGates: { name: string; days: number }[];
   /**
@@ -45,6 +55,11 @@ export function bufferView(input: {
   tailBuffer: number;
   /** The gate the project holds its whole contingency in front of, when it is planned with that rule; else null. */
   heldBeforeId?: string | null;
+  /**
+   * After a baseline: the working days the work that remains could slip before the date it has to meet is missed
+   * (`contingencySpare`). Left out or null before a baseline.
+   */
+  spareDays?: number | null;
   gateName: (id: string) => string;
   lastActivityFinish: Day | null;
   projectedFinish: Day | null;
@@ -66,6 +81,10 @@ export function bufferView(input: {
     pct: input.pct,
     of: input.preparationBasis ? "preparation path" : "critical path",
     totalDays,
+    leftDays:
+      input.spareDays === undefined || input.spareDays === null
+        ? null
+        : Math.min(totalDays, Math.max(0, input.spareDays)),
     beforeGates,
     heldBefore: allHeld ? beforeGates[0].name : null,
     tailDays: tail,
@@ -78,17 +97,55 @@ export function bufferView(input: {
   };
 }
 
-/** One plain sentence about the buffer, the same in every export. */
+/**
+ * After a baseline, the working days the work that remains could slip before the date it has to meet is missed: what the
+ * contingency is measured against (`BufferView.leftDays` is this, capped at what was set aside).
+ *
+ * The contingency of a project with a fixed date belongs to its PREPARATION. Once the event has begun there is no
+ * preparation left to protect (the engine no longer counts one: `preparation` is null), so nothing of it is left, whatever
+ * float the closing work has.
+ */
+export function contingencySpare(input: {
+  feasibility: { spareDays: number; preparation: unknown | null };
+  /** A fixed date, in a plan that has event days: the contingency is the preparation's. */
+  preparationOnly: boolean;
+}): number {
+  if (input.preparationOnly && !input.feasibility.preparation) return 0;
+  return Math.max(0, input.feasibility.spareDays);
+}
+
+/**
+ * After a baseline: "6 working days of contingency set aside, 4 left". The same words on the dashboard and in every
+ * export. Null before a baseline.
+ */
+export function bufferLeftText(b: BufferView | null, L: L = ENGLISH): string | null {
+  if (!b || b.leftDays === null) return null;
+  const total = countOf(L, b.totalDays, "working day");
+  return b.leftDays === 0
+    ? L("{total} of contingency set aside, none left", { total })
+    : L("{total} of contingency set aside, {left} left", { total, left: b.leftDays });
+}
+
+/** One plain sentence about the buffer, the same on the dashboard and in every export. */
 export function bufferText(b: BufferView | null, L: L = ENGLISH): string {
   if (!b) return L("No contingency buffer.");
   const days = (n: number) => countOf(L, n, "working day");
+  // After a baseline the line leads with what was set aside and what is left; where it was put follows.
+  const lead = bufferLeftText(b, L);
   if (b.heldBefore)
-    return L("{total} of contingency ({pct}% of the {of}), all of it before {name}.", {
-      total: days(b.totalDays),
-      pct: b.pct,
-      of: L(b.of),
-      name: b.heldBefore,
-    });
+    return lead
+      ? L("{lead}. Set aside as {pct}% of the {of}, all of it before {name}.", {
+          lead,
+          pct: b.pct,
+          of: L(b.of),
+          name: b.heldBefore,
+        })
+      : L("{total} of contingency ({pct}% of the {of}), all of it before {name}.", {
+          total: days(b.totalDays),
+          pct: b.pct,
+          of: L(b.of),
+          name: b.heldBefore,
+        });
   const parts: string[] = [];
   const before = b.beforeGates.reduce((n, g) => n + g.days, 0);
   if (before > 0)
@@ -110,6 +167,13 @@ export function bufferText(b: BufferView | null, L: L = ENGLISH): string {
           })
         : L("{n} at the end of the project", { n: days(b.tailDays) })
     );
+  if (lead)
+    return L("{lead}. Set aside as {pct}% of the {of}: {parts}.", {
+      lead,
+      pct: b.pct,
+      of: L(b.of),
+      parts: parts.join(semicolon(L)),
+    });
   return L("{total} of contingency ({pct}% of the {of}): {parts}.", {
     total: days(b.totalDays),
     pct: b.pct,

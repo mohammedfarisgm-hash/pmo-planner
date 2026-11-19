@@ -16,7 +16,7 @@ import { GATE_KEYS, ensureStandardItems } from "@/lib/plan/standard";
 import { PROJECT_TYPES } from "@/lib/plan/project-types";
 import { templatePlan } from "@/lib/plan/templates";
 import { labeller } from "@/lib/exports/lang";
-import { bufferText, bufferView } from "@/lib/progress/buffer";
+import { bufferLeftText, bufferText, bufferView, contingencySpare } from "@/lib/progress/buffer";
 import { isKnownScreenText, screenText } from "@/lib/screen-text";
 import { schedFromPlan } from "../../helpers/sched-from-plan";
 
@@ -532,5 +532,198 @@ describe("contingency before Go-Live Approval: the reserve gives way to the even
       expect(at(fit, "J").startIndex, day).toBe(fit.bare.byId.J.startIndex);
       expect((fit.bufferBefore.GL ?? 0) + fit.tailBuffer, day).toBe(4);
     }
+  });
+});
+
+describe("after a baseline: what is left of the contingency", () => {
+  const NAMES: Record<string, string> = {
+    GL: "Go-Live Approval",
+    G1: "Charter Sign-off",
+    G2: "Plan Approval",
+  };
+  const lineOf = (
+    o: { rule: boolean },
+    s: { bufferBefore: Record<string, number>; tailBuffer: number },
+    more: { finishDay: string; projectedFinish: string; spareDays?: number }
+  ) =>
+    bufferView({
+      pct: 10,
+      preparationBasis: true,
+      bufferBefore: s.bufferBefore,
+      tailBuffer: s.tailBuffer,
+      heldBeforeId: o.rule ? "GL" : null,
+      gateName: (id) => NAMES[id] ?? id,
+      lastActivityFinish: more.finishDay,
+      projectedFinish: more.projectedFinish,
+      calendar: cal,
+      spareDays: more.spareDays,
+    })!;
+  /** The project baselined on its plan, then the longest preparation (E) running `slip` working days over. */
+  const tracked = (o: { rule: boolean; slip: number; event?: typeof FAR }) => {
+    const { input, fit } = run({ rule: o.rule, event: o.event });
+    const now = computePlanSchedule({
+      ...input,
+      activities: input.activities.map((a) =>
+        a.id === "E"
+          ? { ...a, durationO: 20 + o.slip, durationM: 20 + o.slip, durationP: 20 + o.slip }
+          : a
+      ),
+      frozenBuffer: { bufferBefore: fit.bufferBefore, tailBuffer: fit.tailBuffer },
+    });
+    const line = lineOf(o, now, {
+      finishDay: now.schedule.finishDay,
+      projectedFinish: now.projectedFinish,
+      spareDays: contingencySpare({ feasibility: now.feasibility, preparationOnly: true }),
+    });
+    return { input, fit, now, line };
+  };
+
+  it.each([
+    ["before Go-Live Approval", true],
+    ["before the early gates", false],
+  ])("contingency %s: a delay uses the float first, then the contingency", (_n, rule) => {
+    // The event is on working day 50 and the preparation needs 35: 15 to spare, 4 of them contingency.
+    expect(tracked({ rule, slip: 0 }).line.leftDays).toBe(4);
+    expect(tracked({ rule, slip: 11 }).line.leftDays).toBe(4);
+    expect(tracked({ rule, slip: 12 }).line.leftDays).toBe(3);
+    expect(tracked({ rule, slip: 13 }).line.leftDays).toBe(2);
+    expect(tracked({ rule, slip: 15 }).line.leftDays).toBe(0);
+    // late: nothing is left, and "left" never goes below nothing
+    expect(tracked({ rule, slip: 18 }).line.leftDays).toBe(0);
+    for (let slip = 0; slip <= 15; slip++) {
+      const { now, line } = tracked({ rule, slip });
+      // what was set aside does not change; while the preparation is in time it is what is left plus what is short
+      expect(line.totalDays, String(slip)).toBe(4);
+      expect(line.leftDays! + now.feasibility.contingencyShortDays, String(slip)).toBe(4);
+    }
+  });
+
+  it("with the reserve before Go-Live Approval, what is left is what the schedule still holds there", () => {
+    for (let slip = 0; slip <= 18; slip++) {
+      const { now, line } = tracked({ rule: true, slip });
+      expect(line.leftDays, String(slip)).toBe(now.schedule.reserve!.held);
+    }
+  });
+
+  it("a baseline that could not fit all of it: only what fitted is left, from the first day", () => {
+    // 2 working days to spare for a contingency of 4
+    for (const rule of [true, false]) {
+      const { line } = tracked({ rule, slip: 0, event: NEAR });
+      expect(line.totalDays).toBe(4);
+      expect(line.leftDays).toBe(2);
+    }
+    expect(bufferLeftText(tracked({ rule: true, slip: 0, event: NEAR }).line)).toBe(
+      "4 working days of contingency set aside, 2 left"
+    );
+  });
+
+  it("the line: what was set aside, what is left, then where it was put", () => {
+    expect(bufferText(tracked({ rule: true, slip: 13 }).line)).toBe(
+      "4 working days of contingency set aside, 2 left. Set aside as 10% of the preparation path, all of it before Go-Live Approval."
+    );
+    expect(bufferText(tracked({ rule: false, slip: 13 }).line)).toBe(
+      "4 working days of contingency set aside, 2 left. Set aside as 10% of the preparation path: 4 working days before approval gates (1 before Charter Sign-off, 3 before Plan Approval)."
+    );
+    expect(bufferText(tracked({ rule: true, slip: 15 }).line)).toBe(
+      "4 working days of contingency set aside, none left. Set aside as 10% of the preparation path, all of it before Go-Live Approval."
+    );
+    const AR = labeller("ar");
+    expect(bufferText(tracked({ rule: true, slip: 13 }).line, AR)).toBe(
+      "خُصص للاحتياطي 4 أيام عمل، والمتبقي منها 2. خُصص بنسبة 10% من مسار التحضير، كله قبل Go-Live Approval."
+    );
+    expect(bufferText(tracked({ rule: true, slip: 15 }).line, AR)).toContain("ولم يبقَ منها شيء");
+  });
+
+  it("before a baseline nothing has been set aside yet: the line is what it always was", () => {
+    const { fit } = run({ rule: true });
+    const planned = lineOf({ rule: true }, fit, {
+      finishDay: fit.schedule.finishDay,
+      projectedFinish: fit.feasibility.projectedFinish,
+    });
+    expect(planned.leftDays).toBeNull();
+    expect(bufferLeftText(planned)).toBeNull();
+    expect(bufferText(planned)).toBe(
+      "4 working days of contingency (10% of the preparation path), all of it before Go-Live Approval."
+    );
+  });
+
+  it("what is left is never more than was set aside and never less than nothing", () => {
+    const { fit } = run({ rule: true });
+    const withSpare = (spareDays: number) =>
+      lineOf({ rule: true }, fit, {
+        finishDay: fit.schedule.finishDay,
+        projectedFinish: fit.feasibility.projectedFinish,
+        spareDays,
+      }).leftDays;
+    expect(withSpare(99)).toBe(4);
+    expect(withSpare(4)).toBe(4);
+    expect(withSpare(3)).toBe(3);
+    expect(withSpare(0)).toBe(0);
+    expect(withSpare(-2)).toBe(0);
+  });
+
+  it("once the event has begun there is no preparation left to protect: nothing is left", () => {
+    // The same plan with five days of closing work after the event, so that the closing work can run ahead of its plan.
+    const applied = applyEvent({
+      activities: plan({ rule: true }).map((a) =>
+        a.id === "Z" ? { ...a, durationO: 5, durationM: 5, durationP: 5 } : a
+      ),
+      goLiveId: "GL",
+      calendar: cal,
+      startDay: START,
+      basis: "MOST_LIKELY",
+      event: FAR,
+    });
+    const input = {
+      activities: applied.activities,
+      calendar: cal,
+      startDay: START,
+      finishDay: applied.requestedFinish,
+      bufferPct: 10,
+      basis: "MOST_LIKELY" as const,
+    };
+    const fit = fitToWindow(input);
+    expect(fit.bufferBefore).toEqual({ GL: 4 });
+    const done = (id: string) => ({
+      status: "DONE" as const,
+      percentComplete: 100,
+      actualStart: at(fit, id).start,
+      actualFinish: at(fit, id).finish,
+    });
+    // The day after the event: everything up to and including the event is done, and the closing work is nearly done too.
+    const today = at(fit, "Z").start;
+    const now = computePlanSchedule({
+      ...input,
+      frozenBuffer: { bufferBefore: fit.bufferBefore, tailBuffer: fit.tailBuffer },
+      today,
+      progress: {
+        ...Object.fromEntries(
+          ["A", "G1", "B", "G2", "C", "E", "J", "GL", "D1"].map((id) => [id, done(id)])
+        ),
+        Z: { status: "IN_PROGRESS", percentComplete: 80, actualStart: today, actualFinish: null },
+      },
+    });
+    // The engine counts no preparation any more ...
+    expect(now.feasibility.preparation).toBeNull();
+    // ... and what it does count is the closing work, four working days ahead of the finish: that is not contingency.
+    expect(now.feasibility.spareDays).toBe(4);
+    expect(contingencySpare({ feasibility: now.feasibility, preparationOnly: true })).toBe(0);
+    const line = lineOf({ rule: true }, now, {
+      finishDay: now.schedule.finishDay,
+      projectedFinish: now.projectedFinish,
+      spareDays: contingencySpare({ feasibility: now.feasibility, preparationOnly: true }),
+    });
+    expect(line.leftDays).toBe(0);
+    expect(bufferLeftText(line)).toBe("4 working days of contingency set aside, none left");
+    // A project with no fixed date has no preparation count at all: its spare days are what they are.
+    expect(
+      contingencySpare({
+        feasibility: { spareDays: 3, preparation: null },
+        preparationOnly: false,
+      })
+    ).toBe(3);
+    expect(
+      contingencySpare({ feasibility: { spareDays: 3, preparation: null }, preparationOnly: true })
+    ).toBe(0);
   });
 });

@@ -328,6 +328,13 @@ export const LABELS_AR: Record<string, string> = {
     "{total} من الاحتياطي ({pct}% من {of}): {parts}.",
   "{total} of contingency ({pct}% of the {of}), all of it before {name}.":
     "{total} من الاحتياطي ({pct}% من {of})، كلها قبل {name}.",
+  // After a baseline: what was set aside and what is left of it.
+  "{total} of contingency set aside, {left} left": "خُصص للاحتياطي {total}، والمتبقي منها {left}",
+  "{total} of contingency set aside, none left": "خُصص للاحتياطي {total}، ولم يبقَ منها شيء",
+  "{lead}. Set aside as {pct}% of the {of}, all of it before {name}.":
+    "{lead}. خُصص بنسبة {pct}% من {of}، كله قبل {name}.",
+  "{lead}. Set aside as {pct}% of the {of}: {parts}.":
+    "{lead}. خُصص بنسبة {pct}% من {of}: {parts}.",
   "critical path": "المسار الحرج",
   "preparation path": "مسار التحضير",
   "{n} before approval gates ({list})": "{n} قبل بوابات الاعتماد ({list})",
@@ -637,8 +644,8 @@ export const LABELS_AR: Record<string, string> = {
   "Template updated. The earlier content is kept in its version history.":
     "تم تحديث القالب. المحتوى السابق محفوظ في سجل نُسخه.",
   "Version restored as the current content.": "تمت استعادة النسخة لتكون المحتوى الحالي.",
-  "Check the descriptions before you save. Names of people the project does not know (for example a supplier's contact typed into a description or an activity) may still be copied into the template.":
-    "راجع الأوصاف قبل الحفظ. أسماء أشخاص لا يعرفهم المشروع (مثل جهة اتصال لدى مورّد كُتبت في وصف أو في نشاط) قد تُنسخ إلى القالب.",
+  "Check its descriptions: names of people the project does not know (for example a supplier's contact typed into a description or an activity) may have been copied into the template.":
+    "راجع أوصافه: أسماء أشخاص لا يعرفهم المشروع (مثل جهة اتصال لدى مورّد كُتبت في وصف أو في نشاط) قد تكون نُسخت إلى القالب.",
   "Reviewing your intake...": "جارٍ مراجعة بياناتك...",
   "Adding activities...": "جارٍ إضافة الأنشطة...",
   "Regenerating this workstream...": "جارٍ إعادة توليد مسار العمل هذا...",

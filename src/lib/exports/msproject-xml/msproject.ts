@@ -151,6 +151,10 @@ function rowsOf(model: ExportModel): Row[] {
       m.eventStart
         ? ` ${m.eventLabel}: ${m.eventStart}${m.eventFinish && m.eventFinish !== m.eventStart ? ` to ${m.eventFinish}` : ""}.`
         : ""
+    }${
+      // The contingency line of every other export (after a baseline: what was set aside and what is left). A plan that
+      // holds its contingency in front of a gate has no buffer task below to carry it.
+      m.buffer ? ` ${bufferText(m.buffer)}` : ""
     }`,
     activity: null,
   });
