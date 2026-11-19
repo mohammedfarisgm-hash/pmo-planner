@@ -26,6 +26,12 @@ export const snapshotSchema = z.object({
     pct: z.number(),
     bufferBefore: z.record(z.string(), z.number().int().min(0)),
     tailBuffer: z.number().int().min(0),
+    /**
+     * The contingency the plan asked for, in working days. It cannot always be read back from the two numbers above (they
+     * overlap when it is shared out over the gates, and a reserve records only what the event left room for), so it is
+     * written down. Baselines made before 19 Nov 2026 do not have it (`contingencySetAside` works it out for them).
+     */
+    contingencyDays: z.number().int().min(0).optional(),
   }),
   calendar: z.object({
     weekendDays: z.array(z.number().int().min(0).max(6)),

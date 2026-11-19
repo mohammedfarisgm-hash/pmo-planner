@@ -282,6 +282,26 @@ export function bufferDaysFor(lengthDays: number, pct: number): number {
   return Math.ceil((lengthDays * pct) / 100 - 1e-9);
 }
 
+/**
+ * The contingency a recorded buffer stands for, in whole working days: what the plan asked for when it was placed.
+ *
+ * Shared out in front of the gates (the older rule), the lead-ins ARE the whole contingency. The days carried at the end
+ * are the part of them that did not lengthen the schedule where they are (a gate with float, or an event that leaves no
+ * room): adding the two would count those days twice. A reserve in front of Go-Live Approval is recorded differently:
+ * the gate holds what fits and the end carries the rest, so there the two add up. A plan with no gates carries all of it
+ * at the end.
+ */
+export function contingencySetAside(
+  buffer: { bufferBefore: Readonly<Record<string, number>>; tailBuffer: number },
+  /** The gate that holds a reserve (`SchedActivity.holdsContingency`), when the plan is scheduled with that rule. */
+  reserveGateId: string | null
+): number {
+  const leadIns = Object.entries(buffer.bufferBefore).filter(([, days]) => days > 0);
+  const before = leadIns.reduce((n, [, days]) => n + days, 0);
+  const reserve = reserveGateId !== null && leadIns.every(([id]) => id === reserveGateId);
+  return before === 0 || reserve ? before + buffer.tailBuffer : before;
+}
+
 /** The activities the event holds back, and everything that follows them. */
 function heldByEvent(activities: readonly SchedActivity[]): Set<string> {
   // Work held back by the event, or placed as late as possible before it: the gates after it carry no contingency (the

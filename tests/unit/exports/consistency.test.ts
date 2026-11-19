@@ -50,7 +50,7 @@ describe("every export reports the same finish date", () => {
     expect(day(facts.get("Last activity finishes")!.date)).toBe(lastActivity);
     expect(String(facts.get("Forecast finish")!.note)).toContain("contingency buffer");
     expect(String(facts.get("Contingency buffer")!.note)).toContain(
-      `${buffer.tailDays} working days at the end of the project`
+      `${buffer.tailDays} working days carried at the end of the project`
     );
     const s = wb.getWorksheet("WBS & Schedule")!;
     const header = (s.getRow(1).values as unknown[]).map(String);
@@ -133,9 +133,12 @@ describe("every export reports the same finish date", () => {
   }, 60_000);
 
   it("after a baseline every export says what was set aside and what is left, in the same words", async () => {
-    // The sample is a baselined, tracked project: five working days were set aside and a delay has used one.
+    // The sample is a baselined, tracked project: five working days were set aside and the fixed date leaves room for three.
     const lead = bufferLeftText(buffer)!;
-    expect(lead).toBe("5 working days of contingency set aside, 4 left");
+    expect(lead).toBe("5 working days of contingency set aside, 3 left");
+    expect(bufferText(buffer)).toBe(
+      `${lead}. Set aside as 10% of the preparation path: 3 working days before approval gates (3 before Go-Live Approval); 2 working days that the fixed date leaves no room for, with 2 working days carried at the end of the project, ${buffer.tailStart} to ${buffer.tailFinish}.`
+    );
     const flat = (s: string) => s.replace(/\s+/g, " ");
     // Excel and CSV: the Timeline's own line
     const timeline = buildTable(model, "timeline").rows.find(
@@ -160,8 +163,10 @@ describe("every export reports the same finish date", () => {
     const reserve = sampleModel();
     reserve.meta.buffer = {
       ...buffer,
+      leftDays: 4,
       beforeGates: [{ name: "Go-Live Approval", days: 5 }],
       heldBefore: "Go-Live Approval",
+      noRoomDays: 0,
       tailDays: 0,
       tailStart: null,
       tailFinish: null,

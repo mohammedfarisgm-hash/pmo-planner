@@ -8,7 +8,7 @@ import {
   type Day,
   type WorkCalendar,
 } from "./calendar";
-import { contingencyNumbers, fitToWindow, type Feasibility } from "./fit";
+import { contingencyNumbers, contingencySetAside, fitToWindow, type Feasibility } from "./fit";
 import {
   scheduledDuration,
   schedulePlan,
@@ -40,6 +40,11 @@ export interface ProgressFact {
 export interface FrozenBuffer {
   bufferBefore: Readonly<Record<string, number>>;
   tailBuffer: number;
+  /**
+   * The contingency the plan asked for when this buffer was recorded, in working days. A baseline made before this was
+   * recorded does not have it; it is then worked out from the lead-ins and the tail (`contingencySetAside`).
+   */
+  contingencyDays?: number | null;
 }
 
 export interface PlanScheduleInput {
@@ -63,6 +68,11 @@ export interface PlanSchedule {
   feasibility: Feasibility;
   bufferBefore: Record<string, number>;
   tailBuffer: number;
+  /**
+   * The contingency those lead-ins and that tail stand for: what the plan asked for when they were placed. It is NOT their
+   * sum (see `contingencySetAside`), and after a baseline it does not change with progress. A baseline records it.
+   */
+  contingencyDays: number;
   /** The same schedule with no contingency (event pins kept): the preparation is late when this one is. */
   bare: ScheduleResult;
   /** The activities as scheduled (after progress was applied). */
@@ -178,6 +188,7 @@ export function computePlanSchedule(input: PlanScheduleInput): PlanSchedule {
       feasibility: fit.feasibility,
       bufferBefore: fit.bufferBefore,
       tailBuffer: fit.tailBuffer,
+      contingencyDays: fit.feasibility.contingencyDays,
       adjusted,
       projectedFinish: fit.feasibility.projectedFinish,
     };
@@ -200,16 +211,21 @@ export function computePlanSchedule(input: PlanScheduleInput): PlanSchedule {
     deadlineDay: input.finishDay,
     basis: input.basis,
   });
-  // With the event's pins in the schedule the difference above also contains the wait for the event, so the contingency is
-  // what the baseline set aside.
+  // What the baseline set aside: the number it recorded, or (an older baseline) the one its lead-ins and tail stand for.
+  const setAside =
+    frozen.contingencyDays ??
+    contingencySetAside(frozen, adjusted.find((a) => a.holdsContingency && a.isGate)?.id ?? null);
+  // With the event's pins in the schedule the difference between the two schedules also contains the wait for the event,
+  // so the contingency is what the baseline set aside: the same number the plan was told before the baseline.
   const bufferDays = adjusted.some((a) => a.eventPin || a.finishBefore)
-    ? Object.values(frozen.bufferBefore).reduce((a, b) => a + b, 0) + frozen.tailBuffer
+    ? setAside
     : requiredDays - base.finishIndex;
   return {
     schedule,
     bare: base,
     bufferBefore: { ...frozen.bufferBefore },
     tailBuffer: frozen.tailBuffer,
+    contingencyDays: setAside,
     adjusted,
     projectedFinish,
     feasibility: {

@@ -55,6 +55,7 @@ type ProjectRow = Pick<
 const bufferSchema = z.object({
   bufferBefore: z.record(z.string(), z.number()),
   tailBuffer: z.number(),
+  contingencyDays: z.number().optional(),
 });
 
 const dayOrNull = (d: Date | null) => (d ? toDay(d) : null);

@@ -2,9 +2,11 @@ import { describe, expect, it } from "vitest";
 import {
   OPTION_TEXT,
   REMOVE_RESERVE_DESCRIPTION,
+  addWorkingDays,
   applyEvent,
   buildOptions,
   computePlanSchedule,
+  contingencySetAside,
   createCalendar,
   fitToWindow,
   isWorkingDay,
@@ -301,6 +303,86 @@ describe("contingency before Go-Live Approval: the 13 built-in plans", () => {
       expect(fit.schedule.byId[goLiveId].finish < EVENTS.far.start).toBe(true);
     });
 
+    it(`${type}: setting the baseline does not change what a person is told (in time, contingency short, late)`, () => {
+      // An event one working day after the earliest one the preparation can be ready for: in time, the contingency short.
+      const eventOn = (index: number) => ({
+        start: addWorkingDays(cal, START, index),
+        finish: addWorkingDays(cal, START, index + 1),
+      });
+      let lo = 1;
+      let hi = 800;
+      while (lo < hi) {
+        const mid = (lo + hi) >> 1;
+        if (fitWith(true, eventOn(mid)).fit.feasibility.bareFits) hi = mid;
+        else lo = mid + 1;
+      }
+      const tight = eventOn(lo + 1);
+      const short = fitWith(true, tight).fit.feasibility;
+      expect(short.bareFits && !short.fits, "ready in time, the contingency short").toBe(true);
+      let sawTail = false;
+      let sawReserveTail = false;
+      for (const event of [EVENTS.far, tight, EVENTS.near])
+        for (const rule of [true, false]) {
+          const { applied, fit } = fitWith(rule, event);
+          const label = `${rule ? "before Go-Live Approval" : "before the gates"}, event ${event.start}`;
+          const told = (frozenBuffer: {
+            bufferBefore: Record<string, number>;
+            tailBuffer: number;
+            contingencyDays?: number;
+          }) =>
+            computePlanSchedule({
+              activities: applied.activities,
+              calendar: cal,
+              startDay: START,
+              finishDay: applied.requestedFinish,
+              bufferPct: 10,
+              basis: "MOST_LIKELY",
+              frozenBuffer,
+            });
+          const same = (after: ReturnType<typeof told>, what: string) => {
+            expect(after.feasibility.preparation, `${what}, ${label}`).toEqual(
+              fit.feasibility.preparation
+            );
+            for (const key of [
+              "fits",
+              "bareFits",
+              "contingencyDays",
+              "contingencyShortDays",
+              "preparationLateDays",
+              "spareDays",
+              "requiredDays",
+              "projectedFinish",
+            ] as const)
+              expect(after.feasibility[key], `${key} (${what}, ${label})`).toBe(
+                fit.feasibility[key]
+              );
+            // what the buffer line calls "set aside" is that same contingency
+            expect(after.contingencyDays, `${what}, ${label}`).toBe(
+              fit.feasibility.contingencyDays
+            );
+          };
+          // A baseline records the contingency the plan asked for, with where it was put.
+          const recorded = {
+            bufferBefore: fit.bufferBefore,
+            tailBuffer: fit.tailBuffer,
+            contingencyDays: fit.feasibility.contingencyDays,
+          };
+          same(told(recorded), "recorded");
+          // A baseline made before that was recorded: shared out over the gates, the lead-ins are the whole of it, so it
+          // can be worked out exactly. (No such baseline exists with a reserve: that rule and the record came together.)
+          const older = { bufferBefore: fit.bufferBefore, tailBuffer: fit.tailBuffer };
+          if (!rule) {
+            expect(contingencySetAside(older, null), label).toBe(fit.feasibility.contingencyDays);
+            same(told(older), "not recorded");
+            if (fit.tailBuffer > 0 && Object.keys(fit.bufferBefore).length > 0) sawTail = true;
+          } else if (fit.tailBuffer > 0) sawReserveTail = true;
+        }
+      // The two cases that were told wrongly are in here: lead-ins before the gates AND days at the end (they were added
+      // up), and a reserve only partly held with days at the end (they did not add up to what was asked).
+      expect(sawTail, "lead-ins before the gates and days at the end").toBe(true);
+      expect(sawReserveTail, "a reserve with days at the end").toBe(true);
+    });
+
     it(`${type}: what the plan needs, has and spares is the same under both rules, in time or not`, () => {
       for (const event of [EVENTS.far, EVENTS.near]) {
         const old = fitWith(false, event).fit.feasibility;
@@ -371,14 +453,146 @@ describe("contingency before Go-Live Approval: what a person is told", () => {
     expect(bufferText(view({ GL: 4 }, 0, null))).toMatch(
       /before approval gates \(4 before Go-Live Approval\)/
     );
-    // part of it at the end of the project: both parts are listed
+    // a reserve the fixed date leaves room for only in part: what is held, and what there is no room for
     const tail = view({ GL: 2 }, 2);
     expect(tail?.heldBefore).toBeNull();
-    expect(bufferText(tail)).toMatch(
-      /2 working days before approval gates .*2 working days at the end of the project/
+    expect(tail?.totalDays).toBe(4);
+    expect(tail?.noRoomDays).toBe(2);
+    expect(bufferText(tail)).toBe(
+      "4 working days of contingency (10% of the preparation path): 2 working days before approval gates (2 before Go-Live Approval); 2 working days that the fixed date leaves no room for, with 2 working days carried at the end of the project, 2027-01-12 to 2027-01-13."
     );
     // no contingency
     expect(view({})).toBeNull();
+  });
+
+  it("the total is the contingency the plan asked for, not 'before the gates plus at the end'", () => {
+    // Shared out over the gates, the lead-ins are the whole of it; the days at the end are some of those same days.
+    expect(contingencySetAside({ bufferBefore: { G1: 1, G2: 4 }, tailBuffer: 2 }, null)).toBe(5);
+    expect(contingencySetAside({ bufferBefore: { G1: 1, G2: 4 }, tailBuffer: 0 }, null)).toBe(5);
+    // ... also when the project's setting says "before Go-Live Approval" but these numbers are in front of other gates
+    expect(contingencySetAside({ bufferBefore: { G1: 1, G2: 4 }, tailBuffer: 2 }, "GL")).toBe(5);
+    // A reserve records what is held; the end carries the rest.
+    expect(contingencySetAside({ bufferBefore: { GL: 2 }, tailBuffer: 2 }, "GL")).toBe(4);
+    expect(contingencySetAside({ bufferBefore: {}, tailBuffer: 4 }, "GL")).toBe(4);
+    // (a gate recorded with a lead-in of nothing is not "another gate")
+    expect(contingencySetAside({ bufferBefore: { G1: 0, GL: 2 }, tailBuffer: 2 }, "GL")).toBe(4);
+    // The same numbers in a plan that is NOT planned with a reserve are lead-ins like any other.
+    expect(contingencySetAside({ bufferBefore: { GL: 2 }, tailBuffer: 2 }, null)).toBe(2);
+    // No gates: all of it at the end. A lead-in of nothing is not a lead-in.
+    expect(contingencySetAside({ bufferBefore: {}, tailBuffer: 3 }, null)).toBe(3);
+    expect(contingencySetAside({ bufferBefore: { G1: 0 }, tailBuffer: 3 }, null)).toBe(3);
+    expect(contingencySetAside({ bufferBefore: {}, tailBuffer: 0 }, null)).toBe(0);
+
+    // The line: five days asked for, two of them carried at the end as well. It used to say "7 working days".
+    const shared = view({ G1: 1, G2: 4 }, 2, null)!;
+    expect(shared.totalDays).toBe(5);
+    expect(shared.tailWithinGates).toBe(true);
+    expect(shared.noRoomDays).toBe(0);
+    expect(bufferText(shared)).toBe(
+      "5 working days of contingency (10% of the preparation path): 5 working days before approval gates (1 before Charter Sign-off, 4 before Plan Approval); with 2 working days carried at the end of the project as well, 2027-01-12 to 2027-01-13, where a lead-in did not lengthen the schedule."
+    );
+    expect(bufferText(shared, AR)).toContain("ويُحمل يوما عمل في نهاية المشروع أيضاً");
+
+    // A baseline records the number: a reserve of 14 of which 2 are held and the finish allows for 10 at the end.
+    const recorded = bufferView({
+      pct: 10,
+      preparationBasis: true,
+      bufferBefore: { GL: 2 },
+      tailBuffer: 10,
+      contingencyDays: 14,
+      heldBeforeId: "GL",
+      gateName: () => "Go-Live Approval",
+      lastActivityFinish: "2027-01-11",
+      projectedFinish: "2027-01-25",
+      calendar: cal,
+      spareDays: 2,
+    })!;
+    expect(recorded.totalDays).toBe(14);
+    expect(recorded.leftDays).toBe(2);
+    expect(recorded.noRoomDays).toBe(12);
+    expect(recorded.heldBefore).toBeNull();
+    expect(bufferText(recorded)).toBe(
+      "14 working days of contingency set aside, 2 left. Set aside as 10% of the preparation path: 2 working days before approval gates (2 before Go-Live Approval); 12 working days that the fixed date leaves no room for, with 10 working days carried at the end of the project, 2027-01-12 to 2027-01-25."
+    );
+    // ... and one whose reserve is all held says so, as before
+    const whole = bufferView({
+      pct: 10,
+      preparationBasis: true,
+      bufferBefore: { GL: 14 },
+      tailBuffer: 0,
+      contingencyDays: 14,
+      heldBeforeId: "GL",
+      gateName: () => "Go-Live Approval",
+      lastActivityFinish: "2027-01-11",
+      projectedFinish: "2027-01-11",
+      calendar: cal,
+    })!;
+    expect(whole.heldBefore).toBe("Go-Live Approval");
+    expect(whole.noRoomDays).toBe(0);
+    // ... while one that is only partly held is never said to be "all of it before Go-Live Approval", even when the
+    // finish has nothing at the end either
+    const part = bufferView({
+      pct: 10,
+      preparationBasis: true,
+      bufferBefore: { GL: 2 },
+      tailBuffer: 0,
+      contingencyDays: 14,
+      heldBeforeId: "GL",
+      gateName: () => "Go-Live Approval",
+      lastActivityFinish: "2027-01-11",
+      projectedFinish: "2027-01-11",
+      calendar: cal,
+    })!;
+    expect(part.heldBefore).toBeNull();
+    expect(bufferText(part)).toBe(
+      "14 working days of contingency (10% of the preparation path): 2 working days before approval gates (2 before Go-Live Approval); 12 working days that the fixed date leaves no room for."
+    );
+  });
+
+  it("what was set aside does not shrink as gates are passed (a plan with no fixed date)", () => {
+    // The same plan with nothing holding it: 37 working days of work, 4 of contingency in front of its three gates.
+    const input = {
+      activities: plan({ rule: false }),
+      calendar: cal,
+      startDay: START,
+      finishDay: "2027-06-30",
+      bufferPct: 10,
+      basis: "MOST_LIKELY" as const,
+      noPreparationCount: true,
+    };
+    const fit = fitToWindow(input);
+    expect(fit.feasibility.contingencyDays).toBe(4);
+    expect(fit.bufferBefore).toEqual({ G1: 1, G2: 1, GL: 2 });
+    expect(fit.tailBuffer).toBe(0);
+    // The charter and its sign-off are done on their planned days: that gate's day of lead-in is now history.
+    const done = (id: string) => ({
+      status: "DONE" as const,
+      percentComplete: 100,
+      actualStart: at(fit, id).start,
+      actualFinish: at(fit, id).finish,
+    });
+    const after = computePlanSchedule({
+      ...input,
+      frozenBuffer: {
+        bufferBefore: fit.bufferBefore,
+        tailBuffer: fit.tailBuffer,
+        contingencyDays: fit.feasibility.contingencyDays,
+      },
+      today: at(fit, "B").start,
+      progress: { A: done("A"), G1: done("G1") },
+    });
+    // What the remaining schedule still has in it is less ...
+    expect(after.feasibility.bufferDays).toBe(3);
+    // ... but what the baseline set aside is still what it set aside: the line's total, and what the next baseline records.
+    expect(after.contingencyDays).toBe(4);
+    // and an older baseline, which did not record it, gives the same number
+    const older = computePlanSchedule({
+      ...input,
+      frozenBuffer: { bufferBefore: fit.bufferBefore, tailBuffer: fit.tailBuffer },
+      today: at(fit, "B").start,
+      progress: { A: done("A"), G1: done("G1") },
+    });
+    expect(older.contingencyDays).toBe(4);
   });
 
   it("the option that drops the contingency says where it is", () => {
@@ -543,7 +757,7 @@ describe("after a baseline: what is left of the contingency", () => {
   };
   const lineOf = (
     o: { rule: boolean },
-    s: { bufferBefore: Record<string, number>; tailBuffer: number },
+    s: { bufferBefore: Record<string, number>; tailBuffer: number; contingencyDays?: number },
     more: { finishDay: string; projectedFinish: string; spareDays?: number }
   ) =>
     bufferView({
@@ -551,6 +765,7 @@ describe("after a baseline: what is left of the contingency", () => {
       preparationBasis: true,
       bufferBefore: s.bufferBefore,
       tailBuffer: s.tailBuffer,
+      contingencyDays: s.contingencyDays,
       heldBeforeId: o.rule ? "GL" : null,
       gateName: (id) => NAMES[id] ?? id,
       lastActivityFinish: more.finishDay,
@@ -568,7 +783,12 @@ describe("after a baseline: what is left of the contingency", () => {
           ? { ...a, durationO: 20 + o.slip, durationM: 20 + o.slip, durationP: 20 + o.slip }
           : a
       ),
-      frozenBuffer: { bufferBefore: fit.bufferBefore, tailBuffer: fit.tailBuffer },
+      // what a baseline records: where the contingency was put, and how much was asked for
+      frozenBuffer: {
+        bufferBefore: fit.bufferBefore,
+        tailBuffer: fit.tailBuffer,
+        contingencyDays: fit.feasibility.contingencyDays,
+      },
     });
     const line = lineOf(o, now, {
       finishDay: now.schedule.finishDay,

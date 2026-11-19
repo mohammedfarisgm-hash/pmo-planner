@@ -425,6 +425,7 @@ async function evaluate(
     frozenBuffer: {
       bufferBefore: baseline.snapshot.buffer.bufferBefore,
       tailBuffer: baseline.snapshot.buffer.tailBuffer,
+      contingencyDays: baseline.snapshot.buffer.contingencyDays ?? null,
     },
     progress,
     today: core.today,

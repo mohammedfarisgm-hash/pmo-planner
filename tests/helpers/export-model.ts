@@ -239,9 +239,13 @@ export function sampleModel(opts: { evil?: boolean } = {}): ExportModel {
     totalDays: 5,
     // What a baseline's own buffer says: nothing is "left" of a snapshot.
     leftDays: null as number | null,
-    beforeGates: [{ name: "Plan Approval", days: 3 }],
+    noRoomDays: 2,
+    // A reserve in front of Go-Live Approval that the event left room for only in part: three days are held there and
+    // two are carried at the end (the one shape in which the two add up; see `contingencySetAside`).
+    beforeGates: [{ name: "Go-Live Approval", days: 3 }],
     heldBefore: null,
     tailDays: 2,
+    tailWithinGates: false,
     tailStart: tail.start,
     tailFinish: tail.finish,
     lastActivityFinish: sched.finishDay,
@@ -277,8 +281,8 @@ export function sampleModel(opts: { evil?: boolean } = {}): ExportModel {
       dateMode: "event" as const,
       // The schedule ends on the last activity; two working days of contingency are carried after it, as in a real plan.
       requestedFinish: tail.finish,
-      // The project is baselined and tracked: a delay has used one of the five days of contingency.
-      buffer: { ...tailBuffer, leftDays: 4 },
+      // The project is baselined and tracked: of the five days of contingency the fixed date leaves room for three.
+      buffer: { ...tailBuffer, leftDays: 3 },
       baselineBuffer: tailBuffer,
       forecastFinish: tail.finish,
       baselineFinish: tail.finish,

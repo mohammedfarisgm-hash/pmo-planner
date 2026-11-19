@@ -240,6 +240,7 @@ export function assembleSnapshot(i: SnapshotInput): BaselineSnapshot {
       pct: i.bufferPct,
       bufferBefore: cur.bufferBefore,
       tailBuffer: cur.tailBuffer,
+      contingencyDays: cur.contingencyDays,
     },
     calendar: { weekendDays: i.weekendDays, holidays: i.holidays },
     acknowledgement: i.ack,

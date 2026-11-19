@@ -335,6 +335,15 @@ export const LABELS_AR: Record<string, string> = {
     "{lead}. خُصص بنسبة {pct}% من {of}، كله قبل {name}.",
   "{lead}. Set aside as {pct}% of the {of}: {parts}.":
     "{lead}. خُصص بنسبة {pct}% من {of}: {parts}.",
+  "with {n} carried at the end of the project as well, {start} to {finish}, where a lead-in did not lengthen the schedule":
+    "ويُحمل {n} في نهاية المشروع أيضاً، من {start} إلى {finish}، حيث لم تُطِل المهلة قبل البوابة الجدول",
+  "with {n} carried at the end of the project as well, where a lead-in did not lengthen the schedule":
+    "ويُحمل {n} في نهاية المشروع أيضاً، حيث لم تُطِل المهلة قبل البوابة الجدول",
+  "{n} that the fixed date leaves no room for, with {tail} carried at the end of the project, {start} to {finish}":
+    "{n} لا يترك لها الموعد الثابت متسعاً، ويُحمل منها {tail} في نهاية المشروع، من {start} إلى {finish}",
+  "{n} that the fixed date leaves no room for, with {tail} carried at the end of the project":
+    "{n} لا يترك لها الموعد الثابت متسعاً، ويُحمل منها {tail} في نهاية المشروع",
+  "{n} that the fixed date leaves no room for": "{n} لا يترك لها الموعد الثابت متسعاً",
   "critical path": "المسار الحرج",
   "preparation path": "مسار التحضير",
   "{n} before approval gates ({list})": "{n} قبل بوابات الاعتماد ({list})",

@@ -13,7 +13,12 @@ import {
   loadTimeline,
   saveTimeline,
 } from "@/server/schedule";
-import { approveAndBaseline } from "@/server/baseline";
+import { approveAndBaseline, rebaseline } from "@/server/baseline";
+import {
+  approveChangeRequest,
+  loadChangeControl,
+  raiseChangeRequest,
+} from "@/server/change-control";
 import { loadTracking } from "@/server/tracking";
 import { loadExportModel } from "@/server/exports";
 import { bufferLeftText, bufferText } from "@/lib/progress/buffer";
@@ -464,4 +469,140 @@ describe("after a baseline: what is left of the contingency", () => {
       fixToday(START);
     }
   });
+});
+
+describe("a baseline records the contingency the plan asked for", () => {
+  /** Plans the project, lets time pass until the contingency is `short` working days short, then baselines it. */
+  async function baselinedShort(name: string, existing: boolean, short: number) {
+    const id = await planned(name, existing);
+    const first = await computeScheduleView(pm, id);
+    const f = first.feasibility!;
+    const spare = f.preparation!.availableDays - f.preparation!.neededDays;
+    // Before a baseline, work that cannot begin in the past is counted from today: each working day takes one day of room.
+    const calendar = createCalendar({
+      weekendDays: first.weekendDays,
+      holidays: first.holidayDates,
+    });
+    fixToday(addWorkingDays(calendar, START, spare - f.contingencyDays + short));
+    const told = (await computeScheduleView(pm, id)).feasibility!;
+    await generateRaci(pm, id);
+    await commitSchedule(pm, id);
+    await approveAndBaseline(pm, id);
+    return { id, told };
+  }
+
+  it("with room for all of it: the snapshot holds the number the plan was told, under both rules", async () => {
+    for (const existing of [false, true]) {
+      const id = await planned(`Recorded ${existing}`, existing);
+      const told = (await computeScheduleView(pm, id)).feasibility!;
+      await generateRaci(pm, id);
+      await commitSchedule(pm, id);
+      await approveAndBaseline(pm, id);
+      expect((await snapshotOf(id)).buffer.contingencyDays).toBe(told.contingencyDays);
+      const t = await loadTracking(pm, id);
+      expect(t.metrics.buffer!.totalDays).toBe(told.contingencyDays);
+      expect(t.metrics.baselineBuffer!.totalDays).toBe(told.contingencyDays);
+      expect(t.metrics.preparation).toEqual(told.preparation);
+    }
+  });
+
+  it.each([
+    ["before Go-Live Approval", false],
+    ["before the early gates", true],
+  ])(
+    "baselined while the contingency is short (%s): what a person is told is the same before and after",
+    async (_n, existing) => {
+      try {
+        const { id, told } = await baselinedShort(`Short ${_n}`, existing, 3);
+        // the case itself: ready in time, the contingency three working days short
+        expect(told.bareFits).toBe(true);
+        expect(told.contingencyShortDays).toBe(3);
+        const asked = told.contingencyDays;
+        const snap = await snapshotOf(id);
+        expect(snap.buffer.contingencyDays).toBe(asked);
+        // where it was put does NOT add up to it, either way: that is why it is written down
+        const before = Object.values(snap.buffer.bufferBefore).reduce((a, b) => a + b, 0);
+        if (existing) expect(before).toBe(asked);
+        else expect(before).toBe(asked - 3);
+        const t = await loadTracking(pm, id);
+        // the dashboard's figures are the plan's figures
+        expect(t.metrics.preparation).toEqual(told.preparation);
+        expect(t.metrics.contingencyShort).toEqual({
+          spareDays: told.spareDays,
+          neededDays: asked,
+          shortDays: 3,
+        });
+        expect(t.metrics.ragReasons.join(" ")).toContain(
+          `but the contingency needs ${asked}. Short by 3.`
+        );
+        // and the buffer line agrees with them: set aside = left + short
+        const b = t.metrics.buffer!;
+        expect(b.totalDays).toBe(asked);
+        expect(b.leftDays).toBe(asked - 3);
+        // (the baseline's own line, which is what the exports take the baseline's end-of-project days from, too)
+        expect(t.metrics.baselineBuffer!.totalDays).toBe(asked);
+        expect(bufferLeftText(b)).toBe(
+          `${asked} working days of contingency set aside, ${asked - 3} left`
+        );
+        const line = bufferText(b);
+        if (existing) {
+          // shared out over the gates: every day of it is in front of a gate
+          expect(b.noRoomDays).toBe(0);
+          expect(line).toContain(`${asked} working days before approval gates (`);
+          if (b.tailDays > 0) {
+            expect(b.tailWithinGates).toBe(true);
+            expect(line).toContain("carried at the end of the project as well");
+          }
+        } else {
+          // a reserve: what the date leaves room for is held, the rest is named
+          expect(b.noRoomDays).toBe(3);
+          expect(line).toContain(`(${asked - 3} before ${GO_LIVE})`);
+          expect(line).toContain("3 working days that the fixed date leaves no room for");
+        }
+        expect((await loadExportModel(pm, id, "en")).meta.buffer).toEqual(b);
+
+        // Later baselines carry the same number: it is the plan's, not something to work out again from where it was put.
+        // A re-baseline with nothing changed ...
+        await rebaseline(pm, id, { reason: "Re-baselined to check the contingency is kept." });
+        const second = await snapshotOf(id);
+        expect(second.buffer.contingencyDays).toBe(asked);
+        // ... and a baseline written by an approved change request (raised by the PM, approved by the Org Admin).
+        const form = (await loadChangeControl(pm, id)).form;
+        const raised = await raiseChangeRequest(pm, id, {
+          title: "Add a rehearsal",
+          reason: "The client asked for one more rehearsal before the event.",
+          operations: [
+            {
+              op: "ADD_ACTIVITY",
+              id: "new-a",
+              workstreamId: form.workstreams[0].id,
+              parentId: null,
+              name: "Extra rehearsal",
+              description: "",
+              deliverable: "",
+              processGroup: "EXECUTING",
+              duration: 1,
+              isMilestone: false,
+              isGate: false,
+              ownerRole: "",
+              approverStakeholderId: null,
+              dependencies: [],
+            },
+          ],
+        });
+        const shown = (await loadChangeControl(admin, id)).requests.find(
+          (r) => r.number === raised.number
+        )!;
+        await approveChangeRequest(admin, id, raised.id, { impactHash: shown.impactHash });
+        const third = await snapshotOf(id);
+        expect(third.buffer.contingencyDays).toBe(asked);
+        const later = await loadTracking(pm, id);
+        expect(later.baseline?.version).toBe(3);
+        expect(later.metrics.buffer!.totalDays).toBe(asked);
+        expect(later.metrics.contingencyShort?.neededDays ?? asked).toBe(asked);
+      } finally {
+        fixToday(START);
+      }
+    }
+  );
 });

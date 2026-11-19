@@ -210,6 +210,7 @@ export async function loadCore(actor: Actor, projectId: string): Promise<Core> {
           ? {
               bufferBefore: baseline.snapshot.buffer.bufferBefore,
               tailBuffer: baseline.snapshot.buffer.tailBuffer,
+              contingencyDays: baseline.snapshot.buffer.contingencyDays ?? null,
             }
           : null,
       progress: isTracking ? progressFacts(acts) : undefined,
@@ -542,6 +543,7 @@ export async function loadTracking(actor: Actor, projectId: string): Promise<Tra
             preparationBasis: fixedDate,
             bufferBefore: core.current.bufferBefore,
             tailBuffer: core.current.tailBuffer,
+            contingencyDays: core.current.contingencyDays,
             heldBeforeId,
             spareDays: spareForBuffer,
             gateName: (id) => c.plan.activities.find((a) => a.id === id)?.name ?? "a gate",
@@ -556,6 +558,7 @@ export async function loadTracking(actor: Actor, projectId: string): Promise<Tra
             preparationBasis: fixedDate,
             bufferBefore: core.baseline.snapshot.buffer.bufferBefore,
             tailBuffer: core.baseline.snapshot.buffer.tailBuffer,
+            contingencyDays: core.baseline.snapshot.buffer.contingencyDays ?? null,
             heldBeforeId,
             gateName: (id) =>
               core.baseline!.snapshot.activities.find((a) => a.id === id)?.name ?? "a gate",

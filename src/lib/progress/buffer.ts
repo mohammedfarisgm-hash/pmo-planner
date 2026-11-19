@@ -1,4 +1,10 @@
-import { addCalendarDays, nextWorkingDay, type Day, type WorkCalendar } from "@/lib/scheduler";
+import {
+  addCalendarDays,
+  contingencySetAside,
+  nextWorkingDay,
+  type Day,
+  type WorkCalendar,
+} from "@/lib/scheduler";
 import { ENGLISH, comma, countOf, semicolon, type L } from "@/lib/exports/lang";
 
 /**
@@ -38,6 +44,17 @@ export interface BufferView {
   heldBefore: string | null;
   /** Working days carried at the very end of the project. */
   tailDays: number;
+  /**
+   * True when the days at the end are PART of the days in front of the gates, not more contingency: shared out over the
+   * gates, the lead-ins are the whole of it, and those that did not lengthen the schedule where they are (a gate with
+   * float, an event that leaves no room) are carried at the end as well. `totalDays` then counts them once.
+   */
+  tailWithinGates: boolean;
+  /**
+   * A reserve in front of Go-Live Approval that the event does not leave room for in full: the working days of it that
+   * are NOT held in front of the gate. 0 when all of it is held, and for contingency shared out over the gates.
+   */
+  noRoomDays: number;
   /** The days the end-of-project buffer occupies; null when there is none. */
   tailStart: Day | null;
   tailFinish: Day | null;
@@ -53,6 +70,11 @@ export function bufferView(input: {
   preparationBasis?: boolean;
   bufferBefore: Readonly<Record<string, number>>;
   tailBuffer: number;
+  /**
+   * The contingency those two stand for, when it is known (`PlanSchedule.contingencyDays`, or what a baseline recorded).
+   * Left out or null: worked out from them (`contingencySetAside`), which is exact for contingency shared out over gates.
+   */
+  contingencyDays?: number | null;
   /** The gate the project holds its whole contingency in front of, when it is planned with that rule; else null. */
   heldBeforeId?: string | null;
   /**
@@ -69,14 +91,22 @@ export function bufferView(input: {
     .filter(([, days]) => days > 0)
     .map(([id, days]) => ({ name: input.gateName(id), days }));
   const tail = input.tailBuffer;
-  const totalDays = beforeGates.reduce((n, g) => n + g.days, 0) + tail;
-  if (totalDays === 0) return null;
-  const hasTail = tail > 0 && !!input.lastActivityFinish && !!input.projectedFinish;
-  // Said only when it is true of THESE numbers: a baseline frozen under the older rule has its contingency in front of
-  // other gates, whatever the project's setting says now.
   const held = input.heldBeforeId ?? null;
-  const allHeld =
-    held !== null && tail === 0 && beforeGates.length === 1 && (input.bufferBefore[held] ?? 0) > 0;
+  // The contingency the plan asked for. NOT simply "in front of the gates plus at the end": shared out over the gates, the
+  // days at the end are some of those same days (`contingencySetAside`), and counting both made a plan of 5 days of
+  // contingency read "7", and "7 set aside, 5 left" on a project that had not started.
+  const totalDays = input.contingencyDays ?? contingencySetAside(input, held);
+  if (totalDays === 0) return null;
+  const before = beforeGates.reduce((n, g) => n + g.days, 0);
+  const hasTail = tail > 0 && !!input.lastActivityFinish && !!input.projectedFinish;
+  // A reserve: the project is planned with that rule AND these numbers have nothing in front of any other gate (a baseline
+  // frozen under the older rule has, whatever the project's setting says now).
+  const reserve =
+    held !== null &&
+    Object.entries(input.bufferBefore).every(([id, days]) => days <= 0 || id === held);
+  const noRoomDays = reserve ? Math.max(0, totalDays - before) : 0;
+  // Said only when it is true of THESE numbers.
+  const allHeld = reserve && before > 0 && noRoomDays === 0 && tail === 0;
   return {
     pct: input.pct,
     of: input.preparationBasis ? "preparation path" : "critical path",
@@ -88,6 +118,8 @@ export function bufferView(input: {
     beforeGates,
     heldBefore: allHeld ? beforeGates[0].name : null,
     tailDays: tail,
+    tailWithinGates: !reserve && tail > 0 && before > 0,
+    noRoomDays,
     tailStart: hasTail
       ? nextWorkingDay(input.calendar, addCalendarDays(input.lastActivityFinish!, 1))
       : null,
@@ -157,7 +189,39 @@ export function bufferText(b: BufferView | null, L: L = ENGLISH): string {
           .join(comma(L)),
       })
     );
-  if (b.tailDays > 0)
+  if (b.noRoomDays > 0) {
+    // A reserve the fixed date does not leave room for in full. What the finish allows for at the end is part of that
+    // remainder (it can be less than all of it), never more contingency.
+    const n = days(b.noRoomDays);
+    if (b.tailDays > 0 && b.tailStart && b.tailFinish)
+      parts.push(
+        L(
+          "{n} that the fixed date leaves no room for, with {tail} carried at the end of the project, {start} to {finish}",
+          { n, tail: days(b.tailDays), start: b.tailStart, finish: b.tailFinish }
+        )
+      );
+    else if (b.tailDays > 0)
+      parts.push(
+        L(
+          "{n} that the fixed date leaves no room for, with {tail} carried at the end of the project",
+          { n, tail: days(b.tailDays) }
+        )
+      );
+    else parts.push(L("{n} that the fixed date leaves no room for", { n }));
+  } else if (b.tailDays > 0 && b.tailWithinGates)
+    // Some of the days just listed, not more of them: said so, or a reader adds the two up.
+    parts.push(
+      b.tailStart && b.tailFinish
+        ? L(
+            "with {n} carried at the end of the project as well, {start} to {finish}, where a lead-in did not lengthen the schedule",
+            { n: days(b.tailDays), start: b.tailStart, finish: b.tailFinish }
+          )
+        : L(
+            "with {n} carried at the end of the project as well, where a lead-in did not lengthen the schedule",
+            { n: days(b.tailDays) }
+          )
+    );
+  else if (b.tailDays > 0)
     parts.push(
       b.tailStart && b.tailFinish
         ? L("{n} at the end of the project, {start} to {finish}", {

@@ -163,6 +163,8 @@ describe("the contingency buffer", () => {
     ],
     heldBefore: null,
     tailDays: 0,
+    tailWithinGates: false,
+    noRoomDays: 0,
     tailStart: null,
     tailFinish: null,
     lastActivityFinish: "2027-06-09",
@@ -187,21 +189,66 @@ describe("the contingency buffer", () => {
       }),
       "3 working days of contingency (10% of the critical path): 3 working days at the end of the project, 2027-06-10 to 2027-06-14.",
     ],
+    // A reserve in front of Go-Live Approval that the fixed date does not leave room for in full.
     [
-      "both, one day",
+      "a reserve, one day held, the rest carried at the end",
       view({
         totalDays: 3,
         beforeGates: [{ name: "Go-Live Approval", days: 1 }],
+        noRoomDays: 2,
         tailDays: 2,
         tailStart: "2027-06-10",
         tailFinish: "2027-06-11",
       }),
-      "3 working days of contingency (10% of the preparation path): 1 working day before approval gates (1 before Go-Live Approval); 2 working days at the end of the project, 2027-06-10 to 2027-06-11.",
+      "3 working days of contingency (10% of the preparation path): 1 working day before approval gates (1 before Go-Live Approval); 2 working days that the fixed date leaves no room for, with 2 working days carried at the end of the project, 2027-06-10 to 2027-06-11.",
+    ],
+    [
+      "a reserve, part held, less than the rest carried at the end",
+      view({
+        totalDays: 14,
+        leftDays: 2,
+        beforeGates: [{ name: "Go-Live Approval", days: 2 }],
+        noRoomDays: 12,
+        tailDays: 10,
+      }),
+      "14 working days of contingency set aside, 2 left. Set aside as 10% of the preparation path: 2 working days before approval gates (2 before Go-Live Approval); 12 working days that the fixed date leaves no room for, with 10 working days carried at the end of the project.",
+    ],
+    [
+      "a reserve, none of it held and nothing at the end",
+      view({ totalDays: 4, beforeGates: [], noRoomDays: 4 }),
+      "4 working days of contingency (10% of the preparation path): 4 working days that the fixed date leaves no room for.",
     ],
     [
       "a tail with no dates",
       view({ beforeGates: [], totalDays: 2, tailDays: 2 }),
       "2 working days of contingency (10% of the preparation path): 2 working days at the end of the project.",
+    ],
+    // Shared out over the gates, the days at the end are some of the days before the gates, not more of them.
+    [
+      "shared out over the gates, two of them carried at the end",
+      view({
+        of: "critical path",
+        totalDays: 5,
+        beforeGates: [
+          { name: "Charter Sign-off", days: 1 },
+          { name: "Plan Approval", days: 4 },
+        ],
+        tailDays: 2,
+        tailWithinGates: true,
+        tailStart: "2027-06-10",
+        tailFinish: "2027-06-11",
+      }),
+      "5 working days of contingency (10% of the critical path): 5 working days before approval gates (1 before Charter Sign-off, 4 before Plan Approval); with 2 working days carried at the end of the project as well, 2027-06-10 to 2027-06-11, where a lead-in did not lengthen the schedule.",
+    ],
+    [
+      "the same after a baseline, with no dates for the end",
+      view({
+        totalDays: 6,
+        leftDays: 6,
+        tailDays: 1,
+        tailWithinGates: true,
+      }),
+      "6 working days of contingency set aside, 6 left. Set aside as 10% of the preparation path: 6 working days before approval gates (2 before Plan Approval, 4 before Go-Live Approval); with 1 working day carried at the end of the project as well, where a lead-in did not lengthen the schedule.",
     ],
     // After a baseline: what was set aside and what is left of it come first.
     [
