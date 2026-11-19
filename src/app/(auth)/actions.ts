@@ -6,6 +6,7 @@ import { getTranslations } from "next-intl/server";
 import { signIn, signOut } from "@/lib/auth/auth";
 import { waitFromCode } from "@/lib/auth/login-throttle";
 import { EmailTakenError, signupOrganization, signupSchema } from "@/server/accounts";
+import { forReader } from "@/server/reader-language";
 
 export interface FormState {
   error?: string;
@@ -43,14 +44,14 @@ export async function signupAction(_prev: FormState, formData: FormData): Promis
     organizationName: formData.get("organizationName"),
   });
   if (!parsed.success) {
-    return {
-      error: parsed.error.issues[0]?.message ?? (await getTranslations("auth"))("invalidInput"),
-    };
+    const issue = parsed.error.issues[0]?.message;
+    const error = issue ? await forReader(issue) : (await getTranslations("auth"))("invalidInput");
+    return { error };
   }
   try {
     await signupOrganization(parsed.data);
   } catch (e) {
-    if (e instanceof EmailTakenError) return { error: e.message };
+    if (e instanceof EmailTakenError) return { error: await forReader(e.message) };
     throw e;
   }
   try {

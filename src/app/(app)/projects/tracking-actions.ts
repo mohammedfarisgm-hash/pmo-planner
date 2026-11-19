@@ -1,6 +1,7 @@
 "use server";
 
 import { requireActor } from "@/lib/auth/session";
+import { answerForReader } from "@/server/reader-language";
 import { ForbiddenError } from "@/lib/auth/permissions";
 import { CalendarError, ScheduleError } from "@/lib/scheduler";
 import type { Readiness } from "@/lib/baseline/readiness";
@@ -34,7 +35,7 @@ export interface TrackingActionResult<T = never> {
   readiness?: Pick<Readiness, "blockers" | "missedFinish" | "needsAcknowledgement">;
 }
 
-function toError(e: unknown): TrackingActionResult<never> {
+function plainError(e: unknown): TrackingActionResult<never> {
   if (e instanceof ForbiddenError)
     return {
       ok: false,
@@ -62,6 +63,9 @@ function toError(e: unknown): TrackingActionResult<never> {
   console.error("tracking action failed:", e);
   return { ok: false, error: "Something went wrong. Please try again." };
 }
+
+/** The same answer, said in the reader's language (the services write English; see `reader-language.ts`). */
+const toError = async (e: unknown) => answerForReader(plainError(e));
 
 export async function refreshReadinessAction(
   projectId: string

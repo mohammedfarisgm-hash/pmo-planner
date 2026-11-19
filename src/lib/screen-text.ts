@@ -1,5 +1,12 @@
 import { countOf, type L } from "@/lib/exports/lang";
 import { contingencyShortText, eventAtRiskText } from "@/lib/progress/feasibility-text";
+import {
+  ACTION_SENTENCES,
+  ACTION_SHAPES,
+  ACTION_TEMPLATES,
+  FOLLOW_UPS,
+  LEAD_INS,
+} from "@/lib/screen-sentences";
 
 /**
  * Sentences that services and pure rules write in English (schedule conflicts, feasibility options, "not ready" reasons,
@@ -8,6 +15,11 @@ import { contingencyShortText, eventAtRiskText } from "@/lib/progress/feasibilit
  * fixed sentence is looked up, a sentence with names or figures is read back by its shape and written again with the same
  * names and figures. English, and any sentence whose shape is not known, comes back exactly as it was.
  *
+ * What a server action answers with, "saved" messages and the progress lines of a generation are listed in
+ * `screen-sentences.ts` and said again here too: a server action passes its answer through `forReader`
+ * (src/server/reader-language.ts), a page its "saved" or "error" text through `screenText`, the generation route each
+ * line of its stream through `screenLine`.
+ *
  * Pure and small: screens (also in the browser) use it. A new sentence in one of those rules needs its shape here and its
  * Arabic in `labels-ar.ts`; `tests/unit/i18n/screen-text.test.ts` makes the real sentences with the real functions and
  * fails if one is not recognised.
@@ -15,7 +27,31 @@ import { contingencyShortText, eventAtRiskText } from "@/lib/progress/feasibilit
 interface Rule {
   re: RegExp;
   say: (m: RegExpMatchArray, L: L) => string;
+  /** The group that holds another sentence, when the rule wraps one (that one must be known too). */
+  inner?: number;
 }
+
+const SLOT = /\{(\w+)\}/;
+const REGEX_SPECIALS = /[.*+?^${}()|[\]\\]/g;
+
+/** A sentence whose words never vary: the rule that reads it back is made from the sentence itself. */
+function shapeOf(template: string): Rule {
+  const names: string[] = [];
+  const source = template
+    .split(SLOT)
+    .map((part, i) => {
+      // `split` with one capturing group: the odd parts are the names of the slots.
+      if (i % 2 === 0) return part.replace(REGEX_SPECIALS, "\\$&");
+      names.push(part);
+      return "(.+)";
+    })
+    .join("");
+  return {
+    re: new RegExp(`^${source}$`),
+    say: (m, L) => L(template, Object.fromEntries(names.map((name, i) => [name, m[i + 1]]))),
+  };
+}
+const SHAPES: readonly Rule[] = ACTION_SHAPES.map(shapeOf);
 
 const workingDays = (L: L, n: string | number) => countOf(L, Number(n), "working day");
 
@@ -67,7 +103,7 @@ export const FIXED_SENTENCES: readonly string[] = [
   "You raised this request, so someone else has to approve it.",
   "Needs a refresh by the person who raised it.",
 ];
-const FIXED = new Set(FIXED_SENTENCES);
+const FIXED = new Set([...FIXED_SENTENCES, ...ACTION_SENTENCES]);
 
 /** What is wrong with one activity of a plan (src/lib/plan/ops.ts): the words after "<code> <name>: ". */
 export const PLAN_ISSUE_REASONS: readonly string[] = [
@@ -229,6 +265,26 @@ const RULES: readonly Rule[] = [
     re: /^Required PMBOK item is missing \((.+)\)$/,
     say: (m, L) => L(TEMPLATES.missingStandard, { key: m[1] }),
   },
+  // ---- change control: what is wrong with one change of a request (src/lib/change/ops.ts, governance.ts)
+  {
+    re: /^Change (\d+): (.+)$/,
+    say: (m, L) => L(ACTION_TEMPLATES.change, { n: m[1], what: screenText(m[2], L) }),
+    inner: 2,
+  },
+  {
+    re: /^The plan would have errors: (.+)$/,
+    say: (m, L) => L(ACTION_TEMPLATES.planErrors, { issues: screenText(m[1], L) }),
+  },
+  // ---- what stops a baseline or an approval (src/server/baseline.ts, change-control.ts)
+  {
+    re: /^The baseline cannot be set yet: (\d+) things? to fix\.$/,
+    say: (m, L) =>
+      L(ACTION_TEMPLATES.baselineBlocked, { things: countOf(L, Number(m[1]), "thing") }),
+  },
+  {
+    re: /^The change cannot be approved yet: (\d+) things? to fix\.$/,
+    say: (m, L) => L(ACTION_TEMPLATES.changeBlocked, { things: countOf(L, Number(m[1]), "thing") }),
+  },
 ];
 
 /** "<code> <name>: <what is wrong>" (plan validation): where the reason starts, or -1. */
@@ -243,14 +299,40 @@ function issueReasonAt(text: string): number {
 export function screenText(text: string, L: L): string {
   if (L.lang === "en") return text;
   if (FIXED.has(text)) return L(text);
-  for (const rule of RULES) {
+  // Two sentences in one: each is said again on its own.
+  const after = followUpOf(text);
+  if (after) return `${screenText(text.slice(0, -after.length - 1), L)} ${L(after)}`;
+  const before = leadInOf(text);
+  if (before) return `${L(before)} ${screenText(text.slice(before.length + 1), L)}`;
+  for (const rule of ALL_RULES) {
     const m = text.match(rule.re);
     if (m) return rule.say(m, L);
   }
+  // A fixed sentence that was given a full stop ("Change 2: Give the stakeholder a name.").
+  if (text.endsWith(".") && FIXED.has(text.slice(0, -1))) return `${L(text.slice(0, -1))}.`;
   // The name of the activity stays; what is wrong with it is said again.
   const colon = issueReasonAt(text);
   if (colon > 0) return `${text.slice(0, colon)}: ${L(text.slice(colon + 2))}`;
   return text;
+}
+
+// The hand-written rules first: they are the exact ones ("Change 2: ..." wraps a sentence a looser shape would also match).
+const ALL_RULES: readonly Rule[] = [...RULES, ...SHAPES];
+const leadInOf = (text: string) => LEAD_INS.find((s) => text.startsWith(`${s} `));
+const followUpOf = (text: string) => FOLLOW_UPS.find((s) => text.endsWith(` ${s}`));
+
+/**
+ * One line of a generation's stream (`{type, message | error | notice, ...}`) with its sentences in the reader's language.
+ * Everything else on the line is passed on untouched.
+ */
+export function screenLine<T extends object>(line: T, L: L): T {
+  if (L.lang === "en") return line;
+  const out = { ...line } as Record<string, unknown>;
+  for (const field of ["message", "error", "notice"] as const) {
+    const value = out[field];
+    if (typeof value === "string") out[field] = screenText(value, L);
+  }
+  return out as T;
 }
 
 /** The same for a line made of several sentences joined by ". " (the Step 6 chart's tooltip). */
@@ -264,5 +346,15 @@ export function screenTextParts(text: string, L: L): string {
 
 /** True when `screenText` knows the sentence (used by the test that walks the real sentences). */
 export function isKnownScreenText(text: string): boolean {
-  return FIXED.has(text) || RULES.some((r) => r.re.test(text)) || issueReasonAt(text) > 0;
+  if (FIXED.has(text)) return true;
+  const after = followUpOf(text);
+  if (after) return isKnownScreenText(text.slice(0, -after.length - 1));
+  const before = leadInOf(text);
+  if (before) return isKnownScreenText(text.slice(before.length + 1));
+  for (const rule of ALL_RULES) {
+    const m = text.match(rule.re);
+    if (m) return rule.inner === undefined || isKnownScreenText(m[rule.inner]);
+  }
+  if (text.endsWith(".") && FIXED.has(text.slice(0, -1))) return true;
+  return issueReasonAt(text) > 0;
 }

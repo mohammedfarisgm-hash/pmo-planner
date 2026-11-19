@@ -3,6 +3,7 @@ import { notFound } from "next/navigation";
 import { getTranslations } from "next-intl/server";
 import { enumLabel } from "@/i18n/enum-label";
 import { requireActor } from "@/lib/auth/session";
+import { forReader } from "@/server/reader-language";
 import { ForbiddenError } from "@/lib/auth/permissions";
 import { listTeam, MEMBER_ROLES } from "@/server/team";
 
@@ -38,7 +39,7 @@ export default async function TeamPage({
       )}
       {sp.error && (
         <p role="alert" className="border-destructive text-destructive rounded border p-2 text-sm">
-          {sp.error}
+          {await forReader(sp.error)}
         </p>
       )}
       <table className="w-full text-sm">

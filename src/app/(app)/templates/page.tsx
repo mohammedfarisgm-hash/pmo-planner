@@ -4,6 +4,7 @@ import { useTranslations } from "next-intl";
 import { getTranslations } from "next-intl/server";
 import { enumLabel } from "@/i18n/enum-label";
 import { requireActor } from "@/lib/auth/session";
+import { forReader } from "@/server/reader-language";
 import { hasOrgPermission } from "@/lib/auth/permissions";
 import { PROJECT_TYPES, isProjectType } from "@/lib/plan/project-types";
 import { listTemplates } from "@/server/templates";
@@ -133,12 +134,12 @@ export default async function TemplatesPage({
       <p className="text-muted-foreground max-w-prose text-sm">{words("intro")}</p>
       {sp.saved && (
         <p role="status" className="rounded border border-green-600 p-2 text-sm">
-          {sp.saved}
+          {await forReader(sp.saved)}
         </p>
       )}
       {sp.error && (
         <p role="alert" className="border-destructive text-destructive rounded border p-2 text-sm">
-          {sp.error}
+          {await forReader(sp.error)}
         </p>
       )}
 

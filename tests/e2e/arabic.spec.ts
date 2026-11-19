@@ -574,6 +574,8 @@ test.describe("sentences written by the server, in Arabic", () => {
 
   test.afterAll(async () => {
     await prisma.project.deleteMany({ where: { id: lateId } });
+    // the copy of a built-in template the second test makes
+    await prisma.template.deleteMany({ where: { createdById: userId } });
   });
 
   test("Step 6 of a plan that cannot be ready: the warning, every option and its changes are Arabic", async ({
@@ -623,5 +625,71 @@ test.describe("sentences written by the server, in Arabic", () => {
       .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"])
       .analyze();
     expect(r.violations.map((v) => `${v.id}: ${v.nodes[0]?.html.slice(0, 100)}`)).toEqual([]);
+  });
+
+  /**
+   * Slice 7f: what the server answers with. A refused action (the same blackout date twice), a "saved" message carried in
+   * the address (a template copied) and the lines of a generation's stream are Arabic for an Arabic reader.
+   */
+  test("a refused action, a saved message and a generation's progress lines are Arabic", async ({
+    page,
+  }) => {
+    test.setTimeout(120_000);
+    await page
+      .context()
+      .addCookies([{ name: "pmo_locale", value: "ar", domain: "localhost", path: "/" }]);
+    await page.addInitScript(() => localStorage.setItem("theme", "light"));
+    await page.goto("/login");
+    await hydrated(page.getByLabel("البريد الإلكتروني"));
+    await page.getByLabel("البريد الإلكتروني").fill(email);
+    await page.getByLabel("كلمة المرور").fill(PASSWORD);
+    await page.getByRole("button", { name: "تسجيل الدخول" }).click();
+    await page.waitForURL("**/dashboard");
+
+    // 1. A server action refuses: the timeline step, the same blackout date a second time.
+    await page.goto(`/projects/${lateId}/wizard/5`);
+    const blackouts = page.getByTestId("project-blackouts");
+    const add = page.getByRole("button", { name: "إضافة يوم محظور" });
+    await hydrated(add);
+    const addBlackout = async () => {
+      await page.getByLabel("تاريخ اليوم المحظور").fill("2027-04-20");
+      await page.getByLabel("سبب الحظر").fill("Venue closed");
+      await add.click();
+    };
+    await addBlackout();
+    await expect(blackouts).toContainText("Venue closed");
+    await addBlackout();
+    const refused = page.getByRole("alert").filter({ hasText: "يوم محظور" });
+    await expect(refused).toHaveText("ذلك التاريخ يوم محظور في هذا المشروع بالفعل");
+    expect(await page.locator("main").innerText()).not.toMatch(/already a blackout/);
+
+    // 2. A "saved" message carried in the address: a built-in template copied to the person's own.
+    await page.goto(`/templates/${encodeURIComponent("builtin:EVENT_CONFERENCE")}`);
+    const copy = page.getByRole("button", { name: "نسخ", exact: true });
+    await hydrated(copy);
+    await copy.click();
+    await page.waitForURL(/saved=/);
+    // the address carries the sentence as the server wrote it; the page says it in the reader's language
+    expect(decodeURIComponent(page.url())).toContain("Copied to your templates.");
+    await expect(page.getByRole("status").filter({ hasText: "قوالبك" })).toHaveText(
+      "تم النسخ إلى قوالبك."
+    );
+    expect(await page.locator("main").innerText()).not.toMatch(/Copied to your templates/);
+
+    // 3. The lines of a generation's stream (the questions of the intake; the test server's provider answers at once).
+    const res = await page.request.post("/api/wizard/generate", {
+      data: { task: "questions", projectId: lateId },
+    });
+    expect(res.ok()).toBe(true);
+    const lines = (await res.text())
+      .split("\n")
+      .filter(Boolean)
+      .map((l) => JSON.parse(l) as { type: string; message?: string; error?: string });
+    const progress = lines.filter((l) => l.type === "progress").map((l) => l.message ?? "");
+    expect(progress[0]).toBe("جارٍ مراجعة بياناتك...");
+    expect(progress.length).toBeGreaterThan(0);
+    for (const line of progress) expect(line, line).toMatch(/[؀-ۿ]/);
+    expect(progress.join(" ")).not.toMatch(/Reviewing|Contacting|Saving|Refining|Trying/);
+    expect(lines.some((l) => l.type === "done")).toBe(true);
   });
 });

@@ -17,6 +17,8 @@ import {
   generateRiskRegister,
 } from "@/server/governance";
 import type { Actor } from "@/server/accounts";
+import { readerLabeller } from "@/server/reader-language";
+import { screenLine } from "@/lib/screen-text";
 
 export const runtime = "nodejs";
 export const maxDuration = 300;
@@ -78,10 +80,13 @@ export async function POST(request: Request) {
     return new Response("Bad request", { status: 400 });
   }
 
+  // The services write progress lines, notices and refusals in English: each line is said in the reader's language.
+  const L = await readerLabeller();
   const encoder = new TextEncoder();
   const stream = new ReadableStream({
     async start(controller) {
-      const send = (obj: unknown) => controller.enqueue(encoder.encode(JSON.stringify(obj) + "\n"));
+      const send = (obj: object) =>
+        controller.enqueue(encoder.encode(JSON.stringify(screenLine(obj, L)) + "\n"));
       const opts = {
         override: body.override ?? null,
         signal: request.signal,

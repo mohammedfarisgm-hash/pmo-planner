@@ -300,7 +300,7 @@ Detailed history, decisions, known bugs and the next-phase starting point are in
 - [x] Phase 7 — Approve & Baseline, progress tracking, dashboard, auto re-planning diff, drag-to-reschedule, Milestones and Gates tab (see section 21)
 - [x] Phase 8 — exports (Excel with Change Log, PDF plan, PowerPoint status deck, MS Project XML, CSV; see section 23)
 - [x] Phase 9 — template library (save as template, library page, start from template with optional AI tailoring, JSON export and import; see section 26)
-- [~] Phase 10 — accessibility, performance, full-flow E2E, sign-in lockout, Arabic exports and housekeeping are done (sections 27-33); Arabic for every screen is done (slices 7a-7d); the text written inside services and rules (schedule conflicts, feasibility options, action errors...) is still English on an Arabic screen (see docs/PROGRESS.md "RESUME HERE" and section 1an)
+- [~] Phase 10 — accessibility, performance, full-flow E2E, sign-in lockout, Arabic exports and housekeeping are done (sections 27-33); Arabic for every screen is done (slices 7a-7d) and so is what services, rules and server actions write for them (7e, 7f); what is left is in docs/PROGRESS.md "RESUME HERE" (repair notes after a generation, the Gantt features, per-workstream buffer, things only the owner can check)
 
 ## 13. Phase 1 notes
 
@@ -440,7 +440,7 @@ Detailed history, decisions, known bugs and the next-phase starting point are in
 
 - **An execution day is a deadline as well as an earliest start** (`fixedDay` in the backward pass): negative float on the event days and what leads to them means the event is at risk. Never "fix" a late event by moving the pinned days; show it (`atRisk` rows, `preparationLateness`, RED via `eventAtRiskDays`) and offer the options. A project baselined late is RED until the forecast meets the requested finish.
 - **`cleanUpStandardItems`** (`src/lib/plan/cleanup.ts`) is the repair for plans built before the matcher knew a wording; it uses the same `matchesStandardItem`. Add an alias for a new wording; the clean-up then fixes old plans too. `demoPlan()` is the seeded demo's plan and throws on a duplicate.
-- **`/exports/`** is gitignored: write files you produce while reviewing a project there, not in a temp folder.
+- **`/exports/`** is gitignored and left out of the type check (`exclude` in `tsconfig.json`: a scratch `.ts` file there once failed `next build`): write files you produce while reviewing a project there, not in a temp folder.
 - Details: docs/PROGRESS.md section 1l.
 
 ## 23. Phase 8 notes (exports)
@@ -546,6 +546,7 @@ Detailed history, decisions, known bugs and the next-phase starting point are in
   - A component that takes words from the messages is unit-tested with `renderIn(locale, element)` (`tests/helpers/intl.tsx`).
   - Before axe on a page, wait with `themeSettled(page)` (`tests/helpers/e2e-ready.ts`): on a cold load the dark class arrives just after the first paint and buttons fade for 150 ms.
   - **Slice 7e (docs/PROGRESS.md section 1ao): a sentence written by a service or a pure rule is shown through `screenText(text, L)`** (`src/lib/screen-text.ts`; `screenTextParts` for a line of several). It knows fixed sentences (`FIXED_SENTENCES`), plan-validation reasons and the shapes with names or figures (`TEMPLATES` + a rule each), and returns anything else unchanged. **A rule or service that words a sentence differently, or a new one, needs its shape there and its Arabic in `labels-ar.ts`**: `tests/unit/i18n/screen-text.test.ts` makes the real sentences and fails until it does. `buildGanttRows` takes the labeller. Never show a server-made `message`, `error`, `label` or `reason` raw on a translated screen.
+  - **Slice 7f (docs/PROGRESS.md section 1ap): what the server answers with is said again at its three ways out.** A server action returns its answer through `answerForReader` / `forReader` (`src/server/reader-language.ts`; in an actions file `plainError` builds the answer and `toError` says it again); a page that shows `?saved=` / `?error=` renders `{await forReader(sp.error)}`; the generation route sends each line through `screenLine`. **A new sentence that is thrown, flashed, streamed as progress or given as a form message goes in `src/lib/screen-sentences.ts` with its Arabic in `labels-ar.ts`**: `tests/unit/i18n/action-sentences.test.ts` reads the source and fails until it does. A unit test that calls a route or an action directly mocks `@/i18n/request` (there is no request to read the language from).
 
 ## 32. Export languages (Phase 10)
 

@@ -8,6 +8,10 @@ const MESSAGE = "AI_DEFAULT_PROVIDER=none is a test-only switch and is refused o
 vi.mock("@/lib/auth/auth", () => ({
   auth: async () => ({ user: { id: "u1", organizationId: "o1", role: "ORG_ADMIN" } }),
 }));
+// The reader's language comes from the request (cookie, session), which a unit test does not have. Arabic on purpose:
+// an answer is said again in the reader's language on its way out, and a configuration refusal must still arrive as it
+// was written (a sentence that is not a known one is never changed).
+vi.mock("@/i18n/request", () => ({ requestLocale: async () => "ar" }));
 vi.mock("@/lib/auth/session", () => ({
   requireActor: async () => ({ userId: "u1", organizationId: "o1", role: "ORG_ADMIN" }),
 }));

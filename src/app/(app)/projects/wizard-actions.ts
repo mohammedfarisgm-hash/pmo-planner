@@ -2,6 +2,7 @@
 
 import { redirect } from "next/navigation";
 import { requireActor } from "@/lib/auth/session";
+import { answerForReader } from "@/server/reader-language";
 import { ForbiddenError } from "@/lib/auth/permissions";
 import { TemplateFormatError } from "@/lib/templates/schema";
 import { TemplateError, getTemplate, type TemplateDetail } from "@/server/templates";
@@ -36,7 +37,7 @@ export interface ActionResult<T = never> {
   data?: T;
 }
 
-function toError(e: unknown): ActionResult<never> {
+function plainError(e: unknown): ActionResult<never> {
   if (e instanceof ForbiddenError)
     return {
       ok: false,
@@ -67,6 +68,9 @@ function toError(e: unknown): ActionResult<never> {
   return { ok: false, error: "Something went wrong. Please try again." };
 }
 
+/** The same answer, said in the reader's language (the services write English; see `reader-language.ts`). */
+const toError = async (e: unknown) => answerForReader(plainError(e));
+
 /**
  * Creates the project from Step 1. With `template`, the project is filled from that template (see `template-apply.ts`) and
  * the person goes straight to Step 3; `tailor` asks the AI to adapt the template to the description. A failure removes the
@@ -80,7 +84,10 @@ export async function createProjectAction(
     const actor = await requireActor();
     const parsed = intakeSchema.safeParse(input);
     if (!parsed.success)
-      return { ok: false, error: parsed.error.issues[0]?.message ?? "Invalid input" };
+      return answerForReader({
+        ok: false,
+        error: parsed.error.issues[0]?.message ?? "Invalid input",
+      });
     if (template?.ref) {
       const { project, applied } = await createProjectFromTemplate(
         actor,

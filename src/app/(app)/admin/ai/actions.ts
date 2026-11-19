@@ -2,6 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { requireActor } from "@/lib/auth/session";
+import { answerForReader, forReader } from "@/server/reader-language";
 import { ForbiddenError } from "@/lib/auth/permissions";
 import {
   listProviderModels,
@@ -34,7 +35,7 @@ const provider = (fd: FormData): ProviderId => {
   return p;
 };
 
-function fail(e: unknown): AIActionState {
+function plainFailure(e: unknown): AIActionState {
   if (e instanceof ForbiddenError)
     return { ok: false, message: "You do not have permission to do that." };
   // Zod and service errors here are admin-facing and contain no secrets.
@@ -43,6 +44,10 @@ function fail(e: unknown): AIActionState {
     message: e instanceof Error ? e.message.slice(0, 300) : "Something went wrong",
   };
 }
+
+/** An answer of these actions, said in the reader's language (see `reader-language.ts`). */
+const say = (state: AIActionState) => answerForReader(state);
+const fail = (e: unknown) => say(plainFailure(e));
 
 export async function saveProviderAction(_p: AIActionState, fd: FormData): Promise<AIActionState> {
   try {
@@ -66,7 +71,7 @@ export async function saveProviderAction(_p: AIActionState, fd: FormData): Promi
       monthlyTokenCap: num(fd, "monthlyTokenCap"),
     });
     revalidatePath("/admin/ai");
-    return { ok: true, message: "Saved." };
+    return say({ ok: true, message: "Saved." });
   } catch (e) {
     return fail(e);
   }
@@ -79,9 +84,11 @@ export async function testConnectionAction(
   try {
     const actor = await requireActor();
     const r = await testProviderConnection(actor, provider(fd));
-    return r.ok
-      ? { ok: true, message: `Connected (${r.latencyMs} ms).` }
-      : { ok: false, message: r.error ?? "Connection failed." };
+    return say(
+      r.ok
+        ? { ok: true, message: `Connected (${r.latencyMs} ms).` }
+        : { ok: false, message: r.error ?? "Connection failed." }
+    );
   } catch (e) {
     return fail(e);
   }
@@ -94,11 +101,14 @@ export async function loadModelsAction(
   try {
     const actor = await requireActor();
     if (!PROVIDER_IDS.includes(providerId as ProviderId))
-      return { models: [], error: "Unknown provider" };
+      return { models: [], error: await forReader("Unknown provider") };
     const r = await listProviderModels(actor, providerId as ProviderId);
-    return { models: r.models.map((m) => ({ id: m.id, name: m.name })), error: r.error };
+    return {
+      models: r.models.map((m) => ({ id: m.id, name: m.name })),
+      error: r.error === null ? null : await forReader(r.error),
+    };
   } catch (e) {
-    return { models: [], error: fail(e).message ?? "Failed" };
+    return { models: [], error: (await fail(e)).message ?? (await forReader("Failed")) };
   }
 }
 
@@ -121,7 +131,7 @@ export async function saveChainAction(_p: AIActionState, fd: FormData): Promise<
       allowPmOverride: fd.get("allowPmOverride") === "on",
     });
     revalidatePath("/admin/ai");
-    return { ok: true, message: "Provider order saved." };
+    return say({ ok: true, message: "Provider order saved." });
   } catch (e) {
     return fail(e);
   }
@@ -141,7 +151,7 @@ export async function saveRoutingAction(_p: AIActionState, fd: FormData): Promis
       .filter((t) => t.providerId);
     await saveRouting(actor, { capability: capability as (typeof CAPABILITIES)[number], targets });
     revalidatePath("/admin/ai");
-    return { ok: true, message: "Routing saved." };
+    return say({ ok: true, message: "Routing saved." });
   } catch (e) {
     return fail(e);
   }
@@ -157,7 +167,7 @@ export async function savePricingAction(_p: AIActionState, fd: FormData): Promis
       outputCostPerM: Number(str(fd, "outputCostPerM")),
     });
     revalidatePath("/admin/ai");
-    return { ok: true, message: "Pricing saved." };
+    return say({ ok: true, message: "Pricing saved." });
   } catch (e) {
     return fail(e);
   }

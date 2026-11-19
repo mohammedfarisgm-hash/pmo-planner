@@ -600,6 +600,319 @@ export const LABELS_AR: Record<string, string> = {
   "Assigned to {name}": "مُسنَد إلى {name}",
   "Starts no earlier than {date}": "لا يبدأ قبل {date}",
   "Baseline finish {date}": "نهاية خط الأساس {date}",
+
+  // ---- what a server action answers with, "saved" messages, generation progress (src/lib/screen-sentences.ts)
+  "Something went wrong. Please try again.": "حدث خطأ ما. حاول مرة أخرى.",
+  "Something went wrong": "حدث خطأ ما",
+  "You do not have permission to do that.": "ليست لديك صلاحية القيام بذلك.",
+  "You do not have permission to change this project.": "ليست لديك صلاحية تعديل هذا المشروع.",
+  "The plan has problems that must be fixed first.": "في الخطة مشكلات يجب إصلاحها أولاً.",
+  "Invalid input": "إدخال غير صالح",
+  "Invalid settings": "إعدادات غير صالحة",
+  "Not allowed": "غير مسموح",
+  "Choose an image first": "اختر صورة أولاً",
+  "Choose a template file.": "اختر ملف قالب.",
+  "Generation failed. Please try again.": "تعذّر التوليد. حاول مرة أخرى.",
+  "Saved.": "تم الحفظ.",
+  "Connection failed.": "تعذّر الاتصال.",
+  "Unknown provider": "مزوّد غير معروف",
+  "Unknown capability": "قدرة غير معروفة",
+
+  Failed: "تعذّر التنفيذ",
+  "Provider order saved.": "تم حفظ ترتيب المزوّدين.",
+  "Routing saved.": "تم حفظ التوجيه.",
+  "Pricing saved.": "تم حفظ الأسعار.",
+  "Save the provider settings first.": "احفظ إعدادات المزوّد أولاً.",
+  "Template renamed.": "تمت إعادة تسمية القالب.",
+  "Copied to your templates.": "تم النسخ إلى قوالبك.",
+  "Template archived.": "تمت أرشفة القالب.",
+  "Template restored.": "تمت استعادة القالب.",
+  "Shared with your organization.": "تمت المشاركة مع مؤسستك.",
+  "Made private again.": "أصبح خاصاً من جديد.",
+  "Template imported to your templates.": "تم استيراد القالب إلى قوالبك.",
+  "Template updated. The earlier content is kept in its version history.":
+    "تم تحديث القالب. المحتوى السابق محفوظ في سجل نُسخه.",
+  "Version restored as the current content.": "تمت استعادة النسخة لتكون المحتوى الحالي.",
+  "Check the descriptions before you save. Names of people the project does not know (for example a supplier's contact typed into a description or an activity) may still be copied into the template.":
+    "راجع الأوصاف قبل الحفظ. أسماء أشخاص لا يعرفهم المشروع (مثل جهة اتصال لدى مورّد كُتبت في وصف أو في نشاط) قد تُنسخ إلى القالب.",
+  "Reviewing your intake...": "جارٍ مراجعة بياناتك...",
+  "Adding activities...": "جارٍ إضافة الأنشطة...",
+  "Regenerating this workstream...": "جارٍ إعادة توليد مسار العمل هذا...",
+  "Refining the response...": "جارٍ تحسين الإجابة...",
+  "Trying the next provider...": "جارٍ تجربة المزوّد التالي...",
+  "Generating workstreams and activities...": "جارٍ توليد مسارات العمل والأنشطة...",
+  "Saving the plan...": "جارٍ حفظ الخطة...",
+  "Identifying stakeholders...": "جارٍ تحديد أصحاب المصلحة...",
+  "Saving the register...": "جارٍ حفظ السجل...",
+  "Assigning responsibilities...": "جارٍ توزيع المسؤوليات...",
+  "Saving the matrix...": "جارٍ حفظ المصفوفة...",
+  "Identifying risks...": "جارٍ تحديد المخاطر...",
+  "Planning communications...": "جارٍ تخطيط التواصل...",
+  "Adapting the template to your project...": "جارٍ تكييف القالب مع مشروعك...",
+  "Configure an AI provider (Admin > AI Providers) to get AI-generated plans. Showing the built-in template instead.":
+    "اضبط مزوّد ذكاء اصطناعي (الإدارة > مزوّدو الذكاء الاصطناعي) للحصول على خطط يولّدها الذكاء الاصطناعي. يُعرض القالب المدمج بدلاً من ذلك.",
+  "The AI provider could not produce a valid result. Showing the built-in template instead; you can retry or edit it.":
+    "لم يتمكن مزوّد الذكاء الاصطناعي من إنتاج نتيجة صالحة. يُعرض القالب المدمج بدلاً من ذلك؛ يمكنك إعادة المحاولة أو تعديله.",
+  "Write a reason.": "اكتب سبباً.",
+  "Logo must be a PNG, JPEG or WebP image.": "يجب أن يكون الشعار صورة PNG أو JPEG أو WebP.",
+  "File content does not match its image type.": "محتوى الملف لا يطابق نوع الصورة.",
+  "Date must be YYYY-MM-DD": "يجب أن يكون التاريخ بالصيغة YYYY-MM-DD",
+  "Use a real date (YYYY-MM-DD)": "استخدم تاريخاً حقيقياً (YYYY-MM-DD)",
+  "Give the request a title": "اكتب عنواناً للطلب",
+  "The buffer cannot be negative": "لا يمكن أن يكون الاحتياطي سالباً",
+  "The buffer is limited to 50%": "الحد الأقصى للاحتياطي 50%",
+  "Name the blackout": "اكتب اسماً لليوم المحظور",
+  "Give the role a name": "اكتب اسماً للدور",
+  "Give the template a name": "اكتب اسماً للقالب",
+  "A template name cannot contain an e-mail address":
+    "لا يجوز أن يحتوي اسم القالب على عنوان بريد إلكتروني",
+  "A description cannot contain an e-mail address":
+    "لا يجوز أن يحتوي الوصف على عنوان بريد إلكتروني",
+  "A note cannot contain an e-mail address": "لا يجوز أن تحتوي الملاحظة على عنوان بريد إلكتروني",
+  "A template cannot contain an e-mail address": "لا يجوز أن يحتوي القالب على عنوان بريد إلكتروني",
+  "The note is too long (300 characters at most)": "الملاحظة أطول من اللازم (300 حرف على الأكثر)",
+  "Give the project a name": "اكتب اسماً للمشروع",
+  "Describe what you want to achieve (at least a sentence)":
+    "صف ما تريد تحقيقه (جملة واحدة على الأقل)",
+  "Give the stakeholder a name": "اكتب اسماً لصاحب المصلحة",
+  "Not a valid email address": "عنوان البريد الإلكتروني غير صالح",
+  "An added activity needs a key that starts with new-":
+    "يحتاج النشاط المضاف إلى مفتاح يبدأ بـ new-",
+  "Name the new activity": "اكتب اسماً للنشاط الجديد",
+  "Change at least one field": "غيّر حقلاً واحداً على الأقل",
+  "Add at least one change": "أضف تغييراً واحداً على الأقل",
+  "A key is 1-40 letters, digits, - or _": "المفتاح من 1 إلى 40 حرفاً أو رقماً أو - أو _",
+  "Give the risk a title": "اكتب عنواناً للخطر",
+  "Describe the risk": "صف الخطر",
+  "Say who this is for": "اذكر لمن هذا",
+  "Say what they need to know": "اذكر ما يحتاجون إلى معرفته",
+  "Give a format": "اذكر الصيغة",
+  "Give a channel": "اذكر القناة",
+  "Say who owns it": "اذكر من المسؤول عنه",
+  "A recurring meeting must be daily, weekly, bi-weekly or monthly":
+    "الاجتماع المتكرر يكون يومياً أو أسبوعياً أو كل أسبوعين أو شهرياً",
+  "A calendar needs at least one working day in the week":
+    "يحتاج التقويم إلى يوم عمل واحد على الأقل في الأسبوع",
+  "An organization needs at least one calendar": "تحتاج المؤسسة إلى تقويم واحد على الأقل",
+  "Keep at least one working day": "أبقِ يوم عمل واحداً على الأقل",
+  "Not a real calendar date": "ليس تاريخاً حقيقياً في التقويم",
+  "That date is already marked on this calendar": "ذلك التاريخ مسجّل في هذا التقويم بالفعل",
+  "That date is already a blackout for this project": "ذلك التاريخ يوم محظور في هذا المشروع بالفعل",
+  "The organization has no calendar yet": "ليس للمؤسسة تقويم بعد",
+  "Select at least one change to apply.": "اختر تغييراً واحداً على الأقل لتطبيقه.",
+  "One of the selected changes is no longer available.": "أحد التغييرات المختارة لم يعد متاحاً.",
+  "That option is no longer available. Review the plan again.":
+    "ذلك الخيار لم يعد متاحاً. راجع الخطة من جديد.",
+  "The event cannot be moved far enough to fit.": "لا يمكن تأخير الفعالية بما يكفي.",
+  "The new finish date is not valid.": "تاريخ النهاية الجديد غير صالح.",
+  "The new start date is not valid.": "تاريخ البداية الجديد غير صالح.",
+  "Buffer must be a whole number of working days, 0 or more":
+    "يجب أن يكون الاحتياطي عدداً صحيحاً من أيام العمل، 0 أو أكثر",
+  "The activity hierarchy contains a loop": "تسلسل الأنشطة يحتوي على حلقة",
+  "Activity name cannot be empty": "لا يمكن أن يكون اسم النشاط فارغاً",
+  "Workstream name cannot be empty": "لا يمكن أن يكون اسم مسار العمل فارغاً",
+  "Activity not found": "النشاط غير موجود",
+  "Workstream not found": "مسار العمل غير موجود",
+  "Parent activity not found": "النشاط الأب غير موجود",
+  "Target parent not found": "النشاط الأب المقصود غير موجود",
+  "Sibling not found": "النشاط المجاور غير موجود",
+  "Already at the top level": "هو في المستوى الأعلى بالفعل",
+  "There is no previous activity to nest under": "لا يوجد نشاط قبله لإدراجه تحته",
+  "An activity cannot be moved inside itself": "لا يمكن نقل نشاط إلى داخل نفسه",
+  "An activity cannot depend on itself": "لا يمكن أن يعتمد النشاط على نفسه",
+  "Lag must be a whole number of working days": "يجب أن يكون التأخير عدداً صحيحاً من أيام العمل",
+  "A person can have only one role on an activity.": "لا يكون للشخص إلا دور واحد في النشاط.",
+  "Add at least one stakeholder besides the Project Manager first (the stakeholders step).":
+    "أضف أولاً صاحب مصلحة واحداً على الأقل غير مدير المشروع (خطوة أصحاب المصلحة).",
+  "Add stakeholders first (the stakeholders step): the plan is built from them.":
+    "أضف أصحاب المصلحة أولاً (خطوة أصحاب المصلحة): الخطة تُبنى منهم.",
+  "The plan has no workstreams yet. Generate the work breakdown first.":
+    "لا توجد مسارات عمل في الخطة بعد. ولّد هيكل العمل أولاً.",
+  "Two items share an id.": "عنصران يشتركان في معرّف واحد.",
+  "Two risks share an id.": "خطران يشتركان في معرّف واحد.",
+  "Activity or stakeholder not found": "النشاط أو صاحب المصلحة غير موجود",
+  "Item not found": "العنصر غير موجود",
+  "Risk not found": "الخطر غير موجود",
+  "Stakeholder not found": "صاحب المصلحة غير موجود",
+  "Library entry not found": "عنصر المكتبة غير موجود",
+  "An organization needs at least one Org Admin": "تحتاج المؤسسة إلى مسؤول مؤسسة واحد على الأقل",
+  "An account with this email already exists": "يوجد حساب بهذا البريد الإلكتروني بالفعل",
+  "User not found": "المستخدم غير موجود",
+
+  "User not found in this organization": "المستخدم غير موجود في هذه المؤسسة",
+  "Member not found": "العضو غير موجود",
+  "Person not found": "الشخص غير موجود",
+  "Choose Editor, Contributor or Viewer": "اختر محرِّراً أو مساهماً أو مشاهداً",
+  "That person is already on the team": "ذلك الشخص عضو في الفريق بالفعل",
+  "The project owner cannot be changed here": "لا يمكن تغيير مالك المشروع من هنا",
+  "The project owner is already on the team": "مالك المشروع عضو في الفريق بالفعل",
+  "Baseline not found": "خط الأساس غير موجود",
+  "Blackout not found": "اليوم المحظور غير موجود",
+  "Calendar not found": "التقويم غير موجود",
+  "Gate not found": "البوابة غير موجودة",
+  "Holiday not found": "العطلة غير موجودة",
+  "Project not found": "المشروع غير موجود",
+  "Set the first baseline before re-baselining.": "اعتمد خط الأساس الأول قبل اعتماد خط أساس جديد.",
+  "This project already has a baseline. Use re-baseline to change it.":
+    "لهذا المشروع خط أساس بالفعل. استخدم «اعتماد خط أساس جديد» لتغييره.",
+  "This project is baselined; the wizard can no longer change it.":
+    "لهذا المشروع خط أساس معتمد؛ لم يعد المعالج قادراً على تغييره.",
+  "This project is closed.": "هذا المشروع مغلق.",
+  "Progress can be reported once the plan has a baseline.":
+    "يمكن تسجيل التقدم بعد أن يكون للخطة خط أساس.",
+  "Re-planning starts once the plan has a baseline.":
+    "تبدأ إعادة الجدولة بعد أن يكون للخطة خط أساس.",
+  "Report progress on the individual activities inside this group.":
+    "سجّل التقدم على الأنشطة المفردة داخل هذه المجموعة.",
+  "Assign the individual activities inside this group.": "أسنِد الأنشطة المفردة داخل هذه المجموعة.",
+  "You can only update activities assigned to you.": "لا يمكنك تحديث إلا الأنشطة المسندة إليك.",
+  "Nothing has changed.": "لم يتغير شيء.",
+  "Nothing would change.": "لن يتغير شيء.",
+  "There is nothing to re-plan yet.": "لا يوجد ما يُعاد جدولته بعد.",
+  "The plan changed since you looked at it. Review the change again.":
+    "تغيّرت الخطة منذ أن اطّلعت عليها. راجع التغيير من جديد.",
+  "The plan changed since you looked at it. Review the changes again.":
+    "تغيّرت الخطة منذ أن اطّلعت عليها. راجع التغييرات من جديد.",
+  "A group cannot be moved as a whole; move the activities inside it.":
+    "لا يمكن نقل المجموعة كاملة؛ انقل الأنشطة التي بداخلها.",
+  "A milestone or gate has no length. Move it instead.":
+    "المعلم أو البوابة لا مدة لهما. انقله بدلاً من ذلك.",
+  "That activity is not part of this plan.": "ذلك النشاط ليس جزءاً من هذه الخطة.",
+  "This work has already started: its start is fixed by what really happened.":
+    "هذا العمل بدأ بالفعل: بدايته محددة بما حدث فعلاً.",
+  "This work is done; its length can no longer change.":
+    "هذا العمل منجز؛ لم يعد ممكناً تغيير مدته.",
+  "Change control starts once the project has a baseline.":
+    "يبدأ ضبط التغييرات بعد أن يكون للمشروع خط أساس.",
+  "Change request not found": "طلب التغيير غير موجود",
+  "Another baseline was just saved. Reload and review it first.":
+    "حُفظ خط أساس آخر للتو. أعد التحميل وراجعه أولاً.",
+  "Only the person who raised a request can refresh it.": "لا يحدّث الطلب إلا من رفعه.",
+  "Only the person who raised a request can withdraw it.": "لا يسحب الطلب إلا من رفعه.",
+  "The project sponsor can already open this project.":
+    "راعي المشروع يستطيع فتح هذا المشروع بالفعل.",
+  "The request changed since you opened it. Review it again.":
+    "تغيّر الطلب منذ أن فتحته. راجعه من جديد.",
+  "This request has already been decided.": "سبق البتّ في هذا الطلب.",
+  "This request needs a refresh before it can be approved: ask the person who raised it to refresh it.":
+    "يحتاج هذا الطلب إلى تحديث قبل الموافقة عليه: اطلب ممن رفعه أن يحدّثه.",
+  "This request was decided or changed while you were approving it. Reload it.":
+    "بُتّ في هذا الطلب أو تغيّر أثناء موافقتك عليه. أعد تحميله.",
+  "The plan moved since this request was raised (another change, progress, or a new day). Ask the person who raised it to refresh it.":
+    "تحرّكت الخطة منذ رفع هذا الطلب (تغيير آخر، أو تقدّم، أو يوم جديد). اطلب ممن رفعه أن يحدّثه.",
+  "The plan has no execution activities yet. Open the timeline step once, then raise the request again.":
+    "ليس في الخطة أنشطة تنفيذ بعد. افتح خطوة الجدول الزمني مرة واحدة، ثم ارفع الطلب من جديد.",
+  "This project has no event dates to move.": "ليس لهذا المشروع تواريخ فعالية لنقلها.",
+  "The event cannot finish before it starts.": "لا يمكن أن تنتهي الفعالية قبل أن تبدأ.",
+  "The event cannot start before the earliest day work can start.":
+    "لا يمكن أن تبدأ الفعالية قبل أبكر يوم يمكن أن يبدأ فيه العمل.",
+  "Move the event once per request.": "انقل الفعالية مرة واحدة في الطلب.",
+  "A stakeholder is linked to a user that does not exist.":
+    "أحد أصحاب المصلحة مرتبط بمستخدم غير موجود.",
+  "Two added activities or stakeholders share a key.":
+    "نشاطان مضافان أو صاحبا مصلحة مضافان يشتركان في مفتاح واحد.",
+  "Invalid change": "تغيير غير صالح",
+  "invalid stakeholder": "صاحب مصلحة غير صالح",
+  "only activities that are already in the plan can be removed.":
+    "لا يُحذف إلا الأنشطة الموجودة في الخطة بالفعل.",
+  "only stakeholders that are already in the register can be removed.":
+    "لا يُحذف إلا أصحاب المصلحة الموجودون في السجل بالفعل.",
+  "that activity does not exist (any more).": "ذلك النشاط غير موجود (لم يعد موجوداً).",
+  "that approver is not a stakeholder of this project.":
+    "ذلك المعتمِد ليس من أصحاب المصلحة في هذا المشروع.",
+  "that stakeholder does not exist (add it earlier in this request).":
+    "صاحب المصلحة ذلك غير موجود (أضفه قبل ذلك في هذا الطلب).",
+  "that stakeholder does not exist (any more).": "صاحب المصلحة ذلك غير موجود (لم يعد موجوداً).",
+  "that workstream does not exist.": "مسار العمل ذلك غير موجود.",
+  "there is no such link to remove.": "لا يوجد رابط كهذا لحذفه.",
+  "Restore the template before changing its content.": "استعد القالب قبل تغيير محتواه.",
+  "Restore the template before publishing it.": "استعد القالب قبل مشاركته.",
+  "Someone else changed this template a moment ago. Reload and try again.":
+    "غيّر شخص آخر هذا القالب قبل لحظات. أعد التحميل وحاول مرة أخرى.",
+  "That is already the current version.": "تلك هي النسخة الحالية بالفعل.",
+  "That version does not exist.": "تلك النسخة غير موجودة.",
+  "This is not a PMO Planner template file.": "هذا ليس ملف قالب من PMO Planner.",
+  "This is not a template file (it is not valid JSON).": "هذا ليس ملف قالب (ليس JSON صالحاً).",
+  "This template is archived.": "هذا القالب مؤرشف.",
+  "This template is too large to save.": "هذا القالب أكبر من أن يُحفظ.",
+  "You cannot change this template": "لا يمكنك تغيير هذا القالب",
+  // with names or figures (ACTION_SHAPES)
+  "Contacting {provider}...": "جارٍ الاتصال بـ {provider}...",
+  "{provider} is busy, retrying in {seconds}s ({retry})...":
+    "{provider} مشغول، إعادة المحاولة بعد {seconds} ث ({retry})...",
+  "AI rate limit reached for this user. Try again in {seconds}s.":
+    "بلغتَ حد استخدام الذكاء الاصطناعي لهذا المستخدم. حاول مجدداً بعد {seconds} ث.",
+  "AI rate limit reached for this org. Try again in {seconds}s.":
+    "بلغت المؤسسة حد استخدام الذكاء الاصطناعي. حاول مجدداً بعد {seconds} ث.",
+  "Configure {provider} before using it in the chain":
+    "اضبط {provider} قبل استخدامه في سلسلة البدائل",
+  "Connected ({ms} ms).": "تم الاتصال ({ms} مللي ثانية).",
+  "Write a reason of at least {n} characters.": "اكتب سبباً لا يقل طوله عن {n} من الأحرف.",
+  "Keep the reason under {n} characters.": "اجعل السبب أقل من {n} من الأحرف.",
+  "Logo must be {n} KB or smaller.": "يجب ألا يزيد حجم الشعار على {n} كيلوبايت.",
+  '"{name}" is already in the library': '"{name}" موجود في المكتبة بالفعل',
+  "The library is limited to {n} roles": "الحد الأقصى للمكتبة {n} من الأدوار",
+  "Used by {n} project(s); move them to another calendar first":
+    "مستخدم في {n} من المشاريع؛ انقلها إلى تقويم آخر أولاً",
+  "At most {n} blackout dates per project": "{n} من الأيام المحظورة على الأكثر لكل مشروع",
+  '"{day}" is not a date in YYYY-MM-DD form': '"{day}" ليس تاريخاً بالصيغة YYYY-MM-DD',
+  '"{day}" is not a real calendar date': '"{day}" ليس تاريخاً حقيقياً في التقويم',
+  "No working day within {n} days of {day}: check the weekend days and holidays":
+    "لا يوجد يوم عمل خلال {n} يوماً من {day}: راجع أيام العطلة الأسبوعية والعطل",
+  "Missing {permission}": "صلاحية ناقصة: {permission}",
+  '"{name}" is a required PMBOK artifact and cannot be deleted. You can rename or edit it.':
+    '"{name}" مُخرَج إلزامي من PMBOK ولا يمكن حذفه. يمكنك إعادة تسميته أو تعديله.',
+  '"{name}" is a required PMBOK artifact. Move it to another workstream before deleting this one.':
+    '"{name}" مُخرَج إلزامي من PMBOK. انقله إلى مسار عمل آخر قبل حذف هذا المسار.',
+  '"{name}" is a required PMBOK item and cannot be deleted.':
+    '"{name}" بند PMBOK إلزامي ولا يمكن حذفه.',
+  "Circular dependency: {pred} already depends (directly or indirectly) on {succ}":
+    "اعتماد دائري: {pred} يعتمد بالفعل (مباشرة أو بصورة غير مباشرة) على {succ}",
+  "Circular dependency: {cycle}": "اعتماد دائري: {cycle}",
+  "These activities cannot be ordered because of a circular or self-referencing link through a group: {names}":
+    "لا يمكن ترتيب هذه الأنشطة بسبب رابط دائري أو رابط يعود إلى نفسه عبر مجموعة: {names}",
+  '"{name}" depends on an activity that does not exist': '"{name}" يعتمد على نشاط غير موجود',
+  '"{name}" depends on itself': '"{name}" يعتمد على نفسه',
+  '"{name}" has a lag that is not a whole number': '"{name}" له تأخير ليس عدداً صحيحاً',
+  '"{name}" has a parent that does not exist': '"{name}" له نشاط أب غير موجود',
+  '"{name}" is its own parent': '"{name}" هو النشاط الأب لنفسه',
+  "A project can have at most {n} stakeholders.": "لا يزيد عدد أصحاب المصلحة في المشروع على {n}.",
+  "The event can run at most {n} days.": "لا تزيد مدة الفعالية على {n} يوماً.",
+  "{label} has progress recorded and cannot be removed: keep the event at least that long.":
+    "{label} سُجّل عليه تقدّم ولا يمكن حذفه: أبقِ الفعالية بهذه المدة على الأقل.",
+  "{label} has progress recorded and cannot be removed.": "{label} سُجّل عليه تقدّم ولا يمكن حذفه.",
+  "{label} has progress recorded, so activities cannot be added under it.":
+    "{label} سُجّل عليه تقدّم، فلا يمكن إضافة أنشطة تحته.",
+  "{label} is a milestone or gate and cannot contain activities.":
+    "{label} معلم أو بوابة ولا يمكن أن يحتوي على أنشطة.",
+  "{label} is a group. The RACI is kept on the activities and gates inside it.":
+    "{label} مجموعة. تُحفظ مصفوفة RACI على الأنشطة والبوابات التي بداخلها.",
+  "{label} is not an approval gate.": "{label} ليس بوابة اعتماد.",
+  "{id} is not an activity added earlier in this request.":
+    "{id} ليس نشاطاً أُضيف قبل ذلك في هذا الطلب.",
+  "The template file is too large (at most {n} KB).":
+    "ملف القالب أكبر من اللازم ({n} كيلوبايت على الأكثر).",
+  "Unsupported template version {found}; this app reads version {supported}.":
+    "نسخة القالب {found} غير مدعومة؛ هذا التطبيق يقرأ النسخة {supported}.",
+  "Invalid template: {details}": "قالب غير صالح: {details}",
+  // a sentence before or after another one (LEAD_INS, FOLLOW_UPS), and the ones that wrap a count or a sentence
+  "A change request needs a reason.": "طلب التغيير يحتاج إلى سبب.",
+  "A re-baseline needs a reason.": "اعتماد خط أساس جديد يحتاج إلى سبب.",
+  "Say why the request is rejected.": "اذكر سبب رفض الطلب.",
+  "The plan misses the requested finish date.": "الخطة تتجاوز النهاية المطلوبة.",
+  "You raised this request. Write why you are approving it yourself.":
+    "أنت من رفع هذا الطلب. اكتب لماذا توافق عليه بنفسك.",
+  "Saved as a template. Find it under Templates.": "حُفظ كقالب. تجده ضمن القوالب.",
+  "The plan changed since this request was raised: refresh it, or withdraw it and raise a new one.":
+    "تغيّرت الخطة منذ رفع هذا الطلب: حدّثه، أو اسحبه وارفع طلباً جديداً.",
+  "The request can no longer be applied as written: withdraw it and raise a new one.":
+    "لم يعد ممكناً تطبيق الطلب كما كُتب: اسحبه وارفع طلباً جديداً.",
+  "Change {n}: {what}": "التغيير {n}: {what}",
+  "The plan would have errors: {issues}": "ستكون في الخطة أخطاء: {issues}",
+  "The baseline cannot be set yet: {things} to fix.":
+    "لا يمكن اعتماد خط الأساس بعد: يجب إصلاح {things}.",
+  "The change cannot be approved yet: {things} to fix.":
+    "لا يمكن الموافقة على التغيير بعد: يجب إصلاح {things}.",
 };
 
 /** The Gregorian months in Arabic (the Gantt snapshot of the PDF names them); the years stay in Western digits. */
@@ -649,4 +962,6 @@ export const UNITS_AR: Record<string, { one: string; two: string; few: string; m
   link: { one: "رابط واحد", two: "رابطان", few: "{n} روابط", many: "{n} رابطاً" },
   error: { one: "خطأ واحد", two: "خطآن", few: "{n} أخطاء", many: "{n} خطأً" },
   "overdue activity": { one: "نشاط واحد", two: "نشاطان", few: "{n} أنشطة", many: "{n} نشاطاً" },
+  // "... to fix": the thing counted is what must be put right (after "يجب إصلاح").
+  thing: { one: "أمر واحد", two: "أمرين", few: "{n} أمور", many: "{n} أمراً" },
 };

@@ -18,6 +18,13 @@ import { ATTITUDE_LABELS, QUADRANT_LABELS } from "@/lib/stakeholders/model";
 import { PROJECT_STATUS_LABELS } from "@/lib/labels";
 import { BLOCKER_SENTENCES } from "@/lib/exports/model";
 import { FIXED_SENTENCES, PLAN_ISSUE_REASONS, TEMPLATES } from "@/lib/screen-text";
+import {
+  ACTION_SENTENCES,
+  ACTION_SHAPES,
+  ACTION_TEMPLATES,
+  FOLLOW_UPS,
+  LEAD_INS,
+} from "@/lib/screen-sentences";
 import { RAG_WORD } from "@/lib/exports/status-facts";
 import { DECISION_KIND_WORD } from "@/lib/exports/pptx/status-deck";
 import { FIELD_TEXT } from "@/lib/change/governance";
@@ -152,6 +159,12 @@ describe("the Arabic dictionary and what the writers ask for", () => {
     ...FIXED_SENTENCES,
     ...PLAN_ISSUE_REASONS,
     ...Object.values(TEMPLATES),
+    // what a server action answers with, "saved" messages, generation progress (src/lib/screen-sentences.ts)
+    ...ACTION_SENTENCES,
+    ...ACTION_SHAPES,
+    ...LEAD_INS,
+    ...FOLLOW_UPS,
+    ...Object.values(ACTION_TEMPLATES),
   ]);
 
   it("has an Arabic text for everything a writer asks for, and for every word of the code's own tables", () => {

@@ -1,6 +1,7 @@
 "use server";
 
 import { requireActor } from "@/lib/auth/session";
+import { answerForReader } from "@/server/reader-language";
 import { ForbiddenError } from "@/lib/auth/permissions";
 import {
   CalendarError,
@@ -28,7 +29,7 @@ export interface ScheduleActionResult<T = never> {
   data?: T;
 }
 
-function toError(e: unknown): ScheduleActionResult<never> {
+function plainError(e: unknown): ScheduleActionResult<never> {
   if (e instanceof ForbiddenError)
     return {
       ok: false,
@@ -44,6 +45,9 @@ function toError(e: unknown): ScheduleActionResult<never> {
   console.error("schedule action failed:", e);
   return { ok: false, error: "Something went wrong. Please try again." };
 }
+
+/** The same answer, said in the reader's language (the services write English; see `reader-language.ts`). */
+const toError = async (e: unknown) => answerForReader(plainError(e));
 
 export async function saveTimelineAction(
   projectId: string,

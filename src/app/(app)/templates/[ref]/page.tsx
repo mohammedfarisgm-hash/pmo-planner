@@ -3,6 +3,7 @@ import { notFound } from "next/navigation";
 import { getTranslations } from "next-intl/server";
 import { enumLabel } from "@/i18n/enum-label";
 import { requireActor } from "@/lib/auth/session";
+import { forReader } from "@/server/reader-language";
 import { ForbiddenError, hasOrgPermission } from "@/lib/auth/permissions";
 import { isProjectType } from "@/lib/plan/project-types";
 import { TemplateFormatError } from "@/lib/templates/schema";
@@ -89,12 +90,12 @@ export default async function TemplatePreviewPage({
       </div>
       {sp.saved && (
         <p role="status" className="rounded border border-green-600 p-2 text-sm">
-          {sp.saved}
+          {await forReader(sp.saved)}
         </p>
       )}
       {sp.error && (
         <p role="alert" className="border-destructive text-destructive rounded border p-2 text-sm">
-          {sp.error}
+          {await forReader(sp.error)}
         </p>
       )}
 

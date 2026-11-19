@@ -2,6 +2,7 @@ import { notFound } from "next/navigation";
 import { useLocale, useTranslations } from "next-intl";
 import { getTranslations } from "next-intl/server";
 import { requireActor } from "@/lib/auth/session";
+import { forReader } from "@/server/reader-language";
 import { hasOrgPermission } from "@/lib/auth/permissions";
 import { listCalendars } from "@/server/calendars";
 import { Button } from "@/components/ui/button";
@@ -66,7 +67,7 @@ export default async function CalendarsPage({
       )}
       {sp.error && (
         <p role="alert" className="border-destructive text-destructive rounded border p-2 text-sm">
-          {sp.error}
+          {await forReader(sp.error)}
         </p>
       )}
 

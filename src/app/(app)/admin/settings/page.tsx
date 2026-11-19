@@ -1,6 +1,7 @@
 import { notFound } from "next/navigation";
 import Image from "next/image";
 import { requireActor } from "@/lib/auth/session";
+import { forReader } from "@/server/reader-language";
 import { hasOrgPermission } from "@/lib/auth/permissions";
 import { getOrgSettings } from "@/server/org-settings";
 import { CURRENCIES } from "@/lib/plan/project-types";
@@ -33,7 +34,7 @@ export default async function OrgSettingsPage({
       )}
       {sp.error && (
         <p role="alert" className="border-destructive text-destructive rounded border p-2 text-sm">
-          {sp.error}
+          {await forReader(sp.error)}
         </p>
       )}
 

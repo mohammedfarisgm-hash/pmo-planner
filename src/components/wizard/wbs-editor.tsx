@@ -674,18 +674,22 @@ export function WbsEditor({
   useEffect(() => {
     autosaveRef.current = autosave;
   });
-  const op = useCallback((fn: (p: Plan) => Plan) => {
-    try {
-      const next = fn(latest.current);
-      latest.current = next;
-      setPlan(next);
-      setOpError(null);
-      autosaveRef.current.schedule();
-    } catch (e) {
-      if (e instanceof PlanOpError) setOpError(e.message);
-      else throw e;
-    }
-  }, []);
+  const op = useCallback(
+    (fn: (p: Plan) => Plan) => {
+      try {
+        const next = fn(latest.current);
+        latest.current = next;
+        setPlan(next);
+        setOpError(null);
+        autosaveRef.current.schedule();
+      } catch (e) {
+        if (e instanceof PlanOpError) setOpError(screenText(e.message, L));
+        else throw e;
+      }
+      // The labeller is one object per language, so this stays the same function between renders.
+    },
+    [L]
+  );
   const change = useCallback(
     (id: string, patch: Partial<PlanActivity>) => op((p) => updateActivity(p, id, patch)),
     [op]

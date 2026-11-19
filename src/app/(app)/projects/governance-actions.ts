@@ -1,6 +1,7 @@
 "use server";
 
 import { requireActor } from "@/lib/auth/session";
+import { answerForReader } from "@/server/reader-language";
 import { ForbiddenError } from "@/lib/auth/permissions";
 import {
   GovernanceError,
@@ -19,7 +20,7 @@ export interface GovResult<T = never> {
   data?: T;
 }
 
-function toError(e: unknown): GovResult {
+function plainError(e: unknown): GovResult {
   if (e instanceof ForbiddenError)
     return { ok: false, error: "You do not have permission to change this project." };
   if (e instanceof GovernanceError) return { ok: false, error: e.message };
@@ -31,6 +32,9 @@ function toError(e: unknown): GovResult {
   console.error("governance action failed:", e);
   return { ok: false, error: "Something went wrong. Please try again." };
 }
+
+/** The same answer, said in the reader's language (the services write English; see `reader-language.ts`). */
+const toError = async (e: unknown) => answerForReader(plainError(e));
 
 export async function saveRaciAction(
   projectId: string,
