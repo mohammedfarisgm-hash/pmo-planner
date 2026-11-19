@@ -92,3 +92,34 @@ describe("docs/EXPORT-CHECKLIST.md", () => {
     expect(pkg.scripts["samples:exports"]).toBe("node scripts/samples-exports.mjs");
   });
 });
+
+describe("the build of the browser tests (scripts/e2e.mjs) and the framework version", () => {
+  const script = read("scripts/e2e.mjs");
+
+  it("builds once: a build that fails, fails the run (no second attempt)", () => {
+    // One place runs `next build`, through `run`, which stops the script on a failure.
+    expect(script.match(/"next", "build"/g)).toHaveLength(1);
+    expect(script).toContain('const build = (env) => run("npx", ["next", "build"], env);');
+    expect(script).toContain("if (r.status !== 0) process.exit(r.status ?? 1);");
+    // Nothing reads Next.js's reminder receipts or tries a command again.
+    expect(script).not.toMatch(/next-agentic-upgrade-retries|once more|attempt\(/);
+    expect(script.match(/spawnSync\(/g)).toHaveLength(2); // `run`, and the timings report after the tests
+  });
+
+  it("Next.js and its lint preset are pinned to the same exact version, one without the two advisories", () => {
+    const pkg = JSON.parse(read("package.json")) as {
+      dependencies: Record<string, string>;
+      devDependencies: Record<string, string>;
+    };
+    const next = pkg.dependencies.next;
+    expect(next).toMatch(/^\d+\.\d+\.\d+$/); // exact: an upgrade is a decision, not a side effect of an install
+    expect(pkg.devDependencies["eslint-config-next"]).toBe(next);
+    const [major, minor, patch] = next.split(".").map(Number);
+    // GHSA-mfr8-8qww-v76h and GHSA-vc7v-qv4w-wrv8 were fixed in 16.4.5.
+    expect(major > 16 || (major === 16 && (minor > 4 || (minor === 4 && patch >= 5)))).toBe(true);
+    const lock = JSON.parse(read("package-lock.json")) as {
+      packages: Record<string, { version: string }>;
+    };
+    expect(lock.packages["node_modules/next"].version).toBe(next);
+  });
+});
