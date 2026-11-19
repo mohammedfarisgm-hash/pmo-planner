@@ -614,7 +614,12 @@ export function TimelineStep({
               onChange={(e) => change(setBuffer)(e.target.value)}
               aria-invalid={!bufferOk}
             />
-            <span className="text-muted-foreground">{t("bufferHelp")}</span>
+            <span className="text-muted-foreground" data-testid="buffer-help">
+              {/* A fixed date, on a project planned with that rule: the whole contingency is before Go-Live Approval. */}
+              {initial.contingencyBeforeGoLive && !noFixed
+                ? t("bufferHelpGoLive")
+                : t("bufferHelp")}
+            </span>
           </label>
         </section>
 

@@ -46,6 +46,7 @@ type ProjectRow = Pick<
   | "eventFinishDate"
   | "eventFlexible"
   | "noFixedDate"
+  | "contingencyBeforeGoLive"
   | "bufferPct"
   | "scheduleBasis"
   | "calendarId"

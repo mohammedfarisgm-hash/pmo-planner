@@ -78,6 +78,7 @@ export const FIXED_SENTENCES: readonly string[] = [
   "More people cost more and add coordination overhead; shorter tasks rarely scale perfectly. Check the budget and availability.",
   "Remove the buffer",
   "Drop the contingency time that is built into the schedule before the approval gates.",
+  "Drop the contingency time that is held in the schedule before Go-Live Approval.",
   "There is no contingency left: any delay moves the finish date. This is the riskiest way to make the date.",
   "Move the event later",
   "Everything fixed to the event date (venue, speakers, bookings, invitations) has to move with it.",

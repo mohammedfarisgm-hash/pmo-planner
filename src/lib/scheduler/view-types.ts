@@ -36,6 +36,11 @@ export interface TimelineView {
   finishDate: Day | null;
   calendarId: string | null;
   bufferPct: number;
+  /**
+   * With a fixed date this project holds its whole contingency in front of Go-Live Approval (every project made since
+   * that rule); false for a project that existed before, which shares it out in front of the approval gates.
+   */
+  contingencyBeforeGoLive: boolean;
   basis: DurationBasis;
   calendars: TimelineCalendar[];
   /** Blackout dates added for THIS project only. */

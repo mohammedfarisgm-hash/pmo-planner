@@ -160,6 +160,7 @@ describe("the contingency buffer", () => {
       { name: "Plan Approval", days: 2 },
       { name: "Go-Live Approval", days: 4 },
     ],
+    heldBefore: null,
     tailDays: 0,
     tailStart: null,
     tailFinish: null,

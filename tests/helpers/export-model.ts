@@ -238,6 +238,7 @@ export function sampleModel(opts: { evil?: boolean } = {}): ExportModel {
     of: "preparation path" as const,
     totalDays: 5,
     beforeGates: [{ name: "Plan Approval", days: 3 }],
+    heldBefore: null,
     tailDays: 2,
     tailStart: tail.start,
     tailFinish: tail.finish,

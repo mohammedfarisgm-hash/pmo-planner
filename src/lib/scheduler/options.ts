@@ -390,6 +390,10 @@ export const OPTION_TEXT: Record<
   },
 };
 
+/** The same option for a plan that holds its whole contingency in front of Go-Live Approval (`holdsContingency`). */
+export const REMOVE_RESERVE_DESCRIPTION =
+  "Drop the contingency time that is held in the schedule before Go-Live Approval.";
+
 function make(
   id: OptionKind,
   input: FitInput,
@@ -398,8 +402,18 @@ function make(
 ): FeasibilityOption | null {
   if (changes.length === 0) return null;
   const preview = previewOf(fit, input, changes);
-  return { id, ...OPTION_TEXT[id], changes, preview, resolves: preview.fits };
+  const text = OPTION_TEXT[id];
+  // Where the contingency that would be dropped is: before Go-Live Approval when the plan holds it there.
+  const description =
+    id === "remove_buffer" && holdsReserve(input, fit)
+      ? REMOVE_RESERVE_DESCRIPTION
+      : text.description;
+  return { id, ...text, description, changes, preview, resolves: preview.fits };
 }
+
+/** The plan's contingency is one reserve in front of its marked gate (see `SchedActivity.holdsContingency`). */
+const holdsReserve = (input: FitInput, fit: FitResult) =>
+  input.activities.some((a) => a.holdsContingency && (fit.bufferBefore[a.id] ?? 0) > 0);
 
 /** Builds one option from an explicit list of changes (used to preview a user's or an AI's selection). */
 export function buildOptionFromChanges(

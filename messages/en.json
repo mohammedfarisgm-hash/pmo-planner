@@ -518,7 +518,8 @@
       "basisPertHint": "Uses (optimistic + 4 x most likely + pessimistic) / 6, which allows for risk.",
       "buffer": "Project buffer (% of the critical path)",
       "bufferHelp": "Contingency time, placed before the approval gates. Default 10%.",
-      "next": "Next: schedule"
+      "next": "Next: schedule",
+      "bufferHelpGoLive": "Contingency time, held before Go-Live Approval. Default 10%."
     },
     "schedule": {
       "previewEventMoves": "The event moves later; the plan is then ready in time.",

@@ -369,7 +369,12 @@ model Project {
   noFixedDate     Boolean       @default(false)
   calendarId      String?
   calendar        Calendar?     @relation(fields: [calendarId], references: [id])
-  bufferPct       Decimal       @default(10) @db.Decimal(5, 2)
+    bufferPct       Decimal       @default(10) @db.Decimal(5, 2)
+  // Where the contingency of a project with a fixed date sits. true (every project made since this rule): the whole of it
+  // in front of Go-Live Approval. false (every project that existed before; the migration sets it): shared out in front of
+  // the approval gates, as those projects were planned and baselined. Never switched for an existing project.
+  contingencyBeforeGoLive Boolean @default(true)
+
   scheduleBasis   ScheduleBasis @default(MOST_LIKELY)
   wizardStep      Int           @default(1)
   wizardDraft     Json?

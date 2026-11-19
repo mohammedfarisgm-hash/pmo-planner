@@ -326,6 +326,8 @@ export const LABELS_AR: Record<string, string> = {
   "No contingency buffer.": "لا يوجد احتياطي للطوارئ.",
   "{total} of contingency ({pct}% of the {of}): {parts}.":
     "{total} من الاحتياطي ({pct}% من {of}): {parts}.",
+  "{total} of contingency ({pct}% of the {of}), all of it before {name}.":
+    "{total} من الاحتياطي ({pct}% من {of})، كلها قبل {name}.",
   "critical path": "المسار الحرج",
   "preparation path": "مسار التحضير",
   "{n} before approval gates ({list})": "{n} قبل بوابات الاعتماد ({list})",
@@ -520,6 +522,8 @@ export const LABELS_AR: Record<string, string> = {
   "Remove the buffer": "إزالة الاحتياطي",
   "Drop the contingency time that is built into the schedule before the approval gates.":
     "أزل وقت الطوارئ المدرج في الجدول قبل بوابات الاعتماد.",
+  "Drop the contingency time that is held in the schedule before Go-Live Approval.":
+    "أزل وقت الطوارئ المحجوز في الجدول قبل اعتماد الإطلاق.",
   "There is no contingency left: any delay moves the finish date. This is the riskiest way to make the date.":
     "لا يبقى أي احتياطي: أي تأخير يحرّك تاريخ النهاية. هذه أخطر طريقة لبلوغ التاريخ.",
   "Move the event later": "تأخير الفعالية",

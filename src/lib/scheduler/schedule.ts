@@ -24,6 +24,10 @@ import { WorkAxis, isWorkingDay, type Day, type WorkCalendar } from "./calendar"
  *    (dragging a bar sets it). Links can still push it later; they are never overridden.
  *  - `bufferBefore[id]` adds that many working days of lead-in to every incoming link of an
  *    activity: contingency placed before a key milestone.
+ *  - On the gate marked `holdsContingency` that lead-in is the project's whole contingency, held as
+ *    one RESERVE in front of everything the event holds (the gate, and work done as late as possible
+ *    before the event): it is added to the links that come into that block from outside, and to none
+ *    inside it. See `SchedActivity.holdsContingency`.
  *
  * OUTPUT
  *  - Early dates (the ASAP schedule), late dates and total float (late start minus early start,
@@ -99,6 +103,18 @@ export interface SchedActivity {
    * contingency placed before it), so it stays where it really happened.
    */
   ignoreLinks?: boolean;
+  /**
+   * The gate the WHOLE contingency is held in front of: Go-Live Approval of a project with a fixed date that is planned
+   * with that rule (`fitToWindow` then gives the contingency to this gate alone, instead of sharing it out over the
+   * gates). Its lead-in (`bufferBefore`) is a RESERVE in front of everything the event holds: it lengthens every link
+   * that comes into that block (this gate, and the work done as late as possible before the event) from outside it, and
+   * no link inside the block. So the preparation has to be ready that many working days before the work that is done
+   * just before the event, and that work and the gate stay where the event puts them. The reserve GIVES WAY to the
+   * event: it never moves the event's own days or the work done just before it; when the preparation has used some of
+   * it up, less is held (`ScheduleResult.reserve`), and float says how much is left. With no lead-in on the gate the
+   * mark changes nothing (a baseline frozen under the older rule is scheduled exactly as it was).
+   */
+  holdsContingency?: boolean;
 }
 
 export interface ScheduleOptions {
@@ -151,6 +167,12 @@ export interface ScheduleResult {
   deadlineIndex: number | null;
   /** Ids of the critical leaf activities in schedule order. */
   criticalPath: string[];
+  /**
+   * The reserve in front of what the event holds, when the plan has one (`SchedActivity.holdsContingency`): how much was
+   * set aside and how much of it this schedule really holds. A reserve gives way to the event, so `held` is less than
+   * `asked` when the preparation has used some of it up (and 0 when the preparation itself is late).
+   */
+  reserve?: { gateId: string; asked: number; held: number } | null;
 }
 
 export class ScheduleError extends Error {
@@ -335,31 +357,73 @@ export function schedulePlan(
       if (at > (notBefore.get(id) ?? 0)) notBefore.set(id, at);
     }
 
+  // ---- the reserve in front of what the event holds (see SchedActivity.holdsContingency) ---------
+  const reserveGate =
+    leafIds.find((id) => byId.get(id)!.holdsContingency && buf.get(id)! > 0) ?? null;
+  /** The reserve that was set aside (the gate's lead-in). How much of it is HELD is worked out below. */
+  const reserveAsked = reserveGate ? buf.get(reserveGate)! : 0;
+  let reserve = reserveAsked;
+  /** In the block the event holds: the gate the reserve is recorded on, and work done as late as possible before the event. */
+  const heldByEvent = (id: string) =>
+    id === reserveGate || (!opts.ignoreEventPins && !!byId.get(id)!.finishBefore);
+  /**
+   * The lead-in on the link from `pred` into `succ`. Ordinarily the successor's own lead-in, whatever the predecessor.
+   * With a reserve: a link into the block from outside carries the reserve, a link inside the block carries nothing.
+   */
+  const leadIn = (succ: string, pred: string) =>
+    reserveGate !== null && heldByEvent(succ) ? (heldByEvent(pred) ? 0 : reserve) : buf.get(succ)!;
+
   // ---- forward pass ----------------------------------------------------------------------
-  const ES = new Map<string, number>();
-  const EF = new Map<string, number>();
-  for (const id of topo) {
-    const d = dur.get(id)!;
-    const b = buf.get(id)!;
-    let es = Math.max(b, notBefore.get(id) ?? 0);
-    for (const e of inEdges.get(id)!) {
-      let v: number;
-      if (e.type === "FS" || e.type === "FF") {
-        v = Math.max(...e.predLeaves.map((p) => EF.get(p)!));
-      } else {
-        if (e.driver === null)
-          e.driver = e.predLeaves.reduce(
-            (best, p) => (ES.get(p)! < ES.get(best)! ? p : best),
-            e.predLeaves[0]
-          );
-        v = ES.get(e.driver)!;
+  const forward = () => {
+    const ES = new Map<string, number>();
+    const EF = new Map<string, number>();
+    // A group that is a predecessor of a start-based link is driven by its earliest leaf: chosen again in every pass.
+    for (const e of edges) e.driver = null;
+    for (const id of topo) {
+      const d = dur.get(id)!;
+      let es = Math.max(id === reserveGate ? reserve : buf.get(id)!, notBefore.get(id) ?? 0);
+      for (const e of inEdges.get(id)!) {
+        let v: number;
+        if (e.type === "FS" || e.type === "FF") {
+          v = Math.max(...e.predLeaves.map((p) => EF.get(p)! + leadIn(id, p)));
+        } else {
+          if (e.driver === null)
+            e.driver = e.predLeaves.reduce(
+              (best, p) => (ES.get(p)! < ES.get(best)! ? p : best),
+              e.predLeaves[0]
+            );
+          v = ES.get(e.driver)! + leadIn(id, e.driver);
+        }
+        const need = e.type === "FS" || e.type === "SS" ? v + e.lag : v + e.lag - d;
+        if (need > es) es = need;
       }
-      const need = e.type === "FS" || e.type === "SS" ? v + e.lag + b : v + e.lag + b - d;
-      if (need > es) es = need;
+      ES.set(id, es);
+      EF.set(id, es + d);
     }
-    ES.set(id, es);
-    EF.set(id, es + d);
+    return { ES, EF };
+  };
+  let pass = forward();
+  if (reserveGate !== null) {
+    // A reserve GIVES WAY to the event: it never moves anything the event holds (the days of the event, the work done
+    // just before it). Where the preparation has used some of it up, that much less is held, and the rest is what the
+    // feasibility figures call "short". Each day of reserve too many moves what the event holds by exactly one day, so the
+    // furthest anything was moved is how much has to go.
+    const all = pass;
+    reserve = 0;
+    const none = forward();
+    let moved = 0;
+    if (!opts.ignoreEventPins)
+      for (const id of leafIds) {
+        const a = byId.get(id)!;
+        if (a.eventPin || a.fixedDay || a.finishBefore)
+          moved = Math.max(moved, all.ES.get(id)! - none.ES.get(id)!);
+      }
+    reserve = Math.max(0, reserveAsked - moved);
+    // The pass that counts is run last: it also leaves each link's driving leaf as this schedule has it (the backward
+    // pass reads it).
+    pass = forward();
   }
+  const { ES, EF } = pass;
   // ---- level-of-effort activities run until the activity they span to ---------------------------
   const hammock = new Set<string>();
   for (const id of leafIds) {
@@ -397,7 +461,7 @@ export function schedulePlan(
         if (byId.get(x)!.ignoreLinks) continue;
         // A level-of-effort activity runs on to the end of the project: it never holds back what it follows.
         if (hammock.has(x)) continue;
-        const b = buf.get(x)!;
+        const b = leadIn(x, id);
         const succStart = LS.get(x)! - e.lag - b;
         const succFinish = LF.get(x)! - e.lag - b;
         if (e.type === "FS") lf = Math.min(lf, succStart);
@@ -456,7 +520,8 @@ export function schedulePlan(
       totalFloat,
       deadlineFloat: deadlineIndex === null ? null : totalFloat + (deadlineIndex - finishIndex),
       isCritical: totalFloat <= 0 && !hammock.has(id),
-      bufferBefore: buf.get(id)!,
+      // For the gate that holds the reserve: the part of it that is really held in this schedule.
+      bufferBefore: id === reserveGate ? reserve : buf.get(id)!,
     });
   }
   const result = new Map<string, ScheduledActivity>();
@@ -529,5 +594,7 @@ export function schedulePlan(
     finishDay: axis.dayAt(Math.max(0, finishIndex - 1)),
     deadlineIndex,
     criticalPath,
+    reserve:
+      reserveGate === null ? null : { gateId: reserveGate, asked: reserveAsked, held: reserve },
   };
 }

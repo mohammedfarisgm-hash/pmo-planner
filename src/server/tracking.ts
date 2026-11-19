@@ -1,3 +1,4 @@
+import { GATE_KEYS } from "@/lib/plan/standard";
 import { topOpenRisks } from "@/lib/risks/model";
 import "server-only";
 import { createHash } from "node:crypto";
@@ -386,6 +387,11 @@ export async function loadTracking(actor: Actor, projectId: string): Promise<Tra
   const baselineFinish = snapshot?.window.projectedFinish ?? null;
   // A fixed event has no finish target: its finish is only calculated, so nothing is compared against one.
   const fixedDate = !!c.project.eventStartDate && !!c.project.eventFinishDate;
+  // A fixed date planned with "contingency before Go-Live Approval": the gate the whole of it is held in front of.
+  const heldBeforeId =
+    fixedDate && c.project.contingencyBeforeGoLive
+      ? (c.plan.activities.find((a) => a.standardKey === GATE_KEYS.golive)?.id ?? null)
+      : null;
   const requestedFinish = fixedDate
     ? null
     : (core.current?.feasibility.requestedFinish ??
@@ -527,6 +533,7 @@ export async function loadTracking(actor: Actor, projectId: string): Promise<Tra
             preparationBasis: fixedDate,
             bufferBefore: core.current.bufferBefore,
             tailBuffer: core.current.tailBuffer,
+            heldBeforeId,
             gateName: (id) => c.plan.activities.find((a) => a.id === id)?.name ?? "a gate",
             lastActivityFinish: core.current.schedule.finishDay,
             projectedFinish: core.current.projectedFinish,
@@ -539,6 +546,7 @@ export async function loadTracking(actor: Actor, projectId: string): Promise<Tra
             preparationBasis: fixedDate,
             bufferBefore: core.baseline.snapshot.buffer.bufferBefore,
             tailBuffer: core.baseline.snapshot.buffer.tailBuffer,
+            heldBeforeId,
             gateName: (id) =>
               core.baseline!.snapshot.activities.find((a) => a.id === id)?.name ?? "a gate",
             lastActivityFinish:

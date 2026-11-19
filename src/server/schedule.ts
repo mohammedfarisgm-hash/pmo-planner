@@ -166,6 +166,7 @@ export async function loadTimeline(actor: Actor, projectId: string): Promise<Tim
     finishDate: project.finishDate ? toDay(project.finishDate) : null,
     calendarId: project.calendarId ?? calendars[0]?.id ?? null,
     bufferPct: Number(project.bufferPct),
+    contingencyBeforeGoLive: project.contingencyBeforeGoLive,
     basis: project.scheduleBasis,
     calendars: calendars.map((c) => ({
       id: c.id,
@@ -470,6 +471,7 @@ export type PrepareInput = {
     | "noFixedDate"
     | "bufferPct"
     | "scheduleBasis"
+    | "contingencyBeforeGoLive"
   >;
   plan: Plan;
   calendar: Context["calendar"];
@@ -569,7 +571,11 @@ export function prepare(c: PrepareInput): Prepared {
       goLiveId: plan.activities.find((a) => a.standardKey === GATE_KEYS.golive)?.id ?? null,
     };
     const applied = applyEvent({
-      activities,
+      // A project planned with "contingency before Go-Live Approval" (every project made since that rule): the gate is
+      // marked, and the scheduler holds the whole contingency in front of it. A project that existed before is not marked.
+      activities: project.contingencyBeforeGoLive
+        ? activities.map((a) => (a.id === event.goLiveId ? { ...a, holdsContingency: true } : a))
+        : activities,
       goLiveId: event.goLiveId,
       calendar,
       startDay,

@@ -194,6 +194,53 @@ test("Step 6 with an event: ready in time shows how many working days are spare,
   await expect(page.getByTestId("feasibility-warning")).toHaveCount(0);
   // The finish was never typed in, and the page does not ask for one.
   await expect(summary).not.toContainText("Requested finish");
+
+  // A project made now holds its WHOLE contingency in front of Go-Live Approval: no other gate has any.
+  await expect(page.getByTestId("gate-row").first()).toBeVisible();
+  const gates = await page.getByTestId("gate-row").evaluateAll((rows) =>
+    rows.map((r) => {
+      const cells = (r as HTMLTableRowElement).cells;
+      return { gate: cells[0].textContent ?? "", buffer: cells[2].textContent ?? "" };
+    })
+  );
+  expect(gates.length).toBeGreaterThanOrEqual(4);
+  const withBuffer = gates.filter((g) => g.buffer.trim() !== "none");
+  expect(withBuffer).toHaveLength(1);
+  expect(withBuffer[0].gate).toContain("Go-Live Approval");
+  expect(withBuffer[0].buffer).toMatch(/^\d+ working days?$/);
+  // ... and the step that asks for the buffer says so.
+  await gotoReady(page, `/projects/${id}/wizard/5`);
+  await expect(page.getByTestId("buffer-help")).toHaveText(
+    "Contingency time, held before Go-Live Approval. Default 10%."
+  );
+});
+
+test("a project that existed before the rule keeps its contingency in front of the approval gates", async ({
+  page,
+}) => {
+  const { id } = await project("event-old-rule", {
+    event: ["2027-04-18", "2028-03-05", "2028-03-07"],
+  });
+  // What the migration leaves on every project that was there before "contingency before Go-Live Approval".
+  await prisma.project.update({ where: { id }, data: { contingencyBeforeGoLive: false } });
+  await login(page, "pm@demo.test");
+  await gotoReady(page, `/projects/${id}/wizard/6`);
+  await expect(page.getByTestId("gate-row").first()).toBeVisible();
+  const gates = await page.getByTestId("gate-row").evaluateAll((rows) =>
+    rows.map((r) => {
+      const cells = (r as HTMLTableRowElement).cells;
+      return { gate: cells[0].textContent ?? "", buffer: cells[2].textContent ?? "" };
+    })
+  );
+  const withBuffer = gates.filter((g) => g.buffer.trim() !== "none");
+  // shared out: at least one gate other than Go-Live Approval carries some of it
+  expect(withBuffer.length).toBeLessThan(gates.length);
+  expect(withBuffer.some((g) => !g.gate.includes("Go-Live Approval"))).toBe(true);
+  for (const g of withBuffer) expect(g.buffer).toMatch(/^[0-9]+ working days?$/);
+  await gotoReady(page, `/projects/${id}/wizard/5`);
+  await expect(page.getByTestId("buffer-help")).toHaveText(
+    "Contingency time, placed before the approval gates. Default 10%."
+  );
 });
 
 test("Step 6 with an event too soon: the warning names the event, and 'move the event later' fixes it", async ({

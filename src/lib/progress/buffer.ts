@@ -8,6 +8,9 @@ import { ENGLISH, comma, countOf, semicolon, type L } from "@/lib/exports/lang";
  * simply happen later), and what the gates' float absorbs is carried at the END of the project: the projected finish is that
  * many working days after the last activity. Without a line for it, an export that ends at the last activity and one that
  * quotes the projected finish disagree by exactly those days. \`BufferView\` is that line, shown in every export.
+ *
+ * A project with a fixed date that is planned with "contingency before Go-Live Approval" (every project made since that
+ * rule) holds the WHOLE of it in front of that one gate: `heldBefore` names it, and the sentence says so.
  */
 export interface BufferView {
   /** The buffer as a percentage of the critical path, or (fixed-date event) of the preparation path. */
@@ -18,6 +21,11 @@ export interface BufferView {
   totalDays: number;
   /** Contingency placed in front of approval gates (those gates are later by this much). */
   beforeGates: { name: string; days: number }[];
+  /**
+   * The gate the whole contingency is held in front of (Go-Live Approval), when the project is planned with that rule and
+   * the contingency really is all there; null otherwise (shared out over the gates, or part of it at the end).
+   */
+  heldBefore: string | null;
   /** Working days carried at the very end of the project. */
   tailDays: number;
   /** The days the end-of-project buffer occupies; null when there is none. */
@@ -35,6 +43,8 @@ export function bufferView(input: {
   preparationBasis?: boolean;
   bufferBefore: Readonly<Record<string, number>>;
   tailBuffer: number;
+  /** The gate the project holds its whole contingency in front of, when it is planned with that rule; else null. */
+  heldBeforeId?: string | null;
   gateName: (id: string) => string;
   lastActivityFinish: Day | null;
   projectedFinish: Day | null;
@@ -47,11 +57,17 @@ export function bufferView(input: {
   const totalDays = beforeGates.reduce((n, g) => n + g.days, 0) + tail;
   if (totalDays === 0) return null;
   const hasTail = tail > 0 && !!input.lastActivityFinish && !!input.projectedFinish;
+  // Said only when it is true of THESE numbers: a baseline frozen under the older rule has its contingency in front of
+  // other gates, whatever the project's setting says now.
+  const held = input.heldBeforeId ?? null;
+  const allHeld =
+    held !== null && tail === 0 && beforeGates.length === 1 && (input.bufferBefore[held] ?? 0) > 0;
   return {
     pct: input.pct,
     of: input.preparationBasis ? "preparation path" : "critical path",
     totalDays,
     beforeGates,
+    heldBefore: allHeld ? beforeGates[0].name : null,
     tailDays: tail,
     tailStart: hasTail
       ? nextWorkingDay(input.calendar, addCalendarDays(input.lastActivityFinish!, 1))
@@ -66,6 +82,13 @@ export function bufferView(input: {
 export function bufferText(b: BufferView | null, L: L = ENGLISH): string {
   if (!b) return L("No contingency buffer.");
   const days = (n: number) => countOf(L, n, "working day");
+  if (b.heldBefore)
+    return L("{total} of contingency ({pct}% of the {of}), all of it before {name}.", {
+      total: days(b.totalDays),
+      pct: b.pct,
+      of: L(b.of),
+      name: b.heldBefore,
+    });
   const parts: string[] = [];
   const before = b.beforeGates.reduce((n, g) => n + g.days, 0);
   if (before > 0)

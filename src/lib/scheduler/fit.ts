@@ -13,7 +13,11 @@ import {
  * 2. Contingency B = ceil(L x bufferPct / 100) working days, placed as lead-in BEFORE the
  *    approval gates in proportion to how much work leads up to each, so it sits ahead of the
  *    key milestones rather than being tacked on at the end. A plan with no gates carries the
- *    whole buffer at the end.
+ *    whole buffer at the end. EXCEPT a project with a fixed date that is planned with "contingency
+ *    before Go-Live Approval" (its gate is marked `holdsContingency`; every project made since that
+ *    rule): the whole of B is one reserve in front of Go-Live Approval and of the work done just
+ *    before the event, because the date that cannot move is the event. What the preparation needs,
+ *    has and spares does not depend on which rule places it (`contingencyNumbers`).
  * 3. Schedule again with that buffer. "Required" is the critical path plus the buffer: the length of
  *    THAT schedule, plus any part of the buffer that sat in float (a gate off the critical chain) and
  *    is therefore carried at the end. It fits when required <= the working days between the start and
@@ -323,9 +327,18 @@ export function fitToWindow(input: FitInput): FitResult {
     .map(({ a, order }) => ({ id: a.id, order, at: base.byId[a.id].startIndex }))
     .sort((x, y) => x.at - y.at || x.order - y.order);
 
+  // A fixed date planned with "contingency before Go-Live Approval": the whole of it is ONE reserve, recorded on that gate
+  // and held in front of everything the event holds (`SchedActivity.holdsContingency`). No other gate has a lead-in: the
+  // early gates are as early as the work allows. Only for a plan the event really holds (`pinned`); a plan with no fixed
+  // date keeps the rule below, whatever its gate is marked with.
+  const reserveGate =
+    pinned && !input.noPreparationCount
+      ? input.activities.find((a) => a.holdsContingency && a.isGate && !childIds.has(a.id))
+      : undefined;
   const bufferBefore: Record<string, number> = {};
   if (total > 0) {
-    if (gates.length > 0) {
+    if (reserveGate) bufferBefore[reserveGate.id] = total;
+    else if (gates.length > 0) {
       let prev = 0;
       const weights = gates.map((g) => {
         const w = Math.max(0, g.at - prev);
@@ -354,6 +367,14 @@ export function fitToWindow(input: FitInput): FitResult {
   // so contingency is never silently absorbed by float.
   const grown = Math.max(0, schedule.finishIndex - criticalPathDays);
   const tailBuffer = Math.max(0, total - grown);
+  // A reserve gives way to the event: only what the event leaves room for is held in front of Go-Live Approval, and that
+  // is what is recorded. The part that does not fit did not lengthen the schedule, so the line above already carries it at
+  // the end (the finish "with the whole contingency" is that much later, exactly as under the older rule).
+  if (reserveGate && schedule.reserve) {
+    const held = schedule.reserve.held;
+    if (held > 0) bufferBefore[reserveGate.id] = held;
+    else delete bufferBefore[reserveGate.id];
+  }
   const axis = new WorkAxis(input.calendar, input.startDay);
   const requiredDays = schedule.finishIndex + tailBuffer;
   const windowDays = axis.countThrough(input.finishDay);
