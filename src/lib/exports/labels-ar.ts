@@ -486,6 +486,120 @@ export const LABELS_AR: Record<string, string> = {
   Small: "صغير",
   Large: "كبير",
   Enterprise: "على مستوى المؤسسة",
+  // ---- sentences written by services and rules, said again on Arabic screens (src/lib/screen-text.ts)
+  "Reduce contingency to fit": "تقليص احتياطي الطوارئ ليتسع الوقت",
+  "Keep the plan and the date, and set aside only as much contingency as the time you have allows.":
+    "أبقِ الخطة والتاريخ كما هما، وخصّص من احتياطي الطوارئ بقدر ما يسمح به الوقت المتاح فقط.",
+  "Less room for delay: the preparation is in time, but a slip in it will reach the event's first day sooner.":
+    "هامش التأخير أقل: التحضير في موعده، لكن أي انزلاق فيه سيبلغ اليوم الأول للفعالية أسرع.",
+  "Start earlier": "البدء أبكر",
+  "Begin work earlier than the earliest start you gave, so the preparation has the time it needs.":
+    "ابدأ العمل قبل أبكر بداية حددتها، ليحصل التحضير على الوقت الذي يحتاجه.",
+  "Only possible if the team, the budget and the approvals really are available earlier. Confirm this before applying.":
+    "ممكن فقط إذا كان الفريق والميزانية والموافقات متاحة فعلاً في وقت أبكر. تأكد من ذلك قبل التطبيق.",
+  "Extend the finish date": "تمديد تاريخ النهاية",
+  "Keep the scope and the plan as they are and move the finish date to when the schedule actually finishes.":
+    "أبقِ النطاق والخطة كما هما وانقل تاريخ النهاية إلى الموعد الذي ينتهي فيه الجدول فعلاً.",
+  "The project ends later than requested. Check that the later date still works for the business.":
+    "ينتهي المشروع بعد الموعد المطلوب. تحقق من أن التاريخ اللاحق ما زال مناسباً للعمل.",
+  "Increase parallelization": "زيادة تنفيذ الأعمال بالتوازي",
+  "Let selected tasks on the critical path start while the task before them is half done, instead of waiting for it to finish.":
+    "دع مهام مختارة على المسار الحرج تبدأ والمهمة التي قبلها في منتصفها، بدلاً من انتظار انتهائها.",
+  "Overlapping work needs the team to start before the earlier task is complete. Check the tasks really can overlap; rework risk goes up.":
+    "تداخل الأعمال يتطلب أن يبدأ الفريق قبل اكتمال المهمة السابقة. تحقق من أن المهام تقبل التداخل فعلاً؛ خطر إعادة العمل يرتفع.",
+  "Reduce scope": "تقليص النطاق",
+  "Leave out selected critical-path work that is not a standard PMBOK item, to be done later or not at all.":
+    "استبعد أعمالاً مختارة على المسار الحرج ليست من بنود PMBOK القياسية، لتُنفَّذ لاحقاً أو لا تُنفَّذ.",
+  "Removes deliverables from this project. Agree the cut with the sponsor before applying; the activities are deleted from the plan.":
+    "يحذف مخرجات من هذا المشروع. اتفق على الحذف مع الراعي قبل التطبيق؛ تُحذف الأنشطة من الخطة.",
+  "Add resources": "إضافة موارد",
+  "Shorten selected critical-path tasks by putting more people on them.":
+    "قصّر مهام مختارة على المسار الحرج بتخصيص عدد أكبر من الأشخاص لها.",
+  "More people cost more and add coordination overhead; shorter tasks rarely scale perfectly. Check the budget and availability.":
+    "زيادة الأشخاص تزيد التكلفة وعبء التنسيق؛ وتقصير المهام قلّما يتناسب تماماً مع عدد الأشخاص. تحقق من الميزانية والتوافر.",
+  "Remove the buffer": "إزالة الاحتياطي",
+  "Drop the contingency time that is built into the schedule before the approval gates.":
+    "أزل وقت الطوارئ المدرج في الجدول قبل بوابات الاعتماد.",
+  "There is no contingency left: any delay moves the finish date. This is the riskiest way to make the date.":
+    "لا يبقى أي احتياطي: أي تأخير يحرّك تاريخ النهاية. هذه أخطر طريقة لبلوغ التاريخ.",
+  "Move the event later": "تأخير الفعالية",
+  "Everything fixed to the event date (venue, speakers, bookings, invitations) has to move with it.":
+    "كل ما هو مرتبط بتاريخ الفعالية (الموقع، المتحدثون، الحجوزات، الدعوات) يجب أن ينتقل معه.",
+  "Set the earliest start and the event dates in the timeline step first.":
+    "حدّد أولاً أبكر بداية وتواريخ الفعالية في خطوة الجدول الزمني العام.",
+  "The plan has no activities yet. Generate the work breakdown first.":
+    "لا توجد أنشطة في الخطة بعد. ولّد هيكل العمل أولاً.",
+  "The organization has no working calendar.": "ليس للمؤسسة تقويم عمل.",
+  "The plan cannot be scheduled": "تعذّرت جدولة الخطة",
+  "100% complete, so the status is Done.": "نسبة الإنجاز 100%، فالحالة «مكتمل».",
+  "Done work is 100% complete.": "العمل المكتمل نسبة إنجازه 100%.",
+  "Work has been done, so the status is In progress.": "أُنجز عمل، فالحالة «قيد التنفيذ».",
+  "Choose a status.": "اختر حالة.",
+  "Percent complete must be a whole number from 0 to 100.":
+    "نسبة الإنجاز يجب أن تكون عدداً صحيحاً من 0 إلى 100.",
+  "A milestone or gate is either done (100%) or not (0%).":
+    "المعلم أو البوابة إما مكتمل (100%) أو غير مكتمل (0%).",
+  "A milestone or gate is either done or not started.": "المعلم أو البوابة إما مكتمل أو لم يبدأ.",
+  "The finish cannot be before the start.": "لا يمكن أن تسبق النهاية البداية.",
+  "Change control starts once the project has a baseline. Until then, edit the plan in the wizard.":
+    "يبدأ ضبط التغييرات بعد أن يكون للمشروع خط أساس. حتى ذلك الحين عدّل الخطة في المعالج.",
+  "Only people who can edit the project can raise a change request.":
+    "لا يرفع طلب تغيير إلا من يستطيع تعديل المشروع.",
+  "Only the project sponsor or an Org Admin can decide a change request.":
+    "لا يبتّ في طلب التغيير إلا راعي المشروع أو مسؤول المؤسسة.",
+  "You raised this request, so someone else has to approve it.":
+    "أنت من رفع هذا الطلب، فيجب أن يعتمده شخص آخر.",
+  "Needs a refresh by the person who raised it.": "يحتاج إلى تحديث ممن رفعه.",
+  "workstream does not exist": "مسار العمل غير موجود",
+  "parent does not exist": "النشاط الأب غير موجود",
+  "parent is in a different workstream": "النشاط الأب في مسار عمل آخر",
+  "parent chain loops": "سلسلة الأنشطة الأب تدور على نفسها",
+  "durations must satisfy optimistic <= most likely <= pessimistic":
+    "يجب أن تحقق المدد: المتفائلة <= الأرجح <= المتشائمة",
+  "a milestone must have zero duration": "يجب أن تكون مدة المعلم صفراً",
+  "an approval gate must be a milestone": "يجب أن تكون بوابة الاعتماد معلماً",
+  "a task needs a duration above zero (or mark it as a milestone)":
+    "المهمة تحتاج إلى مدة أكبر من صفر (أو اجعلها معلماً)",
+  "summary activity has its own dependencies; its dates come from its children":
+    "للنشاط التجميعي اعتماديات خاصة به؛ وتواريخه تأتي من أنشطته الفرعية",
+  "depends on itself": "يعتمد على نفسه",
+  "predecessor does not exist": "النشاط السابق غير موجود",
+  "duplicate dependency": "اعتمادية مكررة",
+  "no suggested owner role": "لا يوجد دور مالك مقترح",
+  "The plan needs {needed} working days but the window has {window}: it would finish on {finish}, {late} after {requested}.":
+    "تحتاج الخطة إلى {needed} من أيام العمل، والمتاح {window}: ستنتهي في {finish}، أي بعد {requested} بمقدار {late}.",
+  "{count} with negative float: they cannot be finished in time for the event.":
+    "{count} بفائض سالب: لا يمكن إنجازها في الوقت المناسب للفعالية.",
+  "{count} with negative float: they cannot be finished by the requested finish date.":
+    "{count} بفائض سالب: لا يمكن إنجازها قبل تاريخ النهاية المطلوب.",
+  '"{name}" slipped {days}, from {before} to {after}.':
+    'تأخر "{name}" بمقدار {days}، من {before} إلى {after}.',
+  "The requested start is not a working day, so work begins on {day}.":
+    "البداية المطلوبة ليست يوم عمل، لذلك يبدأ العمل في {day}.",
+  '"{name}" cannot start on {asked}: it follows "{pred}" ({link}), so the earliest start is {earliest}. Change or remove that link to start earlier.':
+    'لا يمكن أن يبدأ "{name}" في {asked}: فهو يتبع "{pred}" ({link})، وأبكر بداية له هي {earliest}. غيّر ذلك الرابط أو احذفه ليبدأ أبكر.',
+  '"{name}" cannot start on {asked}: the earliest start is {earliest}.':
+    'لا يمكن أن يبدأ "{name}" في {asked}: أبكر بداية له هي {earliest}.',
+  'Start "{name}" when "{pred}" is half done ({half} of {all} days)':
+    'بدء "{name}" عندما يبلغ "{pred}" منتصفه ({half} من {all} من الأيام)',
+  'Defer "{name}" ({days})': 'تأجيل "{name}" ({days})',
+  'Shorten "{name}" from {from} to {to} days': 'تقصير "{name}" من {from} إلى {to} من الأيام',
+  "Start on {day} ({n} calendar days before the earliest start)":
+    "البدء في {day} (قبل أبكر بداية بـ {n} من الأيام التقويمية)",
+  "Reduce the buffer from {from}% to {to}% ({a} to {b} working days)":
+    "تقليص الاحتياطي من {from}% إلى {to}% (من {a} إلى {b} من أيام العمل)",
+  "Move the finish date to {day}": "نقل تاريخ النهاية إلى {day}",
+  "Remove the {pct}% buffer ({days})": "إزالة الاحتياطي البالغ {pct}% ({days})",
+  "Move the event to {start} - {finish} ({n} calendar days later)":
+    "نقل الفعالية إلى {start} - {finish} (بعد {n} من الأيام التقويمية)",
+  "Keep the plan as it is and move the event to the earliest date that fits: {start} - {finish}, {n} calendar days later.":
+    "أبقِ الخطة كما هي وانقل الفعالية إلى أبكر تاريخ مناسب: {start} - {finish}، أي بعد {n} من الأيام التقويمية.",
+  "Float: {n} working days": "الفائض: {n} من أيام العمل",
+  "Includes {n} buffer days before it": "يشمل {n} من أيام الاحتياطي قبله",
+  "Required PMBOK item is missing ({key})": "بند PMBOK إلزامي ناقص ({key})",
+  "Assigned to {name}": "مُسنَد إلى {name}",
+  "Starts no earlier than {date}": "لا يبدأ قبل {date}",
+  "Baseline finish {date}": "نهاية خط الأساس {date}",
 };
 
 /** The Gregorian months in Arabic (the Gantt snapshot of the PDF names them); the years stay in Western digits. */

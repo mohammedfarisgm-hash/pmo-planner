@@ -96,8 +96,8 @@ export function ProjectGantt({ projectId, view }: { projectId: string; view: Tra
   const [error, setError] = useState<string | null>(null);
 
   const rows = useMemo(
-    () => buildGanttRows(view.rows, view.workstreams, { canEdit: view.canEdit }),
-    [view.rows, view.workstreams, view.canEdit]
+    () => buildGanttRows(view.rows, view.workstreams, { canEdit: view.canEdit }, L),
+    [view.rows, view.workstreams, view.canEdit, L]
   );
   const byId = useMemo(() => new Map(view.rows.map((r) => [r.id, r])), [view.rows]);
   const sel = selected ? byId.get(selected) : undefined;

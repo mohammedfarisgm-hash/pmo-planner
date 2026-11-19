@@ -17,6 +17,7 @@ import { COMM_FREQUENCIES } from "@/lib/comms/model";
 import { ATTITUDE_LABELS, QUADRANT_LABELS } from "@/lib/stakeholders/model";
 import { PROJECT_STATUS_LABELS } from "@/lib/labels";
 import { BLOCKER_SENTENCES } from "@/lib/exports/model";
+import { FIXED_SENTENCES, PLAN_ISSUE_REASONS, TEMPLATES } from "@/lib/screen-text";
 import { RAG_WORD } from "@/lib/exports/status-facts";
 import { DECISION_KIND_WORD } from "@/lib/exports/pptx/status-deck";
 import { FIELD_TEXT } from "@/lib/change/governance";
@@ -51,6 +52,7 @@ describe("the Arabic dictionary and what the writers ask for", () => {
     "src/lib/exports/model.ts",
     "src/lib/exports/change-lines.ts",
     "src/lib/baseline/readiness-text.ts",
+    "src/lib/progress/gantt-rows.ts",
   ];
   // Every plain string passed to the labeller: L("..."), also over several lines.
   const asked = new Set<string>();
@@ -146,6 +148,10 @@ describe("the Arabic dictionary and what the writers ask for", () => {
     'Remove stakeholder "{name}"',
     ...PROJECT_TYPES.map((t) => t.charAt(0) + t.slice(1).toLowerCase().replace(/_/g, " ")),
     ...Object.values(PROJECT_SCALE_LABELS),
+    // sentences written by services and rules, said again on Arabic screens (src/lib/screen-text.ts)
+    ...FIXED_SENTENCES,
+    ...PLAN_ISSUE_REASONS,
+    ...Object.values(TEMPLATES),
   ]);
 
   it("has an Arabic text for everything a writer asks for, and for every word of the code's own tables", () => {

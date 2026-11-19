@@ -2,6 +2,7 @@ import { AlertTriangle, Info } from "lucide-react";
 import { useLocale, useTranslations } from "next-intl";
 import { useLabeller } from "@/i18n/labeller";
 import { countOf, type L } from "@/lib/exports/lang";
+import { screenText } from "@/lib/screen-text";
 import type { ScheduleChange, ScheduleConflict } from "@/lib/scheduler";
 import { fmtDay } from "./format";
 
@@ -12,6 +13,7 @@ const shift = (n: number | null, L: L) =>
 /** Conflicts: what the change breaks or puts at risk. Errors say "Problem", warnings "Heads-up". */
 export function ConflictList({ conflicts }: { conflicts: readonly ScheduleConflict[] }) {
   const t = useTranslations("tracking.changeList");
+  const L = useLabeller();
   if (conflicts.length === 0) return null;
   return (
     <ul className="space-y-1" aria-label={t("conflicts")}>
@@ -33,7 +35,7 @@ export function ConflictList({ conflicts }: { conflicts: readonly ScheduleConfli
           )}
           <span>
             <strong>{c.severity === "error" ? t("problem") : t("headsUp")} </strong>
-            {c.message}
+            {screenText(c.message, L)}
           </span>
         </li>
       ))}

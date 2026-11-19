@@ -3,6 +3,8 @@
 import { useRouter } from "next/navigation";
 import { memo, useCallback, useEffect, useMemo, useRef, useState, useTransition } from "react";
 import { useTranslations } from "next-intl";
+import { useLabeller } from "@/i18n/labeller";
+import { screenText } from "@/lib/screen-text";
 import {
   DndContext,
   KeyboardSensor,
@@ -535,6 +537,7 @@ export function WbsEditor({
   const t = useTranslations("wizard.wbs");
   const tc = useTranslations("wizard.common");
   const rowText = useRowText();
+  const L = useLabeller();
   const [plan, setPlan] = useState<Plan>(initialPlan);
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
   const [opError, setOpError] = useState<string | null>(null);
@@ -554,9 +557,10 @@ export function WbsEditor({
   const byActivity = useMemo(() => {
     const m = new Map<string, string[]>();
     for (const i of errors)
-      if (i.activityId) m.set(i.activityId, [...(m.get(i.activityId) ?? []), i.message]);
+      if (i.activityId)
+        m.set(i.activityId, [...(m.get(i.activityId) ?? []), screenText(i.message, L)]);
     return m;
-  }, [errors]);
+  }, [errors, L]);
   const globalErrors = errors.filter((i) => !i.activityId);
   const stats = useMemo(() => planStats(plan), [plan]);
   // Which rows are summaries and how deep each one is, worked out ONCE per change of the plan (it was per row, per render).
@@ -782,7 +786,7 @@ export function WbsEditor({
               >
                 <div className="font-medium">{t("fixThese", { n: errors.length })}</div>
                 {globalErrors.map((i) => (
-                  <div key={i.message}>{i.message}</div>
+                  <div key={i.message}>{screenText(i.message, L)}</div>
                 ))}
                 {globalErrors.length === 0 && <div>{t("seeHighlighted")}</div>}
               </div>

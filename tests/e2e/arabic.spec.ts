@@ -534,3 +534,94 @@ test.describe("the workspace, templates and admin in Arabic", () => {
       await expect(page.getByTestId("calendar").first()).toContainText("الجمعة");
     });
 });
+
+/**
+ * Slice 7e: sentences that services and rules write (feasibility options, their changes and risk notes, the event-at-risk
+ * line, schedule conflicts) are said in Arabic on the screen. A plan whose event is far too soon shows all of them on
+ * Step 6.
+ */
+test.describe("sentences written by the server, in Arabic", () => {
+  const lateName = `E2E Arabic late ${tag}`;
+  let lateId = "";
+  // English that the scheduler and the option builder write; none of it may be left (activity names are quoted).
+  const SERVER_ENGLISH =
+    /Move the event later|Start earlier|Reduce scope|Add resources|Increase parallelization|Remove the buffer|Reduce contingency|Extend the finish|negative float|cannot be finished|Event at risk|working days?\b|Defer "|Shorten "|Start "|Start on |Keep the plan|Only possible|Removes deliverables|More people|Everything fixed/;
+
+  test.beforeAll(async () => {
+    const admin = await prisma.user.findUniqueOrThrow({ where: { email: "admin@demo.test" } });
+    const p = await prisma.project.create({
+      data: {
+        organizationId: admin.organizationId!,
+        ownerId: userId,
+        name: lateName,
+        description: "A two-day company conference for 300 employees.",
+        type: "EVENT_CONFERENCE",
+        scale: "MEDIUM",
+        status: "PLANNING",
+        wizardStep: 6,
+        startDate: new Date("2027-04-18T00:00:00Z"),
+        // Two weeks of preparation for a plan that needs months: the event is at risk.
+        eventStartDate: new Date("2027-05-04T00:00:00Z"),
+        eventFinishDate: new Date("2027-05-05T00:00:00Z"),
+        eventFlexible: true,
+      },
+    });
+    lateId = p.id;
+    await prisma.projectMember.create({ data: { projectId: lateId, userId, role: "OWNER" } });
+    await seedPlan(prisma, lateId, { eventFlags: true });
+    await prisma.user.update({ where: { id: userId }, data: { locale: "ar" } });
+  });
+
+  test.afterAll(async () => {
+    await prisma.project.deleteMany({ where: { id: lateId } });
+  });
+
+  test("Step 6 of a plan that cannot be ready: the warning, every option and its changes are Arabic", async ({
+    page,
+  }) => {
+    test.setTimeout(120_000);
+    await page
+      .context()
+      .addCookies([{ name: "pmo_locale", value: "ar", domain: "localhost", path: "/" }]);
+    await page.addInitScript(() => localStorage.setItem("theme", "light"));
+    await page.goto("/login");
+    await hydrated(page.getByLabel("البريد الإلكتروني"));
+    await page.getByLabel("البريد الإلكتروني").fill(email);
+    await page.getByLabel("كلمة المرور").fill(PASSWORD);
+    await page.getByRole("button", { name: "تسجيل الدخول" }).click();
+    await page.waitForURL("**/dashboard");
+
+    await page.goto(`/projects/${lateId}/wizard/6`);
+    const warning = page.getByTestId("feasibility-warning");
+    await expect(warning).toBeVisible();
+    await expect(page.getByTestId("event-at-risk")).toContainText("الفعالية معرّضة للخطر");
+    await expect(warning.getByRole("heading", { level: 2 })).toHaveText(
+      "هذه الخطة لن تكون جاهزة في وقت الفعالية"
+    );
+    // The event may move (the project says its date is flexible): that option is offered, in Arabic, with its figures.
+    const move = page.getByTestId("option-extend");
+    await expect(move.getByRole("heading")).toHaveText("تأخير الفعالية");
+    await expect(move).toContainText(
+      /أبقِ الخطة كما هي وانقل الفعالية إلى أبكر تاريخ مناسب: 2027-\d\d-\d\d - 2027-\d\d-\d\d/
+    );
+    await expect(move).toContainText("الخطر: كل ما هو مرتبط بتاريخ الفعالية");
+    const options = page.locator('[data-testid^="option-"]:not([data-testid$="-preview"])');
+    expect(await options.count()).toBeGreaterThanOrEqual(3);
+    const text = await warning.innerText();
+    expect(text.match(SERVER_ENGLISH)?.[0] ?? null).toBeNull();
+    expect(text).not.toMatch(ARABIC_INDIC);
+    // A change an option proposes names the work as the plan wrote it, inside an Arabic sentence.
+    await expect(page.getByTestId("option-defer")).toContainText(/تأجيل "/);
+    const conflicts = page.getByTestId("conflicts");
+    if (await conflicts.count()) {
+      const said = await conflicts.innerText();
+      expect(said.match(SERVER_ENGLISH)?.[0] ?? null).toBeNull();
+      expect(said).toMatch(/[؀-ۿ]/);
+    }
+    await themeSettled(page);
+    const r = await new AxeBuilder({ page })
+      .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"])
+      .analyze();
+    expect(r.violations.map((v) => `${v.id}: ${v.nodes[0]?.html.slice(0, 100)}`)).toEqual([]);
+  });
+});

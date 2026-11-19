@@ -4,6 +4,7 @@ import { useLabeller } from "@/i18n/labeller";
 import { countOf, type L } from "@/lib/exports/lang";
 import { changeLine } from "@/lib/exports/change-lines";
 import { blockerText } from "@/lib/baseline/readiness-text";
+import { screenText } from "@/lib/screen-text";
 import type { ChangeImpact } from "@/lib/change/impact";
 import { fmtDay } from "@/components/tracking/format";
 import { targetText } from "@/lib/progress/feasibility-text";
@@ -225,7 +226,7 @@ export function ImpactView({ impact }: { impact: ChangeImpact }) {
           aria-label={tr("warnings")}
         >
           {impact.conflicts.map((c, i) => (
-            <li key={i}>{c.message}</li>
+            <li key={i}>{screenText(c.message, L)}</li>
           ))}
         </ul>
       )}

@@ -1,5 +1,6 @@
 import type { GanttRow } from "@/components/gantt/gantt-chart";
 import type { TrackedRow, WorkstreamProgress } from "./view-types";
+import { ENGLISH, comma, type L } from "@/lib/exports/lang";
 
 /**
  * Turns the tracking view into the Gantt's rows: workstreams, then their activities with parents before
@@ -8,7 +9,9 @@ import type { TrackedRow, WorkstreamProgress } from "./view-types";
 export function buildGanttRows(
   rows: readonly TrackedRow[],
   workstreams: readonly WorkstreamProgress[],
-  opts: { canEdit: boolean }
+  opts: { canEdit: boolean },
+  /** The language of the tooltip's words (English when left out). */
+  L: L = ENGLISH
 ): GanttRow[] {
   const out: GanttRow[] = [];
   const kids = new Map<string | null, TrackedRow[]>();
@@ -24,11 +27,14 @@ export function buildGanttRows(
     if (!start || !end) return; // not scheduled yet: nothing to draw
     const point = r.kind === "milestone" || r.kind === "gate";
     const detail = [
-      `${statusText(r.status)}${r.isLeaf && !point ? `, ${r.percentComplete}% complete` : ""}`,
-      r.assigneeName ? `Assigned to ${r.assigneeName}` : null,
-      r.startNoEarlierThan ? `Starts no earlier than ${r.startNoEarlierThan}` : null,
+      L(statusText(r.status)) +
+        (r.isLeaf && !point ? comma(L) + L("{n}% complete", { n: r.percentComplete }) : ""),
+      r.assigneeName ? L("Assigned to {name}", { name: r.assigneeName }) : null,
+      r.startNoEarlierThan
+        ? L("Starts no earlier than {date}", { date: r.startNoEarlierThan })
+        : null,
       r.baselineFinish && r.plannedFinish && r.plannedFinish !== r.baselineFinish
-        ? `Baseline finish ${r.baselineFinish}`
+        ? L("Baseline finish {date}", { date: r.baselineFinish })
         : null,
     ]
       .filter(Boolean)

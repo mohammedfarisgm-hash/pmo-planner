@@ -1,5 +1,8 @@
 import { notFound } from "next/navigation";
-import { getTranslations } from "next-intl/server";
+import { getLocale, getTranslations } from "next-intl/server";
+import { localeOfTag } from "@/i18n/config";
+import { labeller } from "@/lib/exports/lang";
+import { screenText } from "@/lib/screen-text";
 import { requireActor } from "@/lib/auth/session";
 import { ForbiddenError } from "@/lib/auth/permissions";
 import { loadTracking } from "@/server/tracking";
@@ -14,7 +17,11 @@ export default async function GanttPage({ params }: { params: Promise<{ projectI
   if (!view.ready) {
     const t = await getTranslations("workspace");
     return (
-      <p className="text-muted-foreground text-sm">{view.notReadyReason ?? t("noSchedule")}</p>
+      <p className="text-muted-foreground text-sm">
+        {view.notReadyReason
+          ? screenText(view.notReadyReason, labeller(localeOfTag(await getLocale())))
+          : t("noSchedule")}
+      </p>
     );
   }
   return <ProjectGantt projectId={projectId} view={view} />;

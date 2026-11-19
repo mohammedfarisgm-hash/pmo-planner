@@ -335,7 +335,11 @@ export function reduceContingencyChange(input: FitInput, fit: FitResult): Option
   return null;
 }
 
-const TEXT: Record<OptionKind, { title: string; description: string; riskNote: string }> = {
+/** The words of each kind of option (exported for the test that keeps their Arabic in step). */
+export const OPTION_TEXT: Record<
+  OptionKind,
+  { title: string; description: string; riskNote: string }
+> = {
   reduce_contingency: {
     title: "Reduce contingency to fit",
     description:
@@ -394,7 +398,7 @@ function make(
 ): FeasibilityOption | null {
   if (changes.length === 0) return null;
   const preview = previewOf(fit, input, changes);
-  return { id, ...TEXT[id], changes, preview, resolves: preview.fits };
+  return { id, ...OPTION_TEXT[id], changes, preview, resolves: preview.fits };
 }
 
 /** Builds one option from an explicit list of changes (used to preview a user's or an AI's selection). */

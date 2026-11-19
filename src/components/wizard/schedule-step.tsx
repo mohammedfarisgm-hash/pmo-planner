@@ -6,6 +6,7 @@ import { useMemo, useState, useTransition } from "react";
 import { useLocale, useTranslations } from "next-intl";
 import { useLabeller } from "@/i18n/labeller";
 import { countOf } from "@/lib/exports/lang";
+import { screenText, screenTextParts } from "@/lib/screen-text";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { GanttChart, GANTT_COLORS, type GanttZoom } from "@/components/gantt/gantt-chart";
@@ -180,7 +181,7 @@ export function ScheduleStep({
       if (!r.ok || !r.data) return setError(r.error ?? t("couldNotApply"));
       setView(r.data.view);
       setPicked({});
-      setNotice(t("applied", { title: o.title }));
+      setNotice(t("applied", { title: screenText(o.title, L) }));
     });
 
   const setApprover = (gateId: string, stakeholderId: string) =>
@@ -203,6 +204,11 @@ export function ScheduleStep({
     });
 
   const names = useMemo(() => new Map(view.rows.map((r) => [r.id, r])), [view.rows]);
+  // The chart's tooltip line is written by the server in English: say it in the reader's language.
+  const chartRows = useMemo(
+    () => view.rows.map((r) => (r.detail ? { ...r, detail: screenTextParts(r.detail, L) } : r)),
+    [view.rows, L]
+  );
 
   if (!view.ready)
     return (
@@ -210,7 +216,7 @@ export function ScheduleStep({
         <div className="max-w-xl space-y-4">
           <h2 className="text-xl font-semibold">{t("notReady")}</h2>
           <p role="status" data-testid="schedule-not-ready">
-            {view.notReadyReason}
+            {screenText(view.notReadyReason ?? "", L)}
           </p>
           <div className="flex gap-3">
             <Button nativeButton={false} render={<Link href={`/projects/${projectId}/wizard/5`} />}>
@@ -425,12 +431,12 @@ export function ScheduleStep({
                     className="space-y-2 rounded-md border bg-white p-3 text-slate-900 dark:bg-slate-900 dark:text-slate-100"
                   >
                     <div className="flex flex-wrap items-center gap-2">
-                      <h3 className="font-semibold">{o.title}</h3>
+                      <h3 className="font-semibold">{screenText(o.title, L)}</h3>
                       <Badge variant={o.resolves ? "secondary" : "outline"}>
                         {o.resolves ? t("resolves") : t("partly")}
                       </Badge>
                     </div>
-                    <p className="text-sm">{o.description}</p>
+                    <p className="text-sm">{screenText(o.description, L)}</p>
                     <p className="text-sm font-medium" data-testid={`option-${o.id}-preview`}>
                       {previewText(o, !!view.event, words)}
                     </p>
@@ -444,18 +450,18 @@ export function ScheduleStep({
                                 className="mt-1"
                                 checked={keys.includes(c.key)}
                                 onChange={() => toggleKey(o, c.key)}
-                                aria-label={c.label}
+                                aria-label={screenText(c.label, L)}
                               />
                             ) : (
                               <span aria-hidden>-</span>
                             )}
-                            <span>{c.label}</span>
+                            <span>{screenText(c.label, L)}</span>
                           </li>
                         ))}
                       </ul>
                     )}
                     <p className="text-sm text-amber-800 dark:text-amber-300">
-                      {t("risk", { note: o.riskNote })}
+                      {t("risk", { note: screenText(o.riskNote, L) })}
                     </p>
                     {canEdit && (
                       <div className="flex items-center gap-2">
@@ -522,7 +528,9 @@ export function ScheduleStep({
                       : "text-amber-700 dark:text-amber-400"
                   }
                 >
-                  {t(c.severity === "error" ? "problem" : "note", { message: c.message })}
+                  {t(c.severity === "error" ? "problem" : "note", {
+                    message: screenText(c.message, L),
+                  })}
                 </li>
               ))}
             </ul>
@@ -601,7 +609,7 @@ export function ScheduleStep({
               </li>
             ))}
           </ul>
-          <GanttChart rows={view.rows} zoom={zoom} eventDays={view.eventDays} />
+          <GanttChart rows={chartRows} zoom={zoom} eventDays={view.eventDays} />
           <p className="text-muted-foreground text-xs">
             {t("chartNote", {
               critical: view.criticalCount,

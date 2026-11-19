@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { buildGanttRows } from "@/lib/progress/gantt-rows";
 import { toGanttTasks, dateToDay, dayToDate } from "@/components/gantt/gantt-chart";
 import type { TrackedRow } from "@/lib/progress/view-types";
+import { labeller } from "@/lib/exports/lang";
 
 const row = (id: string, over: Partial<TrackedRow> = {}): TrackedRow => ({
   id,
@@ -124,5 +125,31 @@ describe("toGanttTasks with baseline, actual and today", () => {
     const noon = dayToDate("2027-03-10");
     noon.setHours(13);
     expect(dateToDay(noon)).toBe("2027-03-11");
+  });
+});
+
+describe("the tooltip line of a row", () => {
+  const list = [
+    row("a", {
+      status: "IN_PROGRESS",
+      percentComplete: 40,
+      assigneeName: "Priya Manager",
+      startNoEarlierThan: "2027-03-08",
+    }),
+  ];
+  const detailOf = (rows: ReturnType<typeof buildGanttRows>) =>
+    rows.find((r) => r.id === "a")?.detail ?? "";
+
+  it("English is the line it has always been", () => {
+    expect(detailOf(buildGanttRows(list, ws, { canEdit: true }))).toBe(
+      "In progress, 40% complete. Assigned to Priya Manager. Starts no earlier than 2027-03-08. Baseline finish 2027-03-08"
+    );
+  });
+
+  it("with the Arabic labeller the words are Arabic and the figures, dates and name are the same", () => {
+    const arabic = detailOf(buildGanttRows(list, ws, { canEdit: true }, labeller("ar")));
+    expect(arabic).toMatch(/[؀-ۿ]/);
+    for (const kept of ["40%", "Priya Manager", "2027-03-08"]) expect(arabic).toContain(kept);
+    expect(arabic.replace("Priya Manager", "")).not.toMatch(/[A-Za-z]{3,}/);
   });
 });

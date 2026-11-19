@@ -1,5 +1,8 @@
 import { notFound } from "next/navigation";
-import { getTranslations } from "next-intl/server";
+import { getLocale, getTranslations } from "next-intl/server";
+import { localeOfTag } from "@/i18n/config";
+import { labeller } from "@/lib/exports/lang";
+import { screenText } from "@/lib/screen-text";
 import { requireActor } from "@/lib/auth/session";
 import { ForbiddenError } from "@/lib/auth/permissions";
 import { loadChangeControl } from "@/server/change-control";
@@ -19,6 +22,7 @@ export default async function ChangesPage({ params }: { params: Promise<{ projec
   const t = await getTranslations("changes");
   const tc = await getTranslations("wizard.common");
   const self = view.allowSelfApproval;
+  const L = labeller(localeOfTag(await getLocale()));
   return (
     <div className="space-y-8">
       <header className="space-y-1">
@@ -43,7 +47,7 @@ export default async function ChangesPage({ params }: { params: Promise<{ projec
       ) : (
         view.raiseBlockedReason && (
           <p className="bg-muted rounded-md border p-3 text-sm" data-testid="raise-blocked">
-            {view.raiseBlockedReason}
+            {screenText(view.raiseBlockedReason, L)}
           </p>
         )
       )}

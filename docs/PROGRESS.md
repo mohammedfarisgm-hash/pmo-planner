@@ -1,6 +1,6 @@
 # PMO Planner: Progress Log
 
-> ## RESUME HERE (updated 2026-11-18, after slice 7d (section 1an); Phase 10 slices 1-9 and both export reviews done; every screen is in Arabic (7a-7d); what is still English on an Arabic screen is text written inside services and rules (list in section 1an))
+> ## RESUME HERE (updated 2026-11-19, after slice 7e (section 1ao); Phase 10 slices 1-9 and both export reviews done; every screen is in Arabic (7a-7d) and so are the sentences services and rules write for them (7e); still English on an Arabic screen: what a server action answers with, "saved" messages and generation progress lines (slice 7f))
 >
 > **READ FIRST: Next.js 16.4.3 has two published security advisories (moderate; fixed in 16.4.5).** It is NOT upgraded: that is your decision (decision 23 at the end of this file, with the one command to run). The app does not use the feature they are about.
 >
@@ -21,14 +21,16 @@
 > | review | `e5fde95` | export review: Arabic PDF letters (the library re-shaped hamza forms), the stray glyph before dates, Arabic for every generated sentence, a real sample project, consistency tests, Excel text cells (section 1ak) | 1615 / 472 / 146 (+1 production-build smoke test); log `exports/ci-review.log`, exit 0 |
 > | review 2 | `c14a8c4` | second export review: a gate's approver is its Accountable person, an added Execute Day matches Day 1, redundant links after the timeline step, role profiles, reading-order tests for the Arabic PDF, Gantt month labels, holiday names in MS Project, Arabic count grammar; the CI build is run again after the Next.js upgrade reminder (section 1al) | 1647 / 484 / 146 (+1 production-build smoke test); log `exports/ci-review2.log`, exit 0 |
 > | 7c | `3994de5` | Arabic: the new-project form and the wizard, Steps 1-7 (WBS editor, stakeholder grid, timeline, schedule, RACI, risks, communication plan, milestones and gates), the Gantt wrapper; English dates back to day-before-month; every message of both languages is formatted in a test (section 1am) | 1656 / 484 / 148 (+1 production-build smoke test); log `exports/ci-7c.log`, exit 0 |
-> | 7d | (this commit) | Arabic: the project workspace (dashboard, Gantt, progress, history, changes, exports, team), change requests, the template library, admin; readiness, health and change-impact sentences in Arabic on screens; `themeSettled` for axe (section 1an) | 1665 / 484 / 152 (+1 production-build smoke test); log `exports/ci-7d.log`, exit 0 |
+> | 7d | `144ed51` | Arabic: the project workspace (dashboard, Gantt, progress, history, changes, exports, team), change requests, the template library, admin; readiness, health and change-impact sentences in Arabic on screens; `themeSettled` for axe (section 1an) | 1665 / 484 / 152 (+1 production-build smoke test); log `exports/ci-7d.log`, exit 0 |
+> | 7e | (this commit) | Arabic on screens for the sentences services and rules write: feasibility options and their changes, schedule conflicts, not-ready reasons, progress notes and refusals, change-control reasons, plan validation, Gantt tooltips (`screenText`, section 1ao) | 1679 / 484 / 153 (+1 production-build smoke test); log `exports/ci-7e.log`, exit 0 |
 >
 > **NOT done (in this order of importance):**
-> 1. **Arabic for the text written inside services and rules** (the last part of "the `src/lib` sentences"): schedule conflicts, feasibility options, not-ready reasons, tooltip details, action errors and flash messages, generation progress. The exact list and the two ways to do it are in section 1an. Every SCREEN is converted. Each screen moves onto the lint guard (`eslint.i18n-files.mjs`) when it is converted; how: sections 1ag and 1ah, CLAUDE.md section 31. Roughly 10,000 lines of screens; do it screen group by screen group, each with an Arabic browser check and axe.
+> 1. **Arabic for what a server action answers with** (slice 7f): refusals ("Activity not found", "That person is already on the team", ...), the "saved" texts some pages show after a redirect, and the progress lines of a generation. Every SCREEN is converted (7a-7d) and the sentences rules write for them are too (7e, section 1ao).
 > 2. **Per-workstream buffer** (needs your decision on its meaning; the proposal is in the Phase 10 to-do).
 > 3. **Gantt features** (Today vertical line, weekend/holiday shading, "Show meetings", drag cancel over the list, and a MIRRORED Gantt in Arabic): need our own SVG Gantt (the library has no hooks; its `rtl` mode draws nothing).
 > 4. **Things only you can check:** open the sample export files (`npm run samples:exports`, then `docs/EXPORT-CHECKLIST.md`); run `bash scripts/verify-docker.sh` on a machine with Docker (`docs/DOCKER-VERIFY.md`: never run); run the live provider tests with your own keys (`docs/LIVE-PROVIDER-TESTS.md`); have a native speaker review `messages/ar.json` and `src/lib/exports/labels-ar.ts`.
-> 5. Smaller known limits: an Arabic export mixes languages where text is written by people or built from figures (section 1ai); the Arabic PDF is ~4x slower than the English one; one unexplained flaky test was seen once (section 1ag, "Two CI findings"); password reset and e-mail verification stay deferred (no e-mail provider).
+> 5. **The dark theme flashes light for an instant on a cold load** (the theme script runs just after the first paint; decision 31, your answer: a to-do, not fixed now). Tests wait with `themeSettled`.
+> 6. Smaller known limits: an Arabic export mixes languages where text is written by people or built from figures (section 1ai); the Arabic PDF is ~4x slower than the English one; one unexplained flaky test was seen once (section 1ag, "Two CI findings"); password reset and e-mail verification stay deferred (no e-mail provider).
 >
 > **"Decisions to review"** (what I chose without asking you, with the alternatives) is at the end of this file. Read it first.
 >
@@ -887,3 +889,31 @@ Decisions taken in this slice (continuing the list):
 33. **An Arabic Org Admin is created for the admin screens and deleted afterwards**; that user only opens pages. The shared demo users stay English.
 34. **In a change request the role word of a RACI change stays the lower-case enum value in English** ("becomes accountable_responsible", as before: English must not change) and is a proper word in Arabic. Worth fixing in English too; it is yours to say.
 35. **Brand names and example addresses are not translated** (provider names, an example Azure endpoint): they are constants in the code, not messages.
+
+## Your answers of 19 November 2026 to "Decisions to review"
+
+- **Decisions 16 to 35: approved.**
+- **17:** yes (a gate approver who is not the Accountable person is a baseline blocker).
+- **21:** yes, the contingency of a fixed-date event goes before Go-Live Approval, **for NEW projects only**; existing baselines do not change. It is its own slice (the slice table in the Resume note shows it once it is committed).
+- **23:** yes, upgrade Next.js. It is its own slice (the slice table in the Resume note shows it once it is committed).
+- **31:** the dark-theme flash on a cold load is a to-do, not fixed now (it is in the "NOT done" list of the Resume note).
+
+## 1ao. Phase 10, slice 7e: the sentences services and rules write, in Arabic on screens
+
+- **What it is.** Services and pure rules write their sentences in English and do not know who is reading. `src/lib/screen-text.ts` (new, pure, small enough for the browser) says such a sentence again in the reader's language: a fixed sentence is looked up, a sentence with names or figures is read back by its shape and written again with the same names and figures (`screenText(text, L)`, and `screenTextParts` for a line of several sentences). English, and any sentence whose shape it does not know, comes back exactly as it was, so nothing can be lost by passing text through it. It is the method the exports already use for change-request lines (`changeLine`) and baseline blockers (`blockerText`).
+- **What it covers (about 80 shapes, each with its Arabic in `labels-ar.ts`):**
+  - *Feasibility options (Step 6):* the title, description and risk note of all seven kinds and of "Move the event later"; the changes they propose ("Start X when Y is half done", "Defer", "Shorten", "Start on", "Reduce the buffer", "Move the finish date", "Remove the buffer", "Move the event to ...").
+  - *Schedule conflicts* (Step 6, the re-plan panel, a drag review, a change request's impact): event at risk, contingency short, the plan needs N days but the window has M, negative float (both endings), a slipped milestone, a start on a day off, a drag the links do not allow (both shapes).
+  - *Why there is no schedule yet* (Step 6 and the Gantt tab).
+  - *Progress updates:* the three notes ("100% complete, so the status is Done." ...) and the five refusals of the rules.
+  - *Change control:* why a request cannot be raised or approved (five sentences).
+  - *Plan validation in the work-breakdown editor:* the thirteen things that can be wrong with an activity (the activity's code and name stay, the reason is Arabic) and a missing PMBOK item.
+  - *Gantt tooltips:* Step 6's line is read back (`screenTextParts`); the workspace Gantt's line is built in the browser by `buildGanttRows`, which now takes the labeller.
+- **Where it is used:** Step 3 (validation), Step 6 (options, conflicts, not-ready reason, tooltip), the conflict list, the impact view, a request's card, the Progress tab (notes and refusals), the Gantt and Changes pages.
+- **Guards:** `tests/unit/i18n/screen-text.test.ts` makes the REAL sentences with the real functions (the options of a plan that does not fit, the conflicts of three real drags, a broken plan through `validatePlan`) and, for sentences a small fixture cannot produce, checks that the code still writes those exact words (it reads the source). Each sentence must be recognised, must come back unchanged in English, and in Arabic must keep every figure, date and name with no English word left. Every fixed sentence and template must have Arabic with the same placeholders. `tests/unit/progress/gantt-rows.test.ts` checks the workspace tooltip in both languages. `tests/e2e/arabic.spec.ts` "sentences written by the server, in Arabic" opens Step 6 of a plan whose event is far too soon: the warning, every option, its changes and risk note and the conflicts are Arabic, with axe clean. Mutation checks: 11, all caught (`exports/mutation-results-7e.txt`): a rule that words a sentence differently fails the test until its shape and Arabic follow.
+- **Not in this slice:** the messages a server action returns when it refuses something ("Activity not found", "That person is already on the team", ...), the "saved" texts some pages show after a redirect, and the progress lines of a generation. They are the next slice (7f).
+
+Decisions taken in this slice (continuing the list):
+
+36. **Server-made sentences are read back by shape on the screen, not produced in the reader's language by the services.** It needed no change to any service or to what is stored, and English cannot change. The cost: a rule that changes its wording must change its shape here too (the test fails until it does). Alternative: pass the language through every service (as `loadExportModel` does), which is cleaner for new code and a much larger change now.
+37. **An unknown sentence is shown as it is (in English)** rather than hidden or replaced by a generic Arabic line: a real message in the wrong language is more useful than a vague one in the right language.

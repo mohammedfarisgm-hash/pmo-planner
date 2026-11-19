@@ -6,6 +6,7 @@ import { useLocale, useTranslations } from "next-intl";
 import { enumLabel } from "@/i18n/enum-label";
 import { useLabeller } from "@/i18n/labeller";
 import { blockerText } from "@/lib/baseline/readiness-text";
+import { screenText } from "@/lib/screen-text";
 import {
   approveChangeAction,
   refreshChangeAction,
@@ -216,7 +217,7 @@ export function ChangeRequestCard({
           )}
           {!r.can.approve && r.approveBlockedReason && (
             <p className="text-muted-foreground text-sm" data-testid="approve-blocked">
-              {r.approveBlockedReason}
+              {screenText(r.approveBlockedReason, L)}
             </p>
           )}
 

@@ -4,6 +4,8 @@ import { Fragment, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { useLocale, useTranslations } from "next-intl";
 import { enumLabel } from "@/i18n/enum-label";
+import { useLabeller } from "@/i18n/labeller";
+import { screenText } from "@/lib/screen-text";
 import {
   assignActivityAction,
   progressHistoryAction,
@@ -49,6 +51,7 @@ export function ProgressTable({ projectId, view }: { projectId: string; view: Tr
   const tc = useTranslations("wizard.common");
   const te = useTranslations("enums");
   const tag = useLocale();
+  const L = useLabeller();
   const [filter, setFilter] = useState<Filter>(view.canReportAll ? "all" : "mine");
   const [open, setOpen] = useState<string | null>(null);
   const [form, setForm] = useState<Form | null>(null);
@@ -103,10 +106,14 @@ export function ProgressTable({ projectId, view }: { projectId: string; view: Tr
     });
     setBusy(false);
     if (!res.ok) {
-      setError(res.error ?? t("couldNotSave"));
+      setError(res.error ? screenText(res.error, L) : t("couldNotSave"));
       return;
     }
-    setNotice(res.data?.adjustments.length ? res.data.adjustments.join(" ") : t("saved"));
+    setNotice(
+      res.data?.adjustments.length
+        ? res.data.adjustments.map((note) => screenText(note, L)).join(" ")
+        : t("saved")
+    );
     setOpen(null);
     router.refresh();
   };
