@@ -333,7 +333,8 @@ describe("PDF", () => {
   });
 
   it("Arabic: the same number of pages and the same figures, Arabic headings, the Arabic font embedded", async () => {
-    const en = await parsePdf(await buildPlanPdf(model));
+    const enBytes = await buildPlanPdf(model);
+    const en = await parsePdf(enBytes);
     const bytes = await buildPlanPdf(model, "ar");
     const ar = await parsePdf(bytes);
     // Arabic letters are wider and wrap more: more pages, never fewer, never absurdly many.
@@ -348,7 +349,7 @@ describe("PDF", () => {
       expect(ar.text).toContain(d);
     expect(Buffer.from(bytes).toString("latin1")).toMatch(/NotoSansArabic/);
     // English has no Arabic font in it.
-    expect(Buffer.from(await buildPlanPdf(model)).toString("latin1")).not.toMatch(/NotoSansArabic/);
+    expect(Buffer.from(enBytes).toString("latin1")).not.toMatch(/NotoSansArabic/);
   });
 });
 

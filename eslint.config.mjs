@@ -17,6 +17,8 @@ const eslintConfig = defineConfig([
     "coverage/**",
     "playwright-report/**",
     "test-results/**",
+    "exports/**", // scratch files and review output (gitignored): never part of a check
+
     "src/components/ui/**", // shadcn/ui generated primitives
   ]),
   {

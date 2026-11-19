@@ -1,4 +1,6 @@
+import fs from "node:fs";
 import path from "node:path";
+import zlib from "node:zlib";
 import { Font } from "@react-pdf/renderer";
 
 /**
@@ -14,15 +16,81 @@ export const LATIN_FONT_BOLD = "Helvetica-Bold";
 
 let registered = false;
 
+/**
+ * The bundled files are WOFF: each table of the font is compressed. Given a WOFF file the PDF library decompresses the
+ * tables again for every document, with a slow decompressor written in JavaScript: that was more than half the time of an
+ * Arabic PDF. So the file is unpacked ONCE, here, with Node's own zlib, and the library is given the plain font
+ * (`woffToSfnt`), which it reads with no decompression at all.
+ */
 export function registerArabicFonts(): void {
   if (registered) return;
   const dir = path.join(process.cwd(), "assets", "fonts", "noto-sans-arabic");
-  const file = (name: string) => path.join(dir, name);
+  const plain = (name: string) =>
+    `data:font/ttf;base64,${woffToSfnt(fs.readFileSync(path.join(dir, name))).toString("base64")}`;
   Font.register({
     family: ARABIC_FONT,
-    fonts: [{ src: file("arabic-400.woff") }, { src: file("arabic-700.woff"), fontWeight: 700 }],
+    fonts: [{ src: plain("arabic-400.woff") }, { src: plain("arabic-700.woff"), fontWeight: 700 }],
   });
   registered = true;
+}
+
+const WOFF_SIGNATURE = 0x774f4646; // "wOFF"
+const WOFF_HEADER = 44;
+const WOFF_ENTRY = 20;
+const SFNT_HEADER = 12;
+const SFNT_ENTRY = 16;
+
+/**
+ * A WOFF 1.0 file as the plain font it wraps (an "sfnt": TrueType or OpenType). WOFF is the same tables, each one
+ * compressed with zlib or stored as it is, behind a different directory; nothing in a table changes. Throws on anything
+ * that is not a well-formed WOFF 1.0 file (a table that runs past the end, or does not unpack to the length it declares).
+ */
+export function woffToSfnt(woff: Buffer): Buffer {
+  if (woff.length < WOFF_HEADER || woff.readUInt32BE(0) !== WOFF_SIGNATURE)
+    throw new Error("Not a WOFF 1.0 font file");
+  const flavor = woff.readUInt32BE(4);
+  const numTables = woff.readUInt16BE(12);
+  if (numTables === 0 || WOFF_HEADER + numTables * WOFF_ENTRY > woff.length)
+    throw new Error("WOFF font file: the table directory is cut short");
+  const tables = Array.from({ length: numTables }, (_, i) => {
+    const at = WOFF_HEADER + i * WOFF_ENTRY;
+    const offset = woff.readUInt32BE(at + 4);
+    const compLength = woff.readUInt32BE(at + 8);
+    const origLength = woff.readUInt32BE(at + 12);
+    if (offset + compLength > woff.length || compLength > origLength)
+      throw new Error("WOFF font file: a table runs past the end of the file");
+    const stored = woff.subarray(offset, offset + compLength);
+    // A table is compressed only when that made it smaller; otherwise it is stored as it is.
+    const data = compLength < origLength ? zlib.inflateSync(stored) : stored;
+    if (data.length !== origLength)
+      throw new Error("WOFF font file: a table does not unpack to its declared length");
+    return { tag: woff.subarray(at, at + 4), checksum: woff.readUInt32BE(at + 16), data };
+  });
+
+  // The plain font: a 12-byte header, one 16-byte record per table (in the same order: WOFF keeps them sorted by tag, as
+  // the plain font requires), then the tables, each starting on a 4-byte boundary.
+  const pad = (n: number) => (n + 3) & ~3;
+  const size =
+    SFNT_HEADER + numTables * SFNT_ENTRY + tables.reduce((n, t) => n + pad(t.data.length), 0);
+  const out = Buffer.alloc(size);
+  const entrySelector = Math.floor(Math.log2(numTables));
+  const searchRange = 2 ** entrySelector * SFNT_ENTRY;
+  out.writeUInt32BE(flavor, 0);
+  out.writeUInt16BE(numTables, 4);
+  out.writeUInt16BE(searchRange, 6);
+  out.writeUInt16BE(entrySelector, 8);
+  out.writeUInt16BE(numTables * SFNT_ENTRY - searchRange, 10);
+  let offset = SFNT_HEADER + numTables * SFNT_ENTRY;
+  tables.forEach((t, i) => {
+    const at = SFNT_HEADER + i * SFNT_ENTRY;
+    t.tag.copy(out, at);
+    out.writeUInt32BE(t.checksum, at + 4);
+    out.writeUInt32BE(offset, at + 8);
+    out.writeUInt32BE(t.data.length, at + 12);
+    t.data.copy(out, offset);
+    offset += pad(t.data.length);
+  });
+  return out;
 }
 
 /** The Arabic letters, marks and presentation forms (the Arabic file has them, and the space). */
