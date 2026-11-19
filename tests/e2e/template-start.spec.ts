@@ -1,6 +1,7 @@
 import "dotenv/config";
 import { PrismaClient } from "@prisma/client";
 import { expect, test, type Page } from "@playwright/test";
+import { uniqueTag } from "../helpers/unique-tag";
 
 /**
  * Phase 9, "Start from template" on Step 1, in a real browser (the dev server runs the Mock AI provider): choose a
@@ -8,7 +9,7 @@ import { expect, test, type Page } from "@playwright/test";
  * date anywhere. Needs the demo seed. The projects it makes are removed afterwards.
  */
 const prisma = new PrismaClient();
-const tag = Date.now();
+const tag = uniqueTag();
 const names: string[] = [];
 
 test.afterAll(async () => {

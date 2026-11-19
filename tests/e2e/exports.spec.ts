@@ -8,6 +8,7 @@ import { XMLParser } from "fast-xml-parser";
 import { seedPlan } from "../helpers/seed-plan";
 import { parsePdf } from "../helpers/pdf-text";
 import { parsePptx } from "../helpers/pptx-text";
+import { uniqueTag } from "../helpers/unique-tag";
 
 /**
  * Exports in a real browser: each format is downloaded from the Exports tab and opened with a parser (Excel,
@@ -19,7 +20,7 @@ import { parsePptx } from "../helpers/pptx-text";
 test.describe.configure({ mode: "serial" });
 
 const prisma = new PrismaClient();
-const tag = Date.now();
+const tag = uniqueTag();
 const projectNames: string[] = [];
 const TODAY = "2027-04-12";
 
@@ -228,10 +229,12 @@ test("every export downloads, has the agreed file name, and opens with a parser"
     const csv = await download(pm.page, "export-csv-schedule");
     expect(csv.name).toBe(file("csv-schedule", "csv"));
     const rows = parse(csv.bytes.toString("utf8"), { bom: true }) as string[][];
-    const csvBuffer = String(rows.at(-1)?.[1] ?? "").startsWith("Project contingency buffer")
-      ? 1
-      : 0;
-    expect(rows).toHaveLength(acts + 1 + csvBuffer);
+    // The header, every activity, the buffer carried at the end of the project when there is one, and the contingency
+    // sentence as the last line (the same sentence as the Timeline's).
+    const csvNames = rows.map((r) => String(r[1] ?? ""));
+    const csvBuffer = csvNames.some((n) => n.startsWith("Project contingency buffer")) ? 1 : 0;
+    expect(csvNames.at(-1)!.startsWith("Contingency buffer: ")).toBe(true);
+    expect(rows).toHaveLength(acts + 2 + csvBuffer);
     const changes = await download(pm.page, "export-csv-changes");
     expect(changes.name).toBe(file("csv-changes", "csv"));
     expect((parse(changes.bytes.toString("utf8"), { bom: true }) as string[][])[0]).toContain(

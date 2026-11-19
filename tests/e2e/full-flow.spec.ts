@@ -4,6 +4,7 @@ import { readFile } from "node:fs/promises";
 import { PrismaClient } from "@prisma/client";
 import { expect, test, type Page } from "@playwright/test";
 import { SERVER_ROUND_TRIP, hydrated } from "../helpers/e2e-ready";
+import { uniqueTag } from "../helpers/unique-tag";
 
 /**
  * The acceptance criterion in one test: a project manager goes from a one-paragraph description to a baselined plan, tracks
@@ -16,7 +17,7 @@ import { SERVER_ROUND_TRIP, hydrated } from "../helpers/e2e-ready";
  * total, and a real provider's answers are added on top of it.
  */
 const prisma = new PrismaClient();
-const name = `E2E Full flow ${Date.now()}`;
+const name = `E2E Full flow ${uniqueTag()}`;
 const BUDGET_MS = 10 * 60 * 1000;
 
 test.afterAll(async () => {

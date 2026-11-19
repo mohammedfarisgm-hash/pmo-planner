@@ -1,12 +1,18 @@
-import { countOf, type L } from "@/lib/exports/lang";
+import { comma, countOf, type L } from "@/lib/exports/lang";
 import { contingencyShortText, eventAtRiskText } from "@/lib/progress/feasibility-text";
 import {
   ACTION_SENTENCES,
   ACTION_SHAPES,
   ACTION_TEMPLATES,
+  AI_SENTENCES,
   FOLLOW_UPS,
   LEAD_INS,
+  PROVIDER_FAILURES,
+  REPAIR_SENTENCES,
+  REPAIR_SHAPES,
+  REPAIR_TEMPLATES,
 } from "@/lib/screen-sentences";
+import { isValidationDefault, validationText } from "@/lib/validation-text";
 
 /**
  * Sentences that services and pure rules write in English (schedule conflicts, feasibility options, "not ready" reasons,
@@ -51,7 +57,7 @@ function shapeOf(template: string): Rule {
     say: (m, L) => L(template, Object.fromEntries(names.map((name, i) => [name, m[i + 1]]))),
   };
 }
-const SHAPES: readonly Rule[] = ACTION_SHAPES.map(shapeOf);
+const SHAPES: readonly Rule[] = [...ACTION_SHAPES, ...REPAIR_SHAPES].map(shapeOf);
 
 const workingDays = (L: L, n: string | number) => countOf(L, Number(n), "working day");
 
@@ -104,7 +110,12 @@ export const FIXED_SENTENCES: readonly string[] = [
   "You raised this request, so someone else has to approve it.",
   "Needs a refresh by the person who raised it.",
 ];
-const FIXED = new Set([...FIXED_SENTENCES, ...ACTION_SENTENCES]);
+const FIXED = new Set([
+  ...FIXED_SENTENCES,
+  ...ACTION_SENTENCES,
+  ...REPAIR_SENTENCES,
+  ...AI_SENTENCES,
+]);
 
 /** What is wrong with one activity of a plan (src/lib/plan/ops.ts): the words after "<code> <name>: ". */
 export const PLAN_ISSUE_REASONS: readonly string[] = [
@@ -276,6 +287,53 @@ const RULES: readonly Rule[] = [
     re: /^The plan would have errors: (.+)$/,
     say: (m, L) => L(ACTION_TEMPLATES.planErrors, { issues: screenText(m[1], L) }),
   },
+  // ---- a change that is refused for what one of its fields holds (src/lib/change/ops.ts)
+  {
+    re: /^(.+) \(change (\d+)\)$/,
+    say: (m, L) => L(ACTION_TEMPLATES.inChange, { what: screenText(m[1], L), n: m[2] }),
+    inner: 1,
+  },
+  // ---- a template file that is refused: what is wrong with it is said again, the field's path is kept
+  {
+    re: /^Invalid template: (.+)$/,
+    say: (m, L) => L(ACTION_TEMPLATES.invalidTemplate, { details: screenText(m[1], L) }),
+  },
+  // ---- repair notes (src/lib/templates/tailor.ts, src/server/change-control.ts)
+  {
+    re: /^Changes: ((?:\d+ (?:renamed|re-timed|removed|added))(?:, \d+ (?:renamed|re-timed|removed|added))*)\.$/,
+    say: (m, L) =>
+      L(REPAIR_TEMPLATES.changes, {
+        list: m[1]
+          .split(", ")
+          .map((part) => {
+            const [n, what] = part.split(" ");
+            const template =
+              what === "renamed"
+                ? REPAIR_TEMPLATES.renamed
+                : what === "re-timed"
+                  ? REPAIR_TEMPLATES.retimed
+                  : what === "removed"
+                    ? REPAIR_TEMPLATES.removed
+                    : REPAIR_TEMPLATES.added;
+            return L(template, { n });
+          })
+          .join(comma(L)),
+      }),
+  },
+  {
+    re: /^(.+): Responsible (.+), Accountable (.+) \(filled in from the default RACI\)\.$/,
+    say: (m, L) =>
+      L(REPAIR_TEMPLATES.raciFilled, {
+        item: m[1],
+        responsible: m[2] === REPAIR_TEMPLATES.nobody ? L(REPAIR_TEMPLATES.nobody) : m[2],
+        accountable: m[3] === REPAIR_TEMPLATES.nobody ? L(REPAIR_TEMPLATES.nobody) : m[3],
+      }),
+  },
+  // ---- a provider that failed a connection test: "<kind>: <what it said>". What it said stays as it was received.
+  {
+    re: /^(auth|rate_limit|timeout|bad_request|server|network|unknown): ([\s\S]+)$/,
+    say: (m, L) => L(PROVIDER_FAILURES[m[1] as keyof typeof PROVIDER_FAILURES], { details: m[2] }),
+  },
   // ---- what stops a baseline or an approval (src/server/baseline.ts, change-control.ts)
   {
     re: /^The baseline cannot be set yet: (\d+) things? to fix\.$/,
@@ -309,12 +367,51 @@ export function screenText(text: string, L: L): string {
     const m = text.match(rule.re);
     if (m) return rule.say(m, L);
   }
-  // A fixed sentence that was given a full stop ("Change 2: Give the stakeholder a name.").
-  if (text.endsWith(".") && FIXED.has(text.slice(0, -1))) return `${L(text.slice(0, -1))}.`;
+  // A field refused by the validation library with its own default message (no message of ours on that rule).
+  const refused = validationText(text, L);
+  if (refused !== null) return refused;
+  // A sentence that was given a full stop ("Change 2: Give the stakeholder a name.").
+  if (text.endsWith(".")) {
+    const bare = text.slice(0, -1);
+    if (FIXED.has(bare)) return `${L(bare)}.`;
+    const bareRefused = validationText(bare, L);
+    if (bareRefused !== null) return `${bareRefused}.`;
+  }
+  // Several validation messages in one line, each with the path of its field.
+  const list = issueList(text, L);
+  if (list !== null) return list;
   // The name of the activity stays; what is wrong with it is said again.
   const colon = issueReasonAt(text);
   if (colon > 0) return `${text.slice(0, colon)}: ${L(text.slice(colon + 2))}`;
   return text;
+}
+
+const FIELD_PATH = /^([A-Za-z0-9_]+(?:\.[A-Za-z0-9_]+)*): (.+)$/;
+
+/**
+ * "risks.0.title: <message>; risks.1.title: <message>" (what a service answers when several fields are refused): the
+ * path of each field is kept, its message is said again. Null unless every part is a sentence that is known, and the
+ * line really is such a list (more than one part, or a path in front).
+ */
+function issueList(text: string, L: L | null): string | null {
+  const parts = text.split("; ");
+  let listLike = parts.length > 1;
+  const out: string[] = [];
+  for (const part of parts) {
+    const m = part.match(FIELD_PATH);
+    if (m && isKnownScreenText(m[2])) {
+      listLike = true;
+      out.push(L ? `${m[1]}: ${screenText(m[2], L)}` : part);
+    } else if (parts.length > 1 && isKnownScreenText(part))
+      out.push(L ? screenText(part, L) : part);
+    else return null;
+  }
+  return listLike ? out.join("; ") : null;
+}
+
+/** Notes of a generation or a repair (a list of sentences), each in the reader's language. */
+export function screenNotes(notes: readonly string[], L: L): string[] {
+  return notes.map((note) => screenText(note, L));
 }
 
 // The hand-written rules first: they are the exact ones ("Change 2: ..." wraps a sentence a looser shape would also match).
@@ -356,6 +453,11 @@ export function isKnownScreenText(text: string): boolean {
     const m = text.match(rule.re);
     if (m) return rule.inner === undefined || isKnownScreenText(m[rule.inner]);
   }
-  if (text.endsWith(".") && FIXED.has(text.slice(0, -1))) return true;
+  if (isValidationDefault(text)) return true;
+  if (text.endsWith(".")) {
+    const bare = text.slice(0, -1);
+    if (FIXED.has(bare) || isValidationDefault(bare)) return true;
+  }
+  if (issueList(text, null) !== null) return true;
   return issueReasonAt(text) > 0;
 }

@@ -2,6 +2,7 @@ import "dotenv/config";
 import { PrismaClient } from "@prisma/client";
 import { expect, test, type Page } from "@playwright/test";
 import { seedPlan } from "../helpers/seed-plan";
+import { uniqueTag } from "../helpers/unique-tag";
 
 /**
  * Phase 6 in a real browser: Step 7 with the RACI grid, the risk register with its heat map, and the
@@ -9,7 +10,7 @@ import { seedPlan } from "../helpers/seed-plan";
  * Plans are written straight to the database so the tests do not depend on plan generation.
  */
 const prisma = new PrismaClient();
-const tag = Date.now();
+const tag = uniqueTag();
 const projectNames: string[] = [];
 
 test.afterAll(async () => {

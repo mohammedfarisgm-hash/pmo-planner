@@ -4,7 +4,7 @@ import { useLabeller } from "@/i18n/labeller";
 import { countOf, type L } from "@/lib/exports/lang";
 import { changeLine } from "@/lib/exports/change-lines";
 import { blockerText } from "@/lib/baseline/readiness-text";
-import { screenText } from "@/lib/screen-text";
+import { screenNotes, screenText } from "@/lib/screen-text";
 import type { ChangeImpact } from "@/lib/change/impact";
 import { fmtDay } from "@/components/tracking/format";
 import { targetText } from "@/lib/progress/feasibility-text";
@@ -149,7 +149,7 @@ export function ImpactView({ impact }: { impact: ChangeImpact }) {
             <Wand2 className="size-4" aria-hidden /> {t("repairsTitle")}
           </div>
           <ul className="list-disc space-y-0.5 ps-5">
-            {impact.repairs.map((r, i) => (
+            {screenNotes(impact.repairs, L).map((r, i) => (
               <li key={i}>{r}</li>
             ))}
           </ul>

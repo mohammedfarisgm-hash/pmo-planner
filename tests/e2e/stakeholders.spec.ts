@@ -1,6 +1,7 @@
 import "dotenv/config";
 import { PrismaClient } from "@prisma/client";
 import { expect, test, type Locator, type Page } from "@playwright/test";
+import { uniqueTag } from "../helpers/unique-tag";
 
 /**
  * Phase 4 in a real browser, against the Mock AI provider: stakeholder suggestions,
@@ -8,7 +9,7 @@ import { expect, test, type Locator, type Page } from "@playwright/test";
  * the org threshold, and the Org Admin stakeholder library. Needs the demo seed.
  */
 const prisma = new PrismaClient();
-const tag = Date.now();
+const tag = uniqueTag();
 const projectNames: string[] = [];
 const libraryRoles: string[] = [];
 const orgEmails: string[] = [];

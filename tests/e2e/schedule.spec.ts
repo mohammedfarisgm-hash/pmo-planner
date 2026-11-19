@@ -3,6 +3,7 @@ import { PrismaClient } from "@prisma/client";
 import { expect, test, type Page } from "@playwright/test";
 import { seedPlan as seedPlanInto } from "../helpers/seed-plan";
 import { SERVER_ROUND_TRIP, gotoReady, hydrated } from "../helpers/e2e-ready";
+import { uniqueTag } from "../helpers/unique-tag";
 
 /**
  * Phase 5 in a real browser: the timeline step, the schedule with its Gantt chart, the
@@ -11,7 +12,7 @@ import { SERVER_ROUND_TRIP, gotoReady, hydrated } from "../helpers/e2e-ready";
  * depend on AI generation.
  */
 const prisma = new PrismaClient();
-const tag = Date.now();
+const tag = uniqueTag();
 const projectNames: string[] = [];
 
 test.afterAll(async () => {

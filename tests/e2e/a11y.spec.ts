@@ -4,6 +4,7 @@ import { PrismaClient } from "@prisma/client";
 import { expect, test, type Browser, type Page } from "@playwright/test";
 import { seedPlan } from "../helpers/seed-plan";
 import { hydrated } from "../helpers/e2e-ready";
+import { uniqueTag } from "../helpers/unique-tag";
 
 /**
  * Phase 10, accessibility: every main page, in light and in dark, checked by axe-core against WCAG 2.1 level A and AA (the
@@ -15,7 +16,7 @@ import { hydrated } from "../helpers/e2e-ready";
  * The projects are made in the database like the other browser tests; the baselined one is baselined through the page.
  */
 const prisma = new PrismaClient();
-const tag = Date.now();
+const tag = uniqueTag();
 const projectNames: string[] = [];
 let planning = ""; // a project in the wizard
 let baselined = ""; // a baselined project (workspace pages)
@@ -346,7 +347,9 @@ const STATES: StateSpec[] = [
     as: "pm",
     path: () => "/login",
     reach: async (page) => {
-      await page.getByLabel("Email").fill("nobody-a11y@demo.test");
+      // An address of this run's own: five wrong passwords for one address within 15 minutes lock it (the app's rule),
+      // and a fixed address was locked by the third run of this file in a quarter of an hour.
+      await page.getByLabel("Email").fill(`nobody-a11y-${tag}@demo.test`);
       await page.getByLabel("Password").fill("not-the-password");
       await page.getByRole("button", { name: "Sign in" }).click();
       await expect(page.getByText("Invalid email or password")).toBeVisible();

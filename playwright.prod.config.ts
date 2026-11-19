@@ -13,6 +13,9 @@ export default defineConfig({
   workers: 1,
   retries: 0,
   reporter: "list",
+  // Its own folder: this run comes after the browser tests in `npm run ci`, and Playwright empties the folder it writes
+  // to, so the default one would lose what a failed (or retried) browser test left to look at.
+  outputDir: "test-results/prod-smoke",
   use: { baseURL: "http://localhost:3100" },
   projects: [{ name: "chromium", use: { ...devices["Desktop Chrome"] } }],
   webServer: {

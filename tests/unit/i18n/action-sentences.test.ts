@@ -37,10 +37,12 @@ const SOURCES = [...walk("src/server"), ...walk("src/app"), ...walk("src/lib")]
 const isAction = (s: { file: string; text: string }) =>
   /^"use server";/.test(s.text) || s.file.endsWith("api/wizard/generate/route.ts");
 
-// Error classes whose message never reaches a person as it is: configuration and programming errors, the export API.
-// RateLimitError takes a scope, not a sentence: its own sentence has a test of its own below.
+// Error classes whose message never reaches a person as it is: programming errors, the export API, what is sent back to
+// a model (AIValidationError) and what a provider said (ProviderError: its words are kept as received, see
+// generated-sentences.test.ts). RateLimitError takes a scope, not a sentence: its own sentence has a test of its own below.
+// A configuration refusal (AIConfigError) IS shown, and is read here like any other thrown sentence.
 const NOT_SHOWN_CLASS =
-  /^(Error|TypeError|RangeError|TenantAccessError|AIValidationError|AIConfigError|ProviderError|ExportError|RateLimitError|LoginLockedSignin)$/;
+  /^(Error|TypeError|RangeError|TenantAccessError|AIValidationError|ProviderError|ExportError|RateLimitError|LoginLockedSignin)$/;
 
 /** Thrown with a fixed sentence, by a class a server action or a screen passes on. */
 function thrownFixed(): Map<string, string> {

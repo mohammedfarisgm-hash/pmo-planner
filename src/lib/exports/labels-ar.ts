@@ -655,6 +655,171 @@ export const LABELS_AR: Record<string, string> = {
   "Version restored as the current content.": "تمت استعادة النسخة لتكون المحتوى الحالي.",
   "Check its descriptions: names of people the project does not know (for example a supplier's contact typed into a description or an activity) may have been copied into the template.":
     "راجع أوصافه: أسماء أشخاص لا يعرفهم المشروع (مثل جهة اتصال لدى مورّد كُتبت في وصف أو في نشاط) قد تكون نُسخت إلى القالب.",
+  // ---- repair notes of a generation, a clean-up or a change request (screen-sentences.ts: REPAIR_*)
+  "Left out the Project Manager: the plan is theirs, not an audience.":
+    "استُبعد مدير المشروع: الخطة خطته، وليس من جمهورها.",
+  "Added the weekly project team meeting.": "أُضيف الاجتماع الأسبوعي لفريق المشروع.",
+  "A name with an e-mail address was ignored.": "تم تجاهل اسم يحتوي على عنوان بريد إلكتروني.",
+  "No changes were needed.": "لم تكن هناك حاجة إلى أي تغيير.",
+  'Dropped a dependency of "{name}" on an unknown activity ({key}).':
+    'حُذف اعتماد "{name}" على نشاط غير معروف ({key}).',
+  'Dropped a self-dependency on "{name}".': 'حُذف اعتماد "{name}" على نفسه.',
+  'Ignored a duplicate activity key "{key}" ("{name}").':
+    'تم تجاهل مفتاح نشاط مكرر "{key}" ("{name}").',
+  '"{name}" named an unknown parent ({key}); moved to the top level.':
+    '"{name}" أشار إلى نشاط أب غير معروف ({key})؛ نُقل إلى المستوى الأعلى.',
+  '"{name}" had a parent in another workstream; moved to the top level.':
+    '"{name}" كان له نشاط أب في مسار عمل آخر؛ نُقل إلى المستوى الأعلى.',
+  'Broke a nesting loop at "{name}".': 'كُسرت حلقة تداخل عند "{name}".',
+  'Removed a circular dependency: "{pred}" -> "{succ}".':
+    'أُزيل اعتماد دائري: "{pred}" -> "{succ}".',
+  'Removed a circular dependency involving "{name}".': 'أُزيل اعتماد دائري يشمل "{name}".',
+  '"{name}" no longer lists "{pred}": it already waits for it through another activity.':
+    '"{name}" لم يعد يذكر "{pred}": فهو ينتظره أصلاً عبر نشاط آخر.',
+  '"{copy}" was a second copy of "{keep}" and was merged into it.':
+    '"{copy}" كان نسخة ثانية من "{keep}" ودُمج فيه.',
+  "Ignored {n} row for activities that do not exist.":
+    "تم تجاهل صفوف لأنشطة غير موجودة، وعددها {n}.",
+  "Ignored {n} rows for activities that do not exist.":
+    "تم تجاهل صفوف لأنشطة غير موجودة، وعددها {n}.",
+  "Ignored {n} reference to stakeholders that do not exist.":
+    "تم تجاهل إشارات إلى أصحاب مصلحة غير موجودين، وعددها {n}.",
+  "Ignored {n} references to stakeholders that do not exist.":
+    "تم تجاهل إشارات إلى أصحاب مصلحة غير موجودين، وعددها {n}.",
+  "Ignored {n} repeated row for the same activity.": "تم تجاهل صفوف مكررة للنشاط نفسه، وعددها {n}.",
+  "Ignored {n} repeated rows for the same activity.":
+    "تم تجاهل صفوف مكررة للنشاط نفسه، وعددها {n}.",
+  "{item}: the gate's approver is its Accountable person.":
+    "{item}: معتمِد البوابة هو المُساءَل عنها.",
+  "{item}: kept one Accountable person.": "{item}: أُبقي على مُساءَل واحد.",
+  "{item}: added a Responsible person.": "{item}: أُضيف مسؤول عن التنفيذ.",
+  "{item}: added an Accountable person.": "{item}: أُضيف مُساءَل.",
+  "{item}: made one of the Responsible people Accountable.":
+    "{item}: جُعل أحد المسؤولين عن التنفيذ مُساءَلاً.",
+  "{item}: the Sponsor approves, the Project Manager prepares.":
+    "{item}: راعي المشروع يعتمد، ومدير المشروع يُعِدّ.",
+  "{item}: the Sponsor is not responsible for day-to-day work; the Project Manager is.":
+    "{item}: راعي المشروع ليس مسؤولاً عن العمل اليومي؛ بل مدير المشروع.",
+  "Ignored {n} risk for workstreams that do not exist.":
+    "تم تجاهل مخاطر لمسارات عمل غير موجودة، وعددها {n}.",
+  "Ignored {n} risks for workstreams that do not exist.":
+    "تم تجاهل مخاطر لمسارات عمل غير موجودة، وعددها {n}.",
+  "Left out {n} risk whose title was already in the register.":
+    "استُبعدت مخاطر عنوانها موجود في السجل أصلاً، وعددها {n}.",
+  "Left out {n} risks whose title was already in the register.":
+    "استُبعدت مخاطر عنوانها موجود في السجل أصلاً، وعددها {n}.",
+  "Kept the {max} highest-scoring risks in {n} workstream.":
+    "أُبقي على أعلى {max} مخاطر درجةً في مسارات عمل عددها {n}.",
+  "Kept the {max} highest-scoring risks in {n} workstreams.":
+    "أُبقي على أعلى {max} مخاطر درجةً في مسارات عمل عددها {n}.",
+  "Added {n} standard risk so every workstream has at least {min}.":
+    "أُضيفت مخاطر قياسية عددها {n} ليكون لكل مسار عمل {min} على الأقل.",
+  "Added {n} standard risks so every workstream has at least {min}.":
+    "أُضيفت مخاطر قياسية عددها {n} ليكون لكل مسار عمل {min} على الأقل.",
+  "{n} item referred to a stakeholder that does not exist and was kept as a group.":
+    "عناصر أشارت إلى صاحب مصلحة غير موجود فأُبقيت كمجموعة، وعددها {n}.",
+  "{n} items referred to a stakeholder that does not exist and were kept as a group.":
+    "عناصر أشارت إلى صاحب مصلحة غير موجود فأُبقيت كمجموعة، وعددها {n}.",
+  "Added a standard item for {n} stakeholder the answer left out.":
+    "أُضيف عنصر قياسي لأصحاب مصلحة أغفلتهم الإجابة، وعددهم {n}.",
+  "Added a standard item for {n} stakeholders the answer left out.":
+    "أُضيف عنصر قياسي لأصحاب مصلحة أغفلتهم الإجابة، وعددهم {n}.",
+  'Dropped a duplicate suggestion for "{name}".': 'حُذف اقتراح مكرر لـ "{name}".',
+  "{n} suggested quadrant was recalculated from power and interest using your organization's threshold.":
+    "أُعيد حساب الأرباع المقترحة من النفوذ والاهتمام وفق حدّ مؤسستك، وعددها {n}.",
+  "{n} suggested quadrants were recalculated from power and interest using your organization's threshold.":
+    "أُعيد حساب الأرباع المقترحة من النفوذ والاهتمام وفق حدّ مؤسستك، وعددها {n}.",
+  'Rename ignored: no activity "{key}".': 'تم تجاهل إعادة التسمية: لا يوجد نشاط "{key}".',
+  '"{name}" is a standard or event item and keeps its name.':
+    '"{name}" عنصر قياسي أو من عناصر الفعالية ويحتفظ باسمه.',
+  'Duration ignored: no activity "{key}".': 'تم تجاهل المدة: لا يوجد نشاط "{key}".',
+  '"{name}" has a fixed length and keeps it.': '"{name}" له مدة ثابتة ويحتفظ بها.',
+  'Removal ignored: no activity "{key}".': 'تم تجاهل الحذف: لا يوجد نشاط "{key}".',
+  '"{name}" has sub-activities and cannot be removed.': '"{name}" له أنشطة فرعية ولا يمكن حذفه.',
+  '"{name}" is the last activity of its workstream and stays.':
+    '"{name}" هو آخر نشاط في مسار عمله ويبقى.',
+  '"{name}" cannot be removed.': '"{name}" لا يمكن حذفه.',
+  'Addition "{name}" ignored: its key must be new.':
+    'تم تجاهل إضافة "{name}": يجب أن يكون مفتاحه جديداً.',
+  'Addition "{name}" ignored: no workstream "{key}".':
+    'تم تجاهل إضافة "{name}": لا يوجد مسار عمل "{key}".',
+  'Addition "{name}" ignored: it contains an e-mail address.':
+    'تم تجاهل إضافة "{name}": تحتوي على عنوان بريد إلكتروني.',
+  "{item}: approver set to {name} (the suggested approver).":
+    "{item}: عُيّن {name} معتمِداً (المعتمِد المقترح).",
+  "Changes: {list}.": "التغييرات: {list}.",
+  "{n} renamed": "أُعيدت تسمية {n}",
+  "{n} re-timed": "عُدّلت مدة {n}",
+  "{n} removed": "حُذف {n}",
+  "{n} added": "أُضيف {n}",
+  "{item}: Responsible {responsible}, Accountable {accountable} (filled in from the default RACI).":
+    "{item}: المسؤول عن التنفيذ {responsible}، والمُساءَل {accountable} (مُلئت من مصفوفة RACI الافتراضية).",
+  nobody: "لا أحد",
+  "{what} (change {n})": "{what} (التغيير {n})",
+  // ---- what the application writes about an AI provider (screen-sentences.ts: AI_SENTENCES, PROVIDER_FAILURES)
+  "Bedrock requires an AWS region": "يتطلب Bedrock منطقة AWS",
+  "Azure OpenAI requires an endpoint": "يتطلب Azure OpenAI عنوان نقطة النهاية",
+  "Ollama / OpenAI-compatible requires a base URL":
+    "يتطلب Ollama / OpenAI-compatible عنوان URL أساسياً",
+  "AI_DEFAULT_PROVIDER=none is a test-only switch (it turns the AI off) and is refused outside test mode. Remove it from the environment, or set a real provider (for example AI_DEFAULT_PROVIDER=ANTHROPIC with its key and model).":
+    "AI_DEFAULT_PROVIDER=none مفتاح للاختبار فقط (يوقف الذكاء الاصطناعي) ويُرفض خارج وضع الاختبار. احذفه من متغيرات البيئة، أو عيّن مزوّداً حقيقياً (مثلاً AI_DEFAULT_PROVIDER=ANTHROPIC مع مفتاحه ونموذجه).",
+  System: "النظام",
+  "Unknown user": "مستخدم غير معروف",
+  "The provider refused the credentials: {details}": "رفض المزوّد بيانات الاعتماد: {details}",
+  "The provider is limiting requests: {details}": "المزوّد يحدّ من عدد الطلبات: {details}",
+  "The provider did not answer in time: {details}": "لم يُجب المزوّد في الوقت المحدد: {details}",
+  "The provider refused the request: {details}": "رفض المزوّد الطلب: {details}",
+  "The provider's server failed: {details}": "تعطّل خادم المزوّد: {details}",
+  "The provider could not be reached: {details}": "تعذّر الوصول إلى المزوّد: {details}",
+  "The provider failed: {details}": "أخفق المزوّد: {details}",
+  // ---- the validation library's default messages, said again (validation-text.ts)
+  "This field is required": "هذا الحقل مطلوب",
+  "Not a valid value: {expected} was expected, {received} was given":
+    "قيمة غير صالحة: المتوقع {expected}، والمُدخل {received}",
+  "Not a valid value: {value} was expected": "قيمة غير صالحة: المتوقع {value}",
+  "Not a valid choice: one of {values} was expected": "اختيار غير صالح: المتوقع أحد {values}",
+  "{what} must not be more than {n}": "{what} يجب ألا يزيد على {n}",
+  "{what} must be less than {n}": "{what} يجب أن يكون أقل من {n}",
+  "{what} must not be less than {n}": "{what} يجب ألا يقل عن {n}",
+  "{what} must be more than {n}": "{what} يجب أن يكون أكثر من {n}",
+  "{what} must be exactly {n}": "{what} يجب أن يكون {n} بالضبط",
+  "Not a valid text: it must start with {text}": "نص غير صالح: يجب أن يبدأ بـ {text}",
+  "Not a valid text: it must end with {text}": "نص غير صالح: يجب أن ينتهي بـ {text}",
+  "Not a valid text: it must contain {text}": "نص غير صالح: يجب أن يحتوي على {text}",
+  "Not a valid text: it does not have the form that is asked for ({pattern})":
+    "نص غير صالح: ليس بالصيغة المطلوبة ({pattern})",
+  "Not valid: {format} was expected": "غير صالح: المتوقع {format}",
+  "Not a valid number: it must be a multiple of {n}": "رقم غير صالح: يجب أن يكون من مضاعفات {n}",
+  "Not a known field: {keys}": "حقل غير معروف: {keys}",
+  "Not known fields: {keys}": "حقول غير معروفة: {keys}",
+  "A name in {where} is not valid": "اسم غير صالح في {where}",
+  "A value in {where} is not valid": "قيمة غير صالحة في {where}",
+  "Not a valid kind: {options} was expected": "نوع غير صالح: المتوقع {options}",
+  "Not a valid value: it fits more than one of the choices":
+    "قيمة غير صالحة: تطابق أكثر من خيار واحد",
+  "Not a valid value": "قيمة غير صالحة",
+  "The number of characters": "عدد الأحرف",
+  "The number of items": "عدد العناصر",
+  "The number of entries": "عدد المدخلات",
+  "The size in bytes": "الحجم بالبايت",
+  "The value": "المقدار",
+  "a text": "نص",
+  "a number": "رقم",
+  "a whole number": "عدد صحيح",
+  "yes or no": "نعم أو لا",
+  "a list": "قائمة",
+  "a group of fields": "مجموعة حقول",
+  "a date": "تاريخ",
+  nothing: "لا شيء",
+  "an empty value": "قيمة فارغة",
+  "not a number": "ليس رقماً",
+  "a file": "ملف",
+  "an e-mail address": "عنوان بريد إلكتروني",
+  "a web address": "عنوان ويب",
+  "a date and time": "تاريخ ووقت",
+  "a time": "وقت",
+  "a length of time": "مدة زمنية",
+  "text in the JSON format": "نص بصيغة JSON",
   "Reviewing your intake...": "جارٍ مراجعة بياناتك...",
   "Adding activities...": "جارٍ إضافة الأنشطة...",
   "Regenerating this workstream...": "جارٍ إعادة توليد مسار العمل هذا...",

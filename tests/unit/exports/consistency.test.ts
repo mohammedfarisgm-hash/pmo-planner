@@ -10,6 +10,7 @@ import { buildPlanPdf } from "@/lib/exports/pdf/plan-document";
 import { buildStatusDeck } from "@/lib/exports/pptx/status-deck";
 import { applyDecisionPhrasing, statusFacts, templateStatusText } from "@/lib/exports/status-facts";
 import { bufferLeftText, bufferText } from "@/lib/progress/buffer";
+import { labeller } from "@/lib/exports/lang";
 import { sampleModel } from "../../helpers/export-model";
 import { parsePdf } from "../../helpers/pdf-text";
 import { parsePptx } from "../../helpers/pptx-text";
@@ -75,7 +76,29 @@ describe("every export reports the same finish date", () => {
     const h = sched[0];
     const dates = sched.slice(1).map((r) => r[h.indexOf("Planned finish")]);
     expect([...dates].sort().at(-1)).toContain(finish);
-    expect(sched.at(-1)![1]).toContain("Project contingency buffer");
+    // The buffer carried at the end is a line with dates; after it, the contingency sentence of the Timeline file.
+    expect(sched.at(-2)![1]).toContain("Project contingency buffer");
+    const sentence = rows.find((r) => r[0] === "Contingency buffer")![2];
+    expect(sentence).toBe(bufferText(buffer));
+    expect(sched.at(-1)![1]).toBe(`Contingency buffer: ${sentence}`);
+    // ... in Arabic too, with the same figures
+    const ar = parse(tableToCsv(buildTable(model, "schedule", "ar"), "ar"), {
+      bom: true,
+    }) as string[][];
+    const arTimeline = parse(tableToCsv(buildTable(model, "timeline", "ar"), "ar"), {
+      bom: true,
+    }) as string[][];
+    const arSentence = bufferText(buffer, labeller("ar"));
+    expect(arTimeline.some((r) => r[2] === arSentence)).toBe(true);
+    expect(ar.at(-1)![1]).toBe(`احتياطي الطوارئ: ${arSentence}`);
+    expect(ar).toHaveLength(sched.length);
+    // a plan with no contingency has no such line
+    const none = sampleModel();
+    none.meta.buffer = null;
+    none.meta.baselineBuffer = null;
+    const bare = parse(tableToCsv(buildTable(none, "schedule")), { bom: true }) as string[][];
+    expect(bare).toHaveLength(none.activities.length + 1);
+    expect(bare.some((r) => r[1].startsWith("Contingency buffer"))).toBe(false);
   });
 
   it("MS Project XML: the project and its last task end on the finish, and the buffer is a task", () => {

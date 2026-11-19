@@ -22,9 +22,20 @@ import {
   ACTION_SENTENCES,
   ACTION_SHAPES,
   ACTION_TEMPLATES,
+  AI_SENTENCES,
   FOLLOW_UPS,
   LEAD_INS,
+  PROVIDER_FAILURES,
+  REPAIR_SENTENCES,
+  REPAIR_SHAPES,
+  REPAIR_TEMPLATES,
 } from "@/lib/screen-sentences";
+import {
+  VALIDATION_FORMATS,
+  VALIDATION_SUBJECTS,
+  VALIDATION_TEMPLATES,
+  VALIDATION_TYPES,
+} from "@/lib/validation-text";
 import { RAG_WORD } from "@/lib/exports/status-facts";
 import { DECISION_KIND_WORD } from "@/lib/exports/pptx/status-deck";
 import { FIELD_TEXT } from "@/lib/change/governance";
@@ -165,6 +176,16 @@ describe("the Arabic dictionary and what the writers ask for", () => {
     ...LEAD_INS,
     ...FOLLOW_UPS,
     ...Object.values(ACTION_TEMPLATES),
+    // repair notes, what the application says about an AI provider, the validation library's default messages
+    ...REPAIR_SENTENCES,
+    ...REPAIR_SHAPES,
+    ...Object.values(REPAIR_TEMPLATES),
+    ...AI_SENTENCES,
+    ...Object.values(PROVIDER_FAILURES),
+    ...Object.values(VALIDATION_TEMPLATES),
+    ...Object.values(VALIDATION_SUBJECTS),
+    ...Object.values(VALIDATION_TYPES),
+    ...Object.values(VALIDATION_FORMATS),
   ]);
 
   it("has an Arabic text for everything a writer asks for, and for every word of the code's own tables", () => {

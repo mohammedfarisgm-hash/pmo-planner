@@ -38,7 +38,16 @@ const provider = (fd: FormData): ProviderId => {
 function plainFailure(e: unknown): AIActionState {
   if (e instanceof ForbiddenError)
     return { ok: false, message: "You do not have permission to do that." };
-  // Zod and service errors here are admin-facing and contain no secrets.
+  // A value the form's rules refuse: the field and the first thing that is wrong with it. (A validation error's own
+  // message is the whole list of issues as JSON, which is what an admin used to be shown.)
+  if (e instanceof Error && e.name === "ZodError") {
+    const issue = (e as unknown as { issues: { path: PropertyKey[]; message: string }[] })
+      .issues[0];
+    if (!issue) return { ok: false, message: "Invalid input" };
+    const field = issue.path.map(String).join(".");
+    return { ok: false, message: field ? `${field}: ${issue.message}` : issue.message };
+  }
+  // Service errors here are admin-facing and contain no secrets.
   return {
     ok: false,
     message: e instanceof Error ? e.message.slice(0, 300) : "Something went wrong",

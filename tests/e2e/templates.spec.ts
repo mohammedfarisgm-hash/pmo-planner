@@ -2,6 +2,7 @@ import "dotenv/config";
 import { PrismaClient } from "@prisma/client";
 import { expect, test, type Browser, type Page } from "@playwright/test";
 import { seedPlan } from "../helpers/seed-plan";
+import { uniqueTag } from "../helpers/unique-tag";
 
 /**
  * Phase 9, the template library in a real browser: save a project as a template, find it, filter, preview, rename,
@@ -9,7 +10,7 @@ import { seedPlan } from "../helpers/seed-plan";
  * template access. Needs the demo seed. Everything it creates is removed afterwards.
  */
 const prisma = new PrismaClient();
-const tag = Date.now();
+const tag = uniqueTag();
 const projectNames: string[] = [];
 
 test.afterAll(async () => {

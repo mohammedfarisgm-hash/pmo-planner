@@ -3,6 +3,7 @@ import { PrismaClient } from "@prisma/client";
 import { expect, test, type Page } from "@playwright/test";
 import { SERVER_ROUND_TRIP, gotoReady } from "../helpers/e2e-ready";
 import { seedPlan } from "../helpers/seed-plan";
+import { uniqueTag } from "../helpers/unique-tag";
 
 /**
  * Phase 9, the whole point of a template, in a real browser: a project shaped like "test run 5" (a two-day event, Thu 4 -
@@ -11,7 +12,7 @@ import { seedPlan } from "../helpers/seed-plan";
  * Mon 8 - Wed 10 Mar 2027, from Sun 15 Nov 2026); the scheduler makes every date again. Needs the demo seed.
  */
 const prisma = new PrismaClient();
-const tag = Date.now();
+const tag = uniqueTag();
 const projectNames: string[] = [];
 const templateNames: string[] = [];
 

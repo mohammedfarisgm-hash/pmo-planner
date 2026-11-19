@@ -3,6 +3,7 @@ import { PrismaClient } from "@prisma/client";
 import { expect, test, type Browser, type Page } from "@playwright/test";
 import { seedPlan } from "../helpers/seed-plan";
 import { backdate } from "../helpers/backdate";
+import { uniqueTag } from "../helpers/unique-tag";
 
 // A plan that has fallen behind needs a baseline that is older than the fixed clock (see tests/helpers/backdate.ts).
 const WEEKS_AGO = 35;
@@ -15,7 +16,7 @@ const WEEKS_AGO = 35;
  * straight to the database; AI is the Mock provider.
  */
 const prisma = new PrismaClient();
-const tag = Date.now();
+const tag = uniqueTag();
 const projectNames: string[] = [];
 const TODAY = "2027-04-12";
 

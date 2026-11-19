@@ -38,6 +38,11 @@ export interface ExportTable {
   sheet: string;
   columns: ExportColumn[];
   rows: Record<string, CellValue>[];
+  /**
+   * Rows that only a file of ONE table carries, after the others (the CSV writer adds them; the workbook does not, it
+   * says the same on another sheet). The schedule's contingency sentence: a schedule CSV travels without the Timeline.
+   */
+  flatFileRows?: Record<string, CellValue>[];
 }
 
 const col = (header: string, key: string, kind: ColumnKind = "text", width = 16): ExportColumn => ({
@@ -76,6 +81,10 @@ export function predecessorText(p: { code: string; type: string; lagDays: number
 
 const day = (d: Day | null): CellValue => d;
 const dateOnly = (iso: string): CellValue => (iso ? iso.slice(0, 10) : null);
+
+/** "Contingency buffer: <the sentence>": the last line of a schedule CSV. */
+export const contingencyLine = (sentence: string, L: L) =>
+  `${L("Contingency buffer")}: ${sentence}`;
 
 function scheduleTable(m: ExportModel, L: L): ExportTable {
   return {
@@ -132,6 +141,9 @@ function scheduleTable(m: ExportModel, L: L): ExportTable {
       })),
       ...bufferRows(m, L),
     ],
+    // The sentence the Timeline carries ("6 working days of contingency set aside, 4 left. ..."), as a last line in the
+    // activity column: the other cells of the line are empty, so a spreadsheet's totals and filters are not disturbed.
+    flatFileRows: m.meta.buffer ? [{ name: contingencyLine(bufferText(m.meta.buffer, L), L) }] : [],
   };
 }
 

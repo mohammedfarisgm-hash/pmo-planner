@@ -32,7 +32,8 @@ function cell(column: ExportColumn, value: CellValue, L: L): string {
 export function tableToCsv(table: ExportTable, lang: ExportLang = "en"): string {
   const L = labeller(lang);
   const head = table.columns.map((c) => quote(safeText(c.header))).join(",");
-  const lines = table.rows.map((r) =>
+  // A file of one table also carries the lines the table keeps for flat files (the schedule's contingency sentence).
+  const lines = [...table.rows, ...(table.flatFileRows ?? [])].map((r) =>
     table.columns.map((c) => cell(c, r[c.key] ?? null, L)).join(",")
   );
   return `${CSV_BOM}${[head, ...lines].join("\r\n")}\r\n`;

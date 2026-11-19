@@ -1,4 +1,6 @@
 import { useTranslations } from "next-intl";
+import { useLabeller } from "@/i18n/labeller";
+import { screenNotes } from "@/lib/screen-text";
 import type { TemplateApplication } from "@/server/template-apply";
 
 /**
@@ -8,6 +10,8 @@ import type { TemplateApplication } from "@/server/template-apply";
  */
 export function TemplateApplied({ applied }: { applied: TemplateApplication }) {
   const t = useTranslations("wizard.templateApplied");
+  // The rules' notes are said in the reader's language; the model's own words (the first note) stay as it wrote them.
+  const L = useLabeller();
   return (
     <section
       className="space-y-1 rounded-md border p-3 text-sm"
@@ -27,7 +31,7 @@ export function TemplateApplied({ applied }: { applied: TemplateApplication }) {
           className="text-muted-foreground list-disc space-y-0.5 ps-5"
           data-testid="tailoring-notes"
         >
-          {applied.notes.map((n, i) => (
+          {screenNotes(applied.notes, L).map((n, i) => (
             <li key={i}>{n}</li>
           ))}
         </ul>

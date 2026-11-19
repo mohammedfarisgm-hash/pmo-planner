@@ -4,6 +4,7 @@ import { expect, test, type Page } from "@playwright/test";
 import { writeFileSync } from "node:fs";
 import { hydrated } from "../helpers/e2e-ready";
 import { seedPlan } from "../helpers/seed-plan";
+import { uniqueTag } from "../helpers/unique-tag";
 
 /**
  * Phase 10 performance, in the browser: a plan of 1,000 activities. The WBS editor (Step 3) must open and take typing, and
@@ -12,7 +13,7 @@ import { seedPlan } from "../helpers/seed-plan";
  * Timings go to exports/large-plan-timing.json.
  */
 const prisma = new PrismaClient();
-const tag = Date.now();
+const tag = uniqueTag();
 const name = `E2E Large ${tag}`;
 const TARGET = 1000;
 const timings: Record<string, number> = {};

@@ -3,6 +3,7 @@ import bcrypt from "bcryptjs";
 import { PrismaClient } from "@prisma/client";
 import { expect, test, type Page } from "@playwright/test";
 import { hydrated } from "../helpers/e2e-ready";
+import { uniqueTag } from "../helpers/unique-tag";
 
 /**
  * Phase 10: the sign-in lockout through the real login form and the Org Admin's users page. A throwaway user in the demo
@@ -10,7 +11,7 @@ import { hydrated } from "../helpers/e2e-ready";
  * the user; the user signs in. (The rules are unit-tested, and the sign-in path and its tenant rules are integration-tested.)
  */
 const prisma = new PrismaClient();
-const tag = Date.now();
+const tag = uniqueTag();
 const email = `e2e-lock-${tag}@demo.test`;
 const PASSWORD = "Lockout1234!";
 let userId = "";

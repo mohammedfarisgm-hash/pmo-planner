@@ -11,16 +11,32 @@ import { expect, type Locator, type Page } from "@playwright/test";
 const REACT_KEYS = ["__reactFiber$", "__reactProps$"];
 
 export async function hydrated(locator: Locator, timeout = 30_000): Promise<void> {
-  await expect
-    .poll(
-      () =>
-        locator.evaluate(
-          (el, keys) => Object.keys(el).some((k) => keys.some((p) => k.startsWith(p))),
-          REACT_KEYS
-        ),
-      { message: "waiting for React to hydrate the page", timeout }
-    )
-    .toBe(true);
+  try {
+    await expect
+      .poll(
+        () =>
+          locator.evaluate(
+            (el, keys) => Object.keys(el).some((k) => keys.some((p) => k.startsWith(p))),
+            REACT_KEYS
+          ),
+        { message: "waiting for React to hydrate the page", timeout }
+      )
+      .toBe(true);
+  } catch (e) {
+    // Say what the page WAS: "it never hydrated" has more than once meant "it was not the page the test expected"
+    // (a project another worker had removed gave the not-found page, which has nothing to hydrate).
+    const page = locator.page();
+    const seen = await page
+      .evaluate(() => ({
+        title: document.title,
+        hasMain: !!document.querySelector("main"),
+        text: (document.body?.innerText ?? "").replace(/\s+/g, " ").slice(0, 200),
+      }))
+      .catch((x) => ({ couldNotLookAtThePage: String(x) }));
+    throw new Error(
+      `${(e as Error).message}\nThe page at ${page.url()} when it gave up: ${JSON.stringify(seen)}`
+    );
+  }
 }
 
 /** Opens a page and waits until it has been hydrated, so the first fill or click is not lost. */

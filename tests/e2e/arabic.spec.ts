@@ -5,6 +5,7 @@ import { PrismaClient } from "@prisma/client";
 import { expect, test, type Page } from "@playwright/test";
 import { SERVER_ROUND_TRIP, hydrated, themeSettled } from "../helpers/e2e-ready";
 import { seedPlan } from "../helpers/seed-plan";
+import { uniqueTag } from "../helpers/unique-tag";
 
 /**
  * Phase 10, Arabic: the language switch (a visitor's cookie, a signed-in person's saved choice), right to left, Western
@@ -12,7 +13,7 @@ import { seedPlan } from "../helpers/seed-plan";
  * untouched (the other browser tests run in English at the same time).
  */
 const prisma = new PrismaClient();
-const tag = Date.now();
+const tag = uniqueTag();
 const email = `e2e-ar-${tag}@demo.test`;
 const PASSWORD = "Arabic1234!";
 const projectName = `E2E Arabic ${tag}`;
@@ -711,5 +712,69 @@ test.describe("sentences written by the server, in Arabic", () => {
     for (const line of progress) expect(line, line).toMatch(/[؀-ۿ]/);
     expect(progress.join(" ")).not.toMatch(/Reviewing|Contacting|Saving|Refining|Trying/);
     expect(lines.some((l) => l.type === "done")).toBe(true);
+  });
+
+  /**
+   * Slice A (the last English the application wrote): a note a rule writes is said in Arabic where it is drawn. Here the
+   * clean-up of a second copy of a standard item on Step 3: the note is made in the browser and again by the server.
+   */
+  test("a repair note is Arabic: a second copy of a standard item is merged on Step 3", async ({
+    page,
+  }) => {
+    test.setTimeout(120_000);
+    const lessons = await prisma.activity.findFirstOrThrow({
+      where: { projectId: lateId, standardKey: "LESSONS_LEARNED" },
+    });
+    const dup = await prisma.activity.create({
+      data: {
+        projectId: lateId,
+        workstreamId: lessons.workstreamId,
+        wbsCode: "9.9",
+        name: "Formal Closure/Sign-off",
+        processGroup: "CLOSING",
+        durationO: 0,
+        durationM: 0,
+        durationP: 0,
+        isGate: true,
+        isMilestone: true,
+        order: 999,
+      },
+    });
+    await prisma.dependency.create({
+      data: {
+        projectId: lateId,
+        successorId: dup.id,
+        predecessorId: lessons.id,
+        type: "FS",
+        lagDays: 0,
+      },
+    });
+    await page
+      .context()
+      .addCookies([{ name: "pmo_locale", value: "ar", domain: "localhost", path: "/" }]);
+    await page.addInitScript(() => localStorage.setItem("theme", "light"));
+    await page.goto("/login");
+    await hydrated(page.getByLabel("البريد الإلكتروني"));
+    await page.getByLabel("البريد الإلكتروني").fill(email);
+    await page.getByLabel("كلمة المرور").fill(PASSWORD);
+    await page.getByRole("button", { name: "تسجيل الدخول" }).click();
+    await page.waitForURL("**/dashboard");
+
+    await page.goto(`/projects/${lateId}/wizard/3`);
+    const box = page.getByTestId("cleanup-standard-items");
+    // the name a person gave stays; what happened to it is said in Arabic
+    await expect(box).toContainText('"Formal Closure/Sign-off" كان نسخة ثانية من');
+    await expect(box).toContainText("ودُمج فيه.");
+    expect(await box.innerText()).not.toMatch(/was a second copy|merged into it/);
+    const button = box.getByRole("button");
+    await hydrated(button);
+    await button.click();
+    const done = page.getByTestId("cleanup-done");
+    await expect(done).toContainText("ودُمج فيه.", { timeout: 30_000 });
+    expect(await done.innerText()).not.toMatch(/was a second copy|merged into it/);
+    await expect(page.getByTestId("cleanup-standard-items")).toHaveCount(0);
+    expect(
+      await prisma.activity.count({ where: { projectId: lateId, name: "Formal Closure/Sign-off" } })
+    ).toBe(0);
   });
 });

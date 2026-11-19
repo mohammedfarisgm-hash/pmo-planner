@@ -4,7 +4,7 @@ import { useRouter } from "next/navigation";
 import { memo, useCallback, useEffect, useMemo, useRef, useState, useTransition } from "react";
 import { useTranslations } from "next-intl";
 import { useLabeller } from "@/i18n/labeller";
-import { screenText } from "@/lib/screen-text";
+import { screenNotes, screenText } from "@/lib/screen-text";
 import {
   DndContext,
   KeyboardSensor,
@@ -627,7 +627,7 @@ export function WbsEditor({
       if (!r.ok || !r.data) throw new Error(r.error ?? t("couldNotCleanUp"));
       setPlan(r.data.plan);
       setCleanedUp([
-        ...r.data.merged,
+        ...screenNotes(r.data.merged, L),
         ...r.data.moved.map((n) => t("moved", { name: n })),
         ...r.data.removedWorkstreams.map((n) => t("workstreamRemoved", { name: n })),
       ]);
@@ -803,7 +803,7 @@ export function WbsEditor({
               >
                 <p className="font-medium">{t("duplicates")}</p>
                 <ul className="list-disc ps-5">
-                  {cleanup.merged.map((m) => (
+                  {screenNotes(cleanup.merged, L).map((m) => (
                     <li key={m}>{m}</li>
                   ))}
                   {cleanup.removedWorkstreams.map((w) => (

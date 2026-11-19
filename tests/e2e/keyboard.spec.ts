@@ -3,6 +3,7 @@ import { PrismaClient } from "@prisma/client";
 import { expect, test, type Page } from "@playwright/test";
 import { hydrated } from "../helpers/e2e-ready";
 import { seedPlan } from "../helpers/seed-plan";
+import { uniqueTag } from "../helpers/unique-tag";
 
 /**
  * Phase 10, accessibility: what axe cannot judge. Everything a person does with a mouse can be done with the keyboard:
@@ -11,7 +12,7 @@ import { seedPlan } from "../helpers/seed-plan";
  * width (WCAG 1.4.10, reflow) are checked at 320 px.
  */
 const prisma = new PrismaClient();
-const tag = Date.now();
+const tag = uniqueTag();
 const projectNames: string[] = [];
 
 test.afterAll(async () => {
@@ -149,7 +150,8 @@ test("Tab visits the sign-in page in reading order, and a failed sign-in keeps t
   }
   expect(order).toEqual(["email", "password", "Sign in", "Create an account"]);
   // The form submits with Enter from the password field.
-  await page.getByLabel("Email").fill("nobody-keyboard@demo.test");
+  // An address of this run's own (a fixed one is locked after five runs in a quarter of an hour: the app's rule).
+  await page.getByLabel("Email").fill(`nobody-keyboard-${tag}@demo.test`);
   await page.getByLabel("Password").fill("not-the-password");
   await page.keyboard.press("Enter");
   await expect(page.getByText("Invalid email or password")).toBeVisible();

@@ -348,12 +348,13 @@ describe("what the files contain", () => {
   it("CSV: the schedule and each other table", async () => {
     const schedule = await csvOf(pm);
     const dbCount = await prisma.activity.count({ where: { projectId } });
-    const bufferLine = String(schedule.rows.at(-1)?.[1] ?? "").startsWith(
-      "Project contingency buffer"
-    )
-      ? 1
-      : 0;
-    expect(schedule.rows).toHaveLength(dbCount + 1 + bufferLine);
+    // The header, every activity, the contingency carried at the end of the project when there is one (a line with
+    // dates), and the contingency sentence as the last line.
+    const names = schedule.rows.map((r) => String(r[1] ?? ""));
+    const bufferLine = names.some((n) => n.startsWith("Project contingency buffer")) ? 1 : 0;
+    expect(names.at(-1)!.startsWith("Contingency buffer: ")).toBe(true);
+    expect(names.at(-1)).toMatch(/working days? of contingency/);
+    expect(schedule.rows).toHaveLength(dbCount + 2 + bufferLine);
     const changes = await csvOf(pm, "changes");
     expect(changes.rows).toHaveLength(5);
     expect(changes.rows.slice(1).map((r) => r[changes.rows[0].indexOf("Status")])).toEqual([

@@ -2,6 +2,7 @@ import "dotenv/config";
 import { PrismaClient } from "@prisma/client";
 import { expect, test, type Browser, type Page } from "@playwright/test";
 import { seedPlan } from "../helpers/seed-plan";
+import { uniqueTag } from "../helpers/unique-tag";
 
 /**
  * Change control after a baseline, in a real browser: a PM raises change requests and sees their impact;
@@ -12,7 +13,7 @@ import { seedPlan } from "../helpers/seed-plan";
  * Mock provider.
  */
 const prisma = new PrismaClient();
-const tag = Date.now();
+const tag = uniqueTag();
 const projectNames: string[] = [];
 
 test.afterAll(async () => {

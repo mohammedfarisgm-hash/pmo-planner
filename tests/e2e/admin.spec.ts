@@ -1,6 +1,7 @@
 import "dotenv/config";
 import { PrismaClient } from "@prisma/client";
 import { expect, test, type Page } from "@playwright/test";
+import { uniqueTag } from "../helpers/unique-tag";
 
 /**
  * Admin and shell features in a real browser: API keys never reach the page,
@@ -8,7 +9,7 @@ import { expect, test, type Page } from "@playwright/test";
  * Needs the demo seed (`npm run db:seed`).
  */
 const prisma = new PrismaClient();
-const tag = Date.now();
+const tag = uniqueTag();
 const createdOrgEmails: string[] = [];
 
 test.afterAll(async () => {

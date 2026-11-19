@@ -6,6 +6,7 @@ import { requireActor } from "@/lib/auth/session";
 import { hasOrgPermission } from "@/lib/auth/permissions";
 import { AI_PROVIDER_LABELS, labelOf } from "@/lib/labels";
 import { getUsageReport, type UsageRow } from "@/server/ai-admin";
+import { forReader } from "@/server/reader-language";
 
 function Table({ title, rows }: { title: string; rows: UsageRow[] }) {
   const t = useTranslations("admin.ai");
@@ -49,6 +50,10 @@ export default async function AIUsagePage() {
   const actor = await requireActor();
   if (!hasOrgPermission(actor.role, "org:view_ai_usage")) notFound();
   const report = await getUsageReport(actor);
+  // A row that is not a person of the organization is named by the service ("System", "Unknown user").
+  const byUser = await Promise.all(
+    report.byUser.map(async (r) => ({ ...r, label: await forReader(r.label) }))
+  );
   const t = await getTranslations("admin.ai");
   const tc = await getTranslations("wizard.common");
   const tag = await getLocale();
@@ -65,7 +70,7 @@ export default async function AIUsagePage() {
       </p>
       <Table title={t("byProvider")} rows={report.byProvider} />
       <Table title={t("byModel")} rows={report.byModel} />
-      <Table title={t("byUser")} rows={report.byUser} />
+      <Table title={t("byUser")} rows={byUser} />
       {report.caps.some((c) => c.monthlyCapUsd != null || c.monthlyTokenCap != null) && (
         <div className="space-y-2">
           <h2 className="text-lg font-medium">{t("caps")}</h2>

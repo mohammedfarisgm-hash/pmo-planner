@@ -5,6 +5,7 @@ import { buildTable, buildTables, TABLE_IDS } from "@/lib/exports/tables";
 import { tableToCsv } from "@/lib/exports/csv/csv";
 import { buildWorkbook } from "@/lib/exports/excel/excel";
 import { FORMULA_START } from "@/lib/exports/sanitize";
+import { bufferText } from "@/lib/progress/buffer";
 import { DANGEROUS, sampleModel } from "../../helpers/export-model";
 
 /** XML turns a bare carriage return into a line feed when a file is read back; the cell still starts with the quote. */
@@ -66,7 +67,15 @@ describe("CSV", () => {
     expect(text.endsWith("\r\n")).toBe(true);
     const rows = readCsv(text);
     expect(rows[0]).toEqual(t.columns.map((c) => c.header));
-    expect(rows).toHaveLength(plain.activities.length + 2); // + header, + the buffer line
+    // + the header, + the buffer carried at the end of the project, + the contingency sentence
+    expect(rows).toHaveLength(plain.activities.length + 3);
+    // The last line is the sentence the Timeline carries, in the activity column, with nothing in any other cell.
+    expect(rows.at(-1)![1]).toBe(`Contingency buffer: ${bufferText(plain.meta.buffer)}`);
+    expect(rows.at(-1)!.filter((cell) => cell !== "")).toHaveLength(1);
+    expect(rows.at(-2)![1]).toBe("Project contingency buffer (end of project)");
+    // The workbook does not get that line: its Timeline sheet has the sentence.
+    expect(t.rows).toHaveLength(plain.activities.length + 1);
+    expect(t.flatFileRows).toHaveLength(1);
     // Every row has every column: quoting held.
     for (const r of rows) expect(r).toHaveLength(t.columns.length);
     const first = plain.activities[0];

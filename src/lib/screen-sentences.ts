@@ -268,8 +268,124 @@ export const ACTION_SHAPES: readonly string[] = [
   // ---- the template library
   "The template file is too large (at most {n} KB).",
   "Unsupported template version {found}; this app reads version {supported}.",
-  "Invalid template: {details}",
 ];
+
+/**
+ * Notes a rule writes after a generation, a clean-up or a change request: what it dropped, repaired or filled in
+ * (`src/lib/plan/from-ai.ts`, `reduce.ts`, `cleanup.ts`, `raci/`, `risks/`, `comms/`, `stakeholders/suggest.ts`,
+ * `templates/tailor.ts`, `src/server/change-control.ts`). They are stored and streamed in English and said again where
+ * they are drawn. `tests/unit/i18n/generated-sentences.test.ts` reads those files and fails for a note that is not here.
+ */
+export const REPAIR_SENTENCES: readonly string[] = [
+  "Left out the Project Manager: the plan is theirs, not an audience.",
+  "Added the weekly project team meeting.",
+  "A name with an e-mail address was ignored.",
+  "No changes were needed.",
+];
+
+/** Repair notes with names or figures. A count has two shapes in English (one row, several rows): both are listed. */
+export const REPAIR_SHAPES: readonly string[] = [
+  // ---- a plan from a model (plan/from-ai.ts)
+  'Dropped a dependency of "{name}" on an unknown activity ({key}).',
+  'Dropped a self-dependency on "{name}".',
+  'Ignored a duplicate activity key "{key}" ("{name}").',
+  '"{name}" named an unknown parent ({key}); moved to the top level.',
+  '"{name}" had a parent in another workstream; moved to the top level.',
+  'Broke a nesting loop at "{name}".',
+  'Removed a circular dependency: "{pred}" -> "{succ}".',
+  'Removed a circular dependency involving "{name}".',
+  // ---- links tidied, duplicates merged (plan/reduce.ts, plan/cleanup.ts)
+  '"{name}" no longer lists "{pred}": it already waits for it through another activity.',
+  '"{copy}" was a second copy of "{keep}" and was merged into it.',
+  // ---- RACI (raci/from-ai.ts, raci/model.ts)
+  "Ignored {n} row for activities that do not exist.",
+  "Ignored {n} rows for activities that do not exist.",
+  "Ignored {n} reference to stakeholders that do not exist.",
+  "Ignored {n} references to stakeholders that do not exist.",
+  "Ignored {n} repeated row for the same activity.",
+  "Ignored {n} repeated rows for the same activity.",
+  "{item}: the gate's approver is its Accountable person.",
+  "{item}: kept one Accountable person.",
+  "{item}: added a Responsible person.",
+  "{item}: added an Accountable person.",
+  "{item}: made one of the Responsible people Accountable.",
+  "{item}: the Sponsor approves, the Project Manager prepares.",
+  "{item}: the Sponsor is not responsible for day-to-day work; the Project Manager is.",
+  // ---- risks (risks/from-ai.ts)
+  "Ignored {n} risk for workstreams that do not exist.",
+  "Ignored {n} risks for workstreams that do not exist.",
+  "Left out {n} risk whose title was already in the register.",
+  "Left out {n} risks whose title was already in the register.",
+  "Kept the {max} highest-scoring risks in {n} workstream.",
+  "Kept the {max} highest-scoring risks in {n} workstreams.",
+  "Added {n} standard risk so every workstream has at least {min}.",
+  "Added {n} standard risks so every workstream has at least {min}.",
+  // ---- communication plan (comms/from-ai.ts)
+  "{n} item referred to a stakeholder that does not exist and was kept as a group.",
+  "{n} items referred to a stakeholder that does not exist and were kept as a group.",
+  "Added a standard item for {n} stakeholder the answer left out.",
+  "Added a standard item for {n} stakeholders the answer left out.",
+  // ---- stakeholders (stakeholders/suggest.ts)
+  'Dropped a duplicate suggestion for "{name}".',
+  "{n} suggested quadrant was recalculated from power and interest using your organization's threshold.",
+  "{n} suggested quadrants were recalculated from power and interest using your organization's threshold.",
+  // ---- a template tailored by a model (templates/tailor.ts)
+  'Rename ignored: no activity "{key}".',
+  '"{name}" is a standard or event item and keeps its name.',
+  'Duration ignored: no activity "{key}".',
+  '"{name}" has a fixed length and keeps it.',
+  'Removal ignored: no activity "{key}".',
+  '"{name}" has sub-activities and cannot be removed.',
+  '"{name}" is the last activity of its workstream and stays.',
+  '"{name}" cannot be removed.',
+  'Addition "{name}" ignored: its key must be new.',
+  'Addition "{name}" ignored: no workstream "{key}".',
+  'Addition "{name}" ignored: it contains an e-mail address.',
+  // ---- what approving a change request fills in (server/change-control.ts)
+  "{item}: approver set to {name} (the suggested approver).",
+];
+
+/** The sentences of repair notes that are written again piece by piece (their rules are in screen-text.ts). */
+export const REPAIR_TEMPLATES = {
+  /** "Changes: 2 renamed, 1 removed." (templates/tailor.ts): the list is said again part by part. */
+  changes: "Changes: {list}.",
+  renamed: "{n} renamed",
+  retimed: "{n} re-timed",
+  removed: "{n} removed",
+  added: "{n} added",
+  /** What approving a change request filled in from the default RACI (server/change-control.ts). */
+  raciFilled:
+    "{item}: Responsible {responsible}, Accountable {accountable} (filled in from the default RACI).",
+  nobody: "nobody",
+} as const;
+
+/**
+ * What the application itself writes about an AI provider (never the provider's own words: an error body a provider
+ * sent stays as it was received, inside one of these sentences).
+ */
+export const AI_SENTENCES: readonly string[] = [
+  "Bedrock requires an AWS region",
+  "Azure OpenAI requires an endpoint",
+  "Ollama / OpenAI-compatible requires a base URL",
+  "AI_DEFAULT_PROVIDER=none is a test-only switch (it turns the AI off) and is refused outside test mode. Remove it from the environment, or set a real provider (for example AI_DEFAULT_PROVIDER=ANTHROPIC with its key and model).",
+  // who a usage row belongs to when it is not a person of the organization (server/ai-admin.ts)
+  "System",
+  "Unknown user",
+];
+
+/**
+ * "<kind>: <what the provider said>" (a failed connection test): the kind is ours, the rest is the provider's and is
+ * kept as received. One sentence per kind of `ProviderErrorKind`.
+ */
+export const PROVIDER_FAILURES = {
+  auth: "The provider refused the credentials: {details}",
+  rate_limit: "The provider is limiting requests: {details}",
+  timeout: "The provider did not answer in time: {details}",
+  bad_request: "The provider refused the request: {details}",
+  server: "The provider's server failed: {details}",
+  network: "The provider could not be reached: {details}",
+  unknown: "The provider failed: {details}",
+} as const;
 
 /** A sentence that comes first and is followed by another one, which is said again on its own. */
 export const LEAD_INS: readonly string[] = [
@@ -293,4 +409,8 @@ export const ACTION_TEMPLATES = {
   planErrors: "The plan would have errors: {issues}",
   baselineBlocked: "The baseline cannot be set yet: {things} to fix.",
   changeBlocked: "The change cannot be approved yet: {things} to fix.",
+  /** A change request refused for what one of its changes holds (lib/change/ops.ts). */
+  inChange: "{what} (change {n})",
+  /** A template file that is refused: what is wrong with it is said again, the path of the field is kept. */
+  invalidTemplate: "Invalid template: {details}",
 } as const;
