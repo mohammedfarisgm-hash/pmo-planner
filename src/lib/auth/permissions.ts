@@ -130,6 +130,14 @@ export function effectiveProjectRole(ctx: ProjectAccessContext): ProjectRole | n
   return explicit;
 }
 
+/**
+ * Whether a person can be given work on a project: only someone who can report progress on it. A Viewer (on the project,
+ * or in the organization, whatever their project role) cannot, so work is never assigned to them (Phase 10, slice B2).
+ */
+export function canTakeWork(ctx: ProjectAccessContext): boolean {
+  return hasProjectPermission(ctx, "project:update_progress");
+}
+
 /** Project-level permission check, honoring project-role overrides. */
 export function hasProjectPermission(ctx: ProjectAccessContext, permission: Permission): boolean {
   if (ctx.orgRole === "ORG_ADMIN") return ORG_PERMISSIONS.ORG_ADMIN.has(permission);

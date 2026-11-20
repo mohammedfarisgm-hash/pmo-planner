@@ -765,13 +765,20 @@ export const LABELS_AR: Record<string, string> = {
     "AI_DEFAULT_PROVIDER=none مفتاح للاختبار فقط (يوقف الذكاء الاصطناعي) ويُرفض خارج وضع الاختبار. احذفه من متغيرات البيئة، أو عيّن مزوّداً حقيقياً (مثلاً AI_DEFAULT_PROVIDER=ANTHROPIC مع مفتاحه ونموذجه).",
   System: "النظام",
   "Unknown user": "مستخدم غير معروف",
-  "The provider refused the credentials: {details}": "رفض المزوّد بيانات الاعتماد: {details}",
-  "The provider is limiting requests: {details}": "المزوّد يحدّ من عدد الطلبات: {details}",
-  "The provider did not answer in time: {details}": "لم يُجب المزوّد في الوقت المحدد: {details}",
-  "The provider refused the request: {details}": "رفض المزوّد الطلب: {details}",
-  "The provider's server failed: {details}": "تعطّل خادم المزوّد: {details}",
-  "The provider could not be reached: {details}": "تعذّر الوصول إلى المزوّد: {details}",
-  "The provider failed: {details}": "أخفق المزوّد: {details}",
+  "The provider refused the API key or credentials. Check them and save again. The provider said: {details}":
+    "رفض المزوّد مفتاح API أو بيانات الاعتماد. تحقّق منها واحفظ من جديد. قال المزوّد: {details}",
+  "The provider is limiting requests right now. Wait a minute and try again. The provider said: {details}":
+    "المزوّد يحدّ من عدد الطلبات الآن. انتظر دقيقة وأعد المحاولة. قال المزوّد: {details}",
+  "The provider did not answer in time. Check the address, or allow a longer timeout. The provider said: {details}":
+    "لم يُجب المزوّد في الوقت المحدد. تحقّق من العنوان، أو اسمح بمهلة أطول. قال المزوّد: {details}",
+  "The provider refused the request. Check the model name and the other settings. The provider said: {details}":
+    "رفض المزوّد الطلب. تحقّق من اسم النموذج ومن الإعدادات الأخرى. قال المزوّد: {details}",
+  "The provider's own service failed. Try again later. The provider said: {details}":
+    "تعطّلت خدمة المزوّد نفسها. أعد المحاولة لاحقاً. قال المزوّد: {details}",
+  "Could not connect to the provider. Check the base URL or endpoint, and that the service is running. The provider said: {details}":
+    "تعذّر الاتصال بالمزوّد. تحقّق من عنوان URL الأساسي أو نقطة النهاية، ومن أن الخدمة تعمل. قال المزوّد: {details}",
+  "The connection test failed. The provider said: {details}":
+    "أخفق اختبار الاتصال. قال المزوّد: {details}",
   // ---- the validation library's default messages, said again (validation-text.ts)
   "This field is required": "هذا الحقل مطلوب",
   "Not a valid value: {expected} was expected, {received} was given":
@@ -937,6 +944,9 @@ export const LABELS_AR: Record<string, string> = {
   "Person not found": "الشخص غير موجود",
   "Choose Editor, Contributor or Viewer": "اختر محرِّراً أو مساهماً أو مشاهداً",
   "That person is already on the team": "ذلك الشخص عضو في الفريق بالفعل",
+  "Nothing was deleted: confirm the deletion first.": "لم يُحذف شيء: أكّد الحذف أولاً.",
+  "Only someone who can report progress on this project can be given work.":
+    "لا تُسنَد الأعمال إلا لمن يستطيع الإبلاغ عن التقدم في هذا المشروع.",
   "The project owner cannot be changed here": "لا يمكن تغيير مالك المشروع من هنا",
   "The project owner is already on the team": "مالك المشروع عضو في الفريق بالفعل",
   "Baseline not found": "خط الأساس غير موجود",

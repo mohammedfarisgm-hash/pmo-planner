@@ -1,3 +1,4 @@
+import { PROVIDER_FAILURES } from "@/lib/screen-sentences";
 import type { ProviderId } from "./types";
 
 export type ProviderErrorKind =
@@ -16,6 +17,15 @@ export class ProviderError extends Error {
     super(message);
     this.name = "ProviderError";
   }
+}
+
+/**
+ * What a failed connection test says: what failed and what to check, then the provider's own words as received (one
+ * sentence per kind, `PROVIDER_FAILURES`; a screen says it again in the reader's language). Every adapter's
+ * `testConnection` words a failure with this.
+ */
+export function failureSentence(err: ProviderError): string {
+  return PROVIDER_FAILURES[err.kind].replace("{details}", () => err.message);
 }
 
 /** The model answered, but the answer failed JSON parsing or Zod validation. */

@@ -157,6 +157,9 @@ export const ACTION_SENTENCES: readonly string[] = [
   "Person not found",
   "Choose Editor, Contributor or Viewer",
   "That person is already on the team",
+  "Only someone who can report progress on this project can be given work.",
+  // a removal that was not confirmed (src/app/(app)/admin/library/actions.ts)
+  "Nothing was deleted: confirm the deletion first.",
   "The project owner cannot be changed here",
   "The project owner is already on the team",
   // ---- baseline, progress, re-planning, moving work (src/server/baseline.ts, tracking.ts, src/lib/scheduler/reschedule.ts)
@@ -383,17 +386,22 @@ export const AI_SENTENCES: readonly string[] = [
 ];
 
 /**
- * "<kind>: <what the provider said>" (a failed connection test): the kind is ours, the rest is the provider's and is
- * kept as received. One sentence per kind of `ProviderErrorKind`.
+ * What a failed connection test says (`failureSentence`, src/lib/ai/errors.ts): what failed and what to check, in a
+ * sentence of ours, then the provider's own words exactly as received. One per kind of `ProviderErrorKind`. (It said
+ * "network: Connection error.", a code word and the provider library's words: Phase 10, slice B2.)
  */
 export const PROVIDER_FAILURES = {
-  auth: "The provider refused the credentials: {details}",
-  rate_limit: "The provider is limiting requests: {details}",
-  timeout: "The provider did not answer in time: {details}",
-  bad_request: "The provider refused the request: {details}",
-  server: "The provider's server failed: {details}",
-  network: "The provider could not be reached: {details}",
-  unknown: "The provider failed: {details}",
+  auth: "The provider refused the API key or credentials. Check them and save again. The provider said: {details}",
+  rate_limit:
+    "The provider is limiting requests right now. Wait a minute and try again. The provider said: {details}",
+  timeout:
+    "The provider did not answer in time. Check the address, or allow a longer timeout. The provider said: {details}",
+  bad_request:
+    "The provider refused the request. Check the model name and the other settings. The provider said: {details}",
+  server: "The provider's own service failed. Try again later. The provider said: {details}",
+  network:
+    "Could not connect to the provider. Check the base URL or endpoint, and that the service is running. The provider said: {details}",
+  unknown: "The connection test failed. The provider said: {details}",
 } as const;
 
 /** A sentence that comes first and is followed by another one, which is said again on its own. */

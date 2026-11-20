@@ -9,7 +9,7 @@ import type {
   StructuredRequest,
   Usage,
 } from "../types";
-import { classifyError } from "../errors";
+import { classifyError, failureSentence } from "../errors";
 import { parseStructuredText, toJsonSchema } from "../json";
 import { sanitizeSchemaForGemini } from "./sanitize-for-gemini";
 
@@ -72,7 +72,7 @@ export class GeminiProvider implements LLMProvider {
       return { ok: true, latencyMs: Date.now() - started };
     } catch (e) {
       const err = classifyError(this.id, e, this.secrets);
-      return { ok: false, error: `${err.kind}: ${err.message}`, latencyMs: Date.now() - started };
+      return { ok: false, error: failureSentence(err), latencyMs: Date.now() - started };
     }
   }
 

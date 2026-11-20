@@ -67,6 +67,9 @@ async function project(
     await prisma.projectMember.create({
       data: { projectId: p.id, userId: m.id, role: "CONTRIBUTOR" },
     });
+    // A project Viewer as well: they read the project, and work is never given to them (slice B2).
+    const v = await prisma.user.findUniqueOrThrow({ where: { email: "viewer@demo.test" } });
+    await prisma.projectMember.create({ data: { projectId: p.id, userId: v.id, role: "VIEWER" } });
   }
   await seedPlan(prisma, p.id);
   await prisma.stakeholder.createMany({
@@ -472,9 +475,11 @@ test("a team member sees and updates only the work assigned to them", async ({ p
 
   const mine = await leafTask(id, false);
   await page.goto(`/projects/${id}/progress`);
-  await page
-    .getByLabel(`Assigned to, ${mine.wbsCode} ${mine.name}`)
-    .selectOption({ label: "Tariq Member" });
+  const assignee = page.getByLabel(`Assigned to, ${mine.wbsCode} ${mine.name}`);
+  // The project Viewer is not offered: they could never report on the work.
+  await expect(assignee).toBeVisible();
+  expect(await assignee.locator("option").allTextContents()).not.toContain("Vera Viewer");
+  await assignee.selectOption({ label: "Tariq Member" });
   await expect
     .poll(
       async () => (await prisma.activity.findUniqueOrThrow({ where: { id: mine.id } })).assigneeId

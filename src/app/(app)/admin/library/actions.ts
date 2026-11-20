@@ -3,6 +3,7 @@
 import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import { requireActor } from "@/lib/auth/session";
+import { isConfirmed } from "@/lib/confirm";
 import { ForbiddenError } from "@/lib/auth/permissions";
 import {
   createLibraryEntry,
@@ -44,7 +45,9 @@ export async function updateEntryAction(fd: FormData): Promise<void> {
   await run(() => updateLibraryEntry(actor, String(fd.get("entryId")), fields(fd)));
 }
 
+/** Deletes a role of the library, only once the page has asked and the person said yes. */
 export async function deleteEntryAction(fd: FormData): Promise<void> {
   const actor = await requireActor();
+  if (!isConfirmed(fd)) back("error", "Nothing was deleted: confirm the deletion first.");
   await run(() => deleteLibraryEntry(actor, String(fd.get("entryId"))));
 }

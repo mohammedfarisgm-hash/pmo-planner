@@ -329,9 +329,18 @@ test("Org Admin can manage the stakeholder library; other roles cannot see it", 
   await expect(renamed().getByRole("checkbox")).toBeChecked();
   await expect(renamed().getByLabel(/^Usual concerns of/)).toHaveValue("Updated concerns");
 
+  // Deleting asks first (slice B2): Cancel keeps the role, "Yes, delete" removes it.
   await renamed()
     .getByRole("button", { name: /^Delete / })
     .click();
+  await expect(renamed()).toContainText(`Delete ${role} (renamed) from the library?`);
+  await renamed().getByRole("button", { name: "Cancel" }).click();
+  await expect(renamed().getByRole("button", { name: "Yes, delete" })).toHaveCount(0);
+  await expect(renamed()).toBeVisible();
+  await renamed()
+    .getByRole("button", { name: /^Delete / })
+    .click();
+  await renamed().getByRole("button", { name: "Yes, delete" }).click();
   await expect(page.getByRole("status")).toHaveText("Saved.");
   await expect(renamed()).toHaveCount(0);
 });

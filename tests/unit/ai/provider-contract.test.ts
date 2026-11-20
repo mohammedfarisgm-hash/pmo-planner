@@ -178,6 +178,27 @@ describe.each(targets)("LLMProvider contract: $name", ({ name, make }) => {
         const r = await provider().testConnection();
         expect(r.ok).toBe(false);
         expect(r.error).not.toContain(KEY);
+        // A plain sentence of what failed and what to check, then the provider's own words; never a code word in front
+        // ("auth: ..."; a failed test read "network: Connection error." in the running application, slice B2).
+        expect(r.error).toMatch(
+          /^The provider refused the API key or credentials. .+ The provider said: /
+        );
+        expect(r.error).not.toMatch(
+          /^(auth|rate_limit|timeout|bad_request|server|network|unknown):/
+        );
+      }
+    );
+
+    it.skipIf(name === "MOCK")(
+      "a server nobody answers at is said plainly: what could not be reached, and what to check",
+      async () => {
+        // The same settings, pointed at a port nothing listens on.
+        const t = JSON.parse(JSON.stringify(make()).split(url).join("http://127.0.0.1:9"));
+        const r = await createProvider({ ...t, timeoutMs: 5_000 }).testConnection();
+        expect(r.ok).toBe(false);
+        expect(r.error).toMatch(
+          /^Could not connect to the provider. Check the base URL or endpoint, and that the service is running. The provider said: /
+        );
       }
     );
 

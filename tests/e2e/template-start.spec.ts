@@ -6,16 +6,35 @@ import { uniqueTag } from "../helpers/unique-tag";
 /**
  * Phase 9, "Start from template" on Step 1, in a real browser (the dev server runs the Mock AI provider): choose a
  * built-in template, see its preview, let the AI adapt it, and land on the work breakdown with the plan filled in and no
- * date anywhere. Needs the demo seed. The projects it makes are removed afterwards.
+ * date anywhere. Needs the demo seed.
+ *
+ * Starting a project from a template records a use of it ("Used N times" in the library), so the project is started in
+ * an organization of this test's own, removed afterwards with everything in it: the demo organization's built-in Event
+ * template had been "used" 52 times by this test alone (Phase 10, slice B2; the guard is tests/helpers/demo-guard.ts).
  */
 const prisma = new PrismaClient();
 const tag = uniqueTag();
-const names: string[] = [];
+const ownOrgEmail = `template-start-${tag}@example.test`;
 
 test.afterAll(async () => {
-  if (names.length) await prisma.project.deleteMany({ where: { name: { in: names } } });
+  const owner = await prisma.user.findUnique({ where: { email: ownOrgEmail } });
+  if (owner?.organizationId) {
+    await prisma.project.deleteMany({ where: { organizationId: owner.organizationId } });
+    await prisma.organization.delete({ where: { id: owner.organizationId } });
+  }
   await prisma.$disconnect();
 });
+
+/** Signs up an organization of this test's own; its first user is its Org Admin, who may use templates. */
+async function ownOrganization(page: Page) {
+  await page.goto("/signup");
+  await page.getByLabel("Organization name").fill(`Template Start Co ${tag}`);
+  await page.getByLabel("Your name").fill("Owner");
+  await page.getByLabel("Work email").fill(ownOrgEmail);
+  await page.getByLabel(/^Password/).fill("password123");
+  await page.getByRole("button", { name: "Create account" }).click();
+  await page.waitForURL("**/onboarding");
+}
 
 async function login(page: Page, email: string) {
   await page.goto("/login");
@@ -29,7 +48,7 @@ test("a built-in template, adapted by the AI, fills the plan and goes straight t
   page,
 }) => {
   test.setTimeout(120_000);
-  await login(page, "pm@demo.test");
+  await ownOrganization(page);
   await page.getByRole("link", { name: "New project" }).click();
   await expect(page.getByTestId("template-picker")).toBeVisible();
 
@@ -44,7 +63,6 @@ test("a built-in template, adapted by the AI, fills the plan and goes straight t
   await page.getByTestId("template-tailor").check();
 
   const name = `E2E From template ${tag}`;
-  names.push(name);
   await page.getByLabel("Project or event name").fill(name);
   await page
     .getByLabel("What do you want to achieve?")

@@ -82,8 +82,22 @@ test("a saved API key is never sent to the browser (pages, RSC payloads, actions
   for (const b of bodies) expect(b).not.toContain(canary);
   await expect(page.locator(`input[value*="${canary}"]`)).toHaveCount(0);
 
-  // Leave the demo org as we found it.
-  if (stored) await prisma.aIProviderConfig.delete({ where: { id: stored.id } });
+  // Remove it through the page: it asks first (slice B2). Cancel keeps it; "Yes, remove" removes it, which leaves the
+  // demo organization as we found it.
+  await page.goto("/admin/ai");
+  const again = page.locator("details").filter({ hasText: "OpenAI" }).first();
+  await again.locator("summary").click();
+  await again.getByTestId("remove-OPENAI").click();
+  await expect(again.getByTestId("remove-OPENAI-confirm")).toContainText("Remove OpenAI?");
+  await again.getByRole("button", { name: "Cancel" }).click();
+  await expect(again.getByRole("button", { name: "Yes, remove" })).toHaveCount(0);
+  await again.getByTestId("remove-OPENAI").click();
+  await again.getByRole("button", { name: "Yes, remove" }).click();
+  await expect
+    .poll(() => prisma.aIProviderConfig.count({ where: { id: stored?.id } }), {
+      timeout: 15_000,
+    })
+    .toBe(0);
 });
 
 test("org settings, logo, calendar holidays, theme toggle and project filters", async ({

@@ -5,6 +5,7 @@ import { forReader } from "@/server/reader-language";
 import { hasOrgPermission } from "@/lib/auth/permissions";
 import { listLibrary } from "@/server/stakeholder-library";
 import { Button } from "@/components/ui/button";
+import { ConfirmSubmit } from "@/components/confirm-submit";
 import { Input } from "@/components/ui/input";
 import { createEntryAction, deleteEntryAction, updateEntryAction } from "./actions";
 
@@ -18,6 +19,7 @@ export default async function StakeholderLibraryPage({
   const [entries, sp] = await Promise.all([listLibrary(actor), searchParams]);
   const t = await getTranslations("admin.library");
   const ta = await getTranslations("admin");
+  const tw = await getTranslations("wizard.common");
   return (
     <section className="space-y-6">
       <h1 className="text-2xl font-semibold">{t("title")}</h1>
@@ -82,15 +84,15 @@ export default async function StakeholderLibraryPage({
               <Button type="submit" size="sm" variant="outline">
                 {ta("save")}
               </Button>
-              <Button
-                type="submit"
+              <ConfirmSubmit
                 size="sm"
-                variant="ghost"
+                label={t("delete")}
+                ariaLabel={t("deleteLabel", { name: e.roleName })}
+                question={t("deleteQuestion", { name: e.roleName })}
+                yes={t("deleteYes")}
+                cancel={tw("cancel")}
                 formAction={deleteEntryAction}
-                aria-label={t("deleteLabel", { name: e.roleName })}
-              >
-                {t("delete")}
-              </Button>
+              />
             </form>
           </li>
         ))}

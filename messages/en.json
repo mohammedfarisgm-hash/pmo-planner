@@ -1352,7 +1352,9 @@
       "roleName": "Role name: {name}",
       "concernsOf": "Usual concerns of {name}",
       "deleteLabel": "Delete {name}",
-      "delete": "Delete"
+      "delete": "Delete",
+      "deleteQuestion": "Delete {name} from the library? Projects that already have this stakeholder keep it.",
+      "deleteYes": "Yes, delete"
     },
     "calendars": {
       "weekendDays": "Weekend days",
@@ -1495,7 +1497,9 @@
       "outputPlaceholder": "Output $ / 1M tokens",
       "outputLabel": "Output cost per million tokens",
       "savePrice": "Save price",
-      "regionPlaceholder": "e.g. eu-central-1"
+      "regionPlaceholder": "e.g. eu-central-1",
+      "removeQuestion": "Remove {name}? Its key, its settings and any routing to it are deleted.",
+      "removeYes": "Yes, remove"
     }
   }
 }

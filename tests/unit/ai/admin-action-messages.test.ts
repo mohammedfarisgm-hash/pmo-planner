@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
+import { failureSentence, ProviderError } from "@/lib/ai/errors";
 
 /**
  * What the AI settings actions answer with when something is refused: a sentence, in the reader's language. Two things
@@ -76,11 +77,14 @@ describe("a connection test that fails", () => {
   it("says what kind of failure it was in the reader's language and keeps the provider's own words", async () => {
     const { testConnectionAction } = await import("@/app/(app)/admin/ai/actions");
     const body = '401 {"error":{"message":"Incorrect API key provided"}}';
-    failWith.test = { ok: false, error: `auth: ${body}`, latencyMs: 12 };
-    expect((await testConnectionAction({}, form())).message).toBe(`auth: ${body}`);
+    const sentence = failureSentence(new ProviderError("OPENAI", "auth", body));
+    failWith.test = { ok: false, error: sentence, latencyMs: 12 };
+    expect((await testConnectionAction({}, form())).message).toBe(
+      `The provider refused the API key or credentials. Check them and save again. The provider said: ${body}`
+    );
     locale = "ar";
     expect((await testConnectionAction({}, form())).message).toBe(
-      `رفض المزوّد بيانات الاعتماد: ${body}`
+      `رفض المزوّد مفتاح API أو بيانات الاعتماد. تحقّق منها واحفظ من جديد. قال المزوّد: ${body}`
     );
     failWith.test = { ok: false, error: "Save the provider settings first.", latencyMs: 0 };
     expect((await testConnectionAction({}, form())).message).toMatch(/[؀-ۿ]/);

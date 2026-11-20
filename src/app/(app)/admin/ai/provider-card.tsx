@@ -4,6 +4,7 @@ import { useActionState, useState, useTransition } from "react";
 import { useTranslations } from "next-intl";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { ConfirmSubmit } from "@/components/confirm-submit";
 import { Input } from "@/components/ui/input";
 import { Field, FieldDescription, FieldGroup, FieldLabel } from "@/components/ui/field";
 import type { ProviderConfigView } from "@/server/ai-admin";
@@ -54,6 +55,7 @@ export function ProviderCard({ view }: { view: ProviderConfigView }) {
   const shape = SHAPE[view.providerId] ?? {};
   const t = useTranslations("admin.ai");
   const ta = useTranslations("admin");
+  const tw = useTranslations("wizard.common");
   const [saveState, saveAction, saving] = useActionState<AIActionState, FormData>(
     saveProviderAction,
     {}
@@ -318,9 +320,14 @@ export function ProviderCard({ view }: { view: ProviderConfigView }) {
             {testing ? t("testing") : t("test")}
           </Button>
           {view.configured && (
-            <Button type="submit" variant="destructive" formAction={removeProviderAction}>
-              {t("remove")}
-            </Button>
+            <ConfirmSubmit
+              label={t("remove")}
+              question={t("removeQuestion", { name: LABELS[view.providerId] })}
+              yes={t("removeYes")}
+              cancel={tw("cancel")}
+              formAction={removeProviderAction}
+              testId={`remove-${view.providerId}`}
+            />
           )}
           {saveState.message && (
             <span

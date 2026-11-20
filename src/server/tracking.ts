@@ -8,6 +8,7 @@ import { prisma } from "@/lib/db/prisma";
 import { writeAudit } from "@/lib/audit/audit";
 import {
   assertProjectPermission,
+  canTakeWork,
   ForbiddenError,
   hasProjectPermission,
   type ProjectAccessContext,
@@ -443,23 +444,13 @@ export async function loadTracking(actor: Actor, projectId: string): Promise<Tra
     }),
     // Every risk in the register: "no open risks" and "the register is empty" are different things to say.
     prisma.risk.count({ where: { projectId: c.project.id } }),
-    prisma.projectMember.findMany({
-      where: { projectId: c.project.id },
-      select: { user: { select: { id: true, name: true } } },
-    }),
+    workTakers(c.project.id, c.project.ownerId, actor.organizationId),
     prisma.user.findMany({
       where: { id: { in: core.baselineRows.map((b) => b.createdById) } },
       select: { id: true, name: true },
     }),
   ]);
-  const owner = await prisma.user.findUnique({
-    where: { id: c.project.ownerId },
-    select: { id: true, name: true },
-  });
   const names = new Map(who.map((u) => [u.id, u.name]));
-  const people = new Map<string, string>();
-  for (const m of members) people.set(m.user.id, m.user.name);
-  if (owner) people.set(owner.id, owner.name);
 
   const snapshots = new Map<number, BaselineSnapshot>();
   if (core.baseline) snapshots.set(core.baseline.version, core.baseline.snapshot);
@@ -579,9 +570,7 @@ export async function loadTracking(actor: Actor, projectId: string): Promise<Tra
     topRisks,
     riskCount,
     replan: replanOf(core),
-    members: [...people]
-      .map(([id, name]) => ({ id, name }))
-      .sort((a, b) => a.name.localeCompare(b.name)),
+    members: members.sort((a, b) => a.name.localeCompare(b.name)),
     canEdit: core.access.canEdit,
     canBaseline: core.access.canBaseline,
     canUpdateProgress: core.access.canUpdateProgress,
@@ -723,6 +712,50 @@ export async function loadProgressHistory(actor: Actor, projectId: string, activ
   }));
 }
 
+/**
+ * The people work on a project can be given to: the owner and the members who can report progress on it (`canTakeWork`),
+ * never a Viewer. The "Assigned to" list offers exactly these, and `assignActivity` accepts no one else.
+ */
+async function workTakers(
+  projectId: string,
+  ownerId: string,
+  organizationId: string
+): Promise<{ id: string; name: string }[]> {
+  const [members, owner] = await Promise.all([
+    prisma.projectMember.findMany({
+      where: { projectId },
+      select: {
+        role: true,
+        user: {
+          select: {
+            id: true,
+            name: true,
+            memberships: { where: { organizationId }, select: { role: true } },
+          },
+        },
+      },
+    }),
+    prisma.user.findUnique({
+      where: { id: ownerId },
+      select: {
+        id: true,
+        name: true,
+        memberships: { where: { organizationId }, select: { role: true } },
+      },
+    }),
+  ]);
+  const out = new Map<string, string>();
+  for (const m of members) {
+    const orgRole = m.user.memberships[0]?.role;
+    if (orgRole && canTakeWork({ orgRole, projectRole: m.role, isOwner: m.user.id === ownerId }))
+      out.set(m.user.id, m.user.name);
+  }
+  const ownerRole = owner?.memberships[0]?.role;
+  if (owner && ownerRole && canTakeWork({ orgRole: ownerRole, isOwner: true }))
+    out.set(owner.id, owner.name);
+  return [...out].map(([id, name]) => ({ id, name }));
+}
+
 /** Assigns an activity to a person on the project (or clears it). */
 export async function assignActivity(
   actor: Actor,
@@ -740,12 +773,19 @@ export async function assignActivity(
   if (!act) throw new ForbiddenError("Activity not found");
   if (act._count.children > 0)
     throw new TrackingError("Assign the individual activities inside this group.");
-  if (userId !== null && userId !== project.ownerId) {
-    const m = await prisma.projectMember.findFirst({
-      where: { projectId: project.id, userId },
-      select: { id: true },
-    });
-    if (!m) throw new ForbiddenError("Person not found"); // not on this project
+  if (userId !== null) {
+    const onProject =
+      userId === project.ownerId ||
+      !!(await prisma.projectMember.findFirst({
+        where: { projectId: project.id, userId },
+        select: { id: true },
+      }));
+    if (!onProject) throw new ForbiddenError("Person not found"); // not on this project
+    const takers = await workTakers(project.id, project.ownerId, actor.organizationId);
+    if (!takers.some((t) => t.id === userId))
+      throw new TrackingError(
+        "Only someone who can report progress on this project can be given work."
+      );
   }
   await prisma.$transaction(async (tx) => {
     await tx.activity.update({ where: { id: act.id }, data: { assigneeId: userId } });

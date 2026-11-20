@@ -18,6 +18,9 @@ import { PROVIDER_ENV_VARS } from "./tests/helpers/clear-provider-env";
 const compiled = process.env.E2E_SERVER === "build";
 export default defineConfig({
   testDir: "./tests/e2e",
+  // Snapshots the shared demo organization before the first test and fails the run if the tests did not leave it as they
+  // found it (projects, templates and their uses, people, settings, library, calendars, AI configuration).
+  globalSetup: "./tests/helpers/demo-guard.ts",
   fullyParallel: true,
   forbidOnly: !!process.env.CI,
   retries: process.env.CI ? 2 : 1,

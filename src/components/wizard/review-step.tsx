@@ -22,6 +22,7 @@ import {
   type MeetingSeriesView,
 } from "@/components/comms/comm-plan";
 import { MilestonesGates } from "./milestones-gates";
+import { gatesTabToFix } from "@/lib/baseline/gates-tab";
 import type { ReadinessView } from "@/lib/progress/view-types";
 import type { RaciCell } from "@/lib/raci/model";
 import type { RiskRow } from "@/lib/risks/model";
@@ -68,6 +69,8 @@ export function ReviewStep({
     () => new Map<string, { flush: () => Promise<void>; dirty: () => boolean }>()
   );
   const [tab, setTab] = useState("raci");
+  // What the gates tab lists, and so what its label counts.
+  const gatesToFix = gatesTabToFix(data.readiness).length;
   const [leaving, setLeaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   // Called from each tab on every render: it only refreshes a ref, so it never triggers a render.
@@ -110,9 +113,7 @@ export function ReviewStep({
             <TabsTrigger value="comms">{t("tabComms", { n: data.comms.rows.length })}</TabsTrigger>
             <TabsTrigger value="gates">
               {t("tabGates")}
-              {data.readiness.blockers.length > 0
-                ? " " + t("toFix", { n: data.readiness.blockers.length })
-                : ""}
+              {gatesToFix > 0 ? " " + t("toFix", { n: gatesToFix }) : ""}
             </TabsTrigger>
           </TabsList>
           <TabsContent value="raci" keepMounted>

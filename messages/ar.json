@@ -1353,7 +1353,9 @@
       "roleName": "اسم الدور: {name}",
       "concernsOf": "المخاوف المعتادة لدى {name}",
       "deleteLabel": "حذف {name}",
-      "delete": "حذف"
+      "delete": "حذف",
+      "deleteQuestion": "حذف {name} من المكتبة؟ المشاريع التي لديها صاحب المصلحة هذا تحتفظ به.",
+      "deleteYes": "نعم، احذف"
     },
     "calendars": {
       "weekendDays": "أيام العطلة الأسبوعية",
@@ -1496,7 +1498,9 @@
       "outputPlaceholder": "الإخراج $ / مليون رمز",
       "outputLabel": "تكلفة الإخراج لكل مليون رمز",
       "savePrice": "حفظ السعر",
-      "regionPlaceholder": "مثال: eu-central-1"
+      "regionPlaceholder": "مثال: eu-central-1",
+      "removeQuestion": "إزالة {name}؟ يُحذف مفتاحه وإعداداته وأي توجيه إليه.",
+      "removeYes": "نعم، أزِل"
     }
   }
 }

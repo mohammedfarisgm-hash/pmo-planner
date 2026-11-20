@@ -10,7 +10,7 @@ import type {
   StructuredRequest,
   Usage,
 } from "../types";
-import { classifyError, ProviderError } from "../errors";
+import { classifyError, failureSentence, ProviderError } from "../errors";
 import { jsonPromptSuffix, parseStructuredText, toJsonSchema } from "../json";
 
 type StructuredMode = "json_schema" | "json_object";
@@ -134,7 +134,7 @@ export class OpenAICompatibleProvider implements LLMProvider {
       return { ok: true, latencyMs: Date.now() - started };
     } catch (e) {
       const err = classifyError(this.id, e, this.secrets);
-      return { ok: false, error: `${err.kind}: ${err.message}`, latencyMs: Date.now() - started };
+      return { ok: false, error: failureSentence(err), latencyMs: Date.now() - started };
     }
   }
 

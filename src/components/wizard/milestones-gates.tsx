@@ -15,6 +15,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { BlockerList, WarningList } from "@/components/tracking/blocker-list";
+import { gatesTabToFix } from "@/lib/baseline/gates-tab";
 import { StatusBadge, fmtDay } from "@/components/tracking/format";
 import { MIN_REASON_LENGTH, type Blocker } from "@/lib/baseline/readiness";
 import type { ReadinessView } from "@/lib/progress/view-types";
@@ -115,6 +116,8 @@ export function MilestonesGates({
     (g) => !g.approverStakeholderId && g.suggestedApproverId
   );
   const reasonOk = reason.trim().length >= MIN_REASON_LENGTH;
+  // What this tab lists as things to fix: the same list Step 7 counts in the tab's label.
+  const toFix = gatesTabToFix(view);
   const canClick =
     view.canBaseline &&
     canEdit &&
@@ -241,12 +244,10 @@ export function MilestonesGates({
         ) : (
           <>
             <p className="text-muted-foreground text-sm">{t("approveIntro")}</p>
-            {view.blockers.length > 0 ? (
+            {toFix.length > 0 ? (
               <div className="space-y-2" role="alert">
-                <p className="text-sm font-medium">
-                  {t("thingsToFix", { n: view.blockers.length })}
-                </p>
-                <BlockerList projectId={projectId} blockers={view.blockers} wizard />
+                <p className="text-sm font-medium">{t("thingsToFix", { n: toFix.length })}</p>
+                <BlockerList projectId={projectId} blockers={toFix} wizard />
               </div>
             ) : (
               <p role="status" className="text-sm text-emerald-800 dark:text-emerald-300">

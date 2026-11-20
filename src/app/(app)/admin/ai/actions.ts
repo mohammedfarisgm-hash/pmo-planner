@@ -2,6 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { requireActor } from "@/lib/auth/session";
+import { isConfirmed } from "@/lib/confirm";
 import { answerForReader, forReader } from "@/server/reader-language";
 import { ForbiddenError } from "@/lib/auth/permissions";
 import {
@@ -121,8 +122,10 @@ export async function loadModelsAction(
   }
 }
 
+/** Removes a provider's settings and key, only once the page has asked and the person said yes. */
 export async function removeProviderAction(fd: FormData): Promise<void> {
   const actor = await requireActor();
+  if (!isConfirmed(fd)) return; // nothing is removed by a request that skipped the question
   await removeProviderConfig(actor, provider(fd));
   revalidatePath("/admin/ai");
 }

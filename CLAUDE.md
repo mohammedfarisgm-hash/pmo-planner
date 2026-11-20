@@ -486,7 +486,7 @@ Detailed history, decisions, known bugs and the next-phase starting point are in
 - **The Project Manager is never an audience of the communication plan** (`isProjectManagerName`).
 - **`heldToLastEventDay`** pins an activity to the event's last day like an execution day (`applyEvent`); weekend tests allow "pinned event-day activities" only. Details: docs/PROGRESS.md section 1t.
 
-## 25f. Rules from the test pass of the running application (slice B)
+## 25f. Rules from the test pass of the running application (slices B and B2)
 
 - **A workspace tab has no `<h1>` and no "All projects" link of its own**: the workspace layout has both (`tests/unit/screens-test-pass.test.tsx` reads every tab).
 - **A provider select uses `providerOptions`**, never a database value with its underscores swapped (`tests/unit/labels.test.ts` reads every page and component).
@@ -494,6 +494,11 @@ Detailed history, decisions, known bugs and the next-phase starting point are in
 - **What a person cannot do is not what they are told to do** (the re-plan panel's wording follows `canEdit`); **a decided request's words are in the past tense** (`ImpactView`'s `decision`).
 - **Where the preparation count starts** is `preparationCountedFrom` (the earliest start until it has passed, then today); never print "today" beside figures counted from the start.
 - **A communication item for a stakeholder takes the register's name** (`commsFromAI`). Details: docs/PROGRESS.md section 1aw.
+- **Work is given only to people who can report on it** (`canTakeWork`, `workTakers` in `tracking.ts`, for the list and the server check alike); never a Viewer.
+- **A tab's "(N to fix)" counts what the tab lists**, from the same function (`gatesTabToFix`).
+- **A removal asks first** (`ConfirmSubmit`) **and the server action checks `isConfirmed`** (`src/lib/confirm.ts`). **Never put a `name`/`value` on a button that carries a server action**: React replaces its name with the action's id, so the value is never sent; send it in a hidden field.
+- **A failed provider test is `failureSentence(err)`** (what failed, what to check, then the provider's words as received); no code word in front.
+- **Browser tests leave the demo organization as they found it.** The global setup `tests/helpers/demo-guard.ts` snapshots it before the run and fails the run on any difference (projects, templates and their uses, people and languages, settings, library, calendars, AI configuration). A test whose work leaves a trace there (a use of a template, a setting) works in an organization of its own. Details: docs/PROGRESS.md section 1ax.
 
 ## 24. Fixed-date feasibility (event projects)
 

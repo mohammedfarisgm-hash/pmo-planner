@@ -329,11 +329,17 @@ const RULES: readonly Rule[] = [
         accountable: m[3] === REPAIR_TEMPLATES.nobody ? L(REPAIR_TEMPLATES.nobody) : m[3],
       }),
   },
-  // ---- a provider that failed a connection test: "<kind>: <what it said>". What it said stays as it was received.
-  {
-    re: /^(auth|rate_limit|timeout|bad_request|server|network|unknown): ([\s\S]+)$/,
-    say: (m, L) => L(PROVIDER_FAILURES[m[1] as keyof typeof PROVIDER_FAILURES], { details: m[2] }),
-  },
+  // ---- a provider that failed a connection test: our sentence, then what it said, which stays as it was received
+  // (`failureSentence`). The provider's words may run over several lines.
+  ...Object.values(PROVIDER_FAILURES).map((template) => ({
+    re: new RegExp(
+      `^${template
+        .split("{details}")
+        .map((part) => part.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"))
+        .join("([\\s\\S]+)")}$`
+    ),
+    say: (m: RegExpMatchArray, L: L) => L(template, { details: m[1] }),
+  })),
   // ---- what stops a baseline or an approval (src/server/baseline.ts, change-control.ts)
   {
     re: /^The baseline cannot be set yet: (\d+) things? to fix\.$/,

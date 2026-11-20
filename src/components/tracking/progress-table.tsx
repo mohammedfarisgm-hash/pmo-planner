@@ -219,6 +219,12 @@ export function ProgressTable({ projectId, view }: { projectId: string; view: Tr
                             onChange={(e) => void assign(r, e.target.value)}
                           >
                             <option value="">{t("nobody")}</option>
+                            {/* Work assigned earlier to someone who can no longer take it (now a Viewer): shown, not offered. */}
+                            {r.assigneeId && !view.members.some((m) => m.id === r.assigneeId) && (
+                              <option value={r.assigneeId} disabled>
+                                {r.assigneeName ?? t("nobody")}
+                              </option>
+                            )}
                             {view.members.map((m) => (
                               <option key={m.id} value={m.id}>
                                 {m.name}

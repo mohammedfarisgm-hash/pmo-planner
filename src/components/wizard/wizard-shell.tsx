@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { useTranslations } from "next-intl";
 import { Progress } from "@/components/ui/progress";
+import { useWizardProjectName } from "./wizard-project";
 
 /** The steps, by the key of their title in the messages (`wizard.shell.steps`). */
 export const STEP_KEYS = [
@@ -31,12 +32,14 @@ export function WizardShell({
   children: React.ReactNode;
 }) {
   const t = useTranslations("wizard.shell");
+  const projectName = useWizardProjectName();
   const pct = Math.round((step / STEP_KEYS.length) * 100);
   return (
     <div className="space-y-6">
       <div className="space-y-3">
         <div className="flex items-center justify-between">
-          <h1 className="text-2xl font-semibold">{t("title")}</h1>
+          {/* The project's name once there is a project; "New project" on the new-project form. */}
+          <h1 className="text-2xl font-semibold">{(projectId && projectName) || t("title")}</h1>
           <div className="text-muted-foreground text-sm" aria-live="polite">
             {saveSlot}
           </div>

@@ -93,7 +93,11 @@ async function signup(label: string): Promise<Actor> {
   orgIds.push(organization.id);
   return { userId: user.id, organizationId: organization.id, role: "ORG_ADMIN" };
 }
-async function addUser(by: Actor, label: string, role: "PROJECT_MANAGER" | "TEAM_MEMBER") {
+async function addUser(
+  by: Actor,
+  label: string,
+  role: "PROJECT_MANAGER" | "TEAM_MEMBER" | "VIEWER"
+) {
   const { user } = await createOrgUser(by, {
     name: label,
     email: `${label}-${tag}@example.test`,
@@ -337,8 +341,9 @@ describe("progress", () => {
     await expect(
       updateProgress(member, projectId, second.id, { status: "DONE", percentComplete: 100 })
     ).rejects.toThrow(/assigned to you/);
-    // A viewer can never report, even on work that was assigned to them.
-    await assignActivity(pm, projectId, second.id, viewer.userId);
+    // A viewer can never report, even on work that was assigned to them (here: assigned while they could still report,
+    // before their role became Viewer; nobody can assign work to a Viewer now, see the next test).
+    await prisma.activity.update({ where: { id: second.id }, data: { assigneeId: viewer.userId } });
     await expect(
       updateProgress(viewer, projectId, second.id, { status: "IN_PROGRESS", percentComplete: 5 })
     ).rejects.toThrow("Missing project:update_progress");
@@ -346,6 +351,36 @@ describe("progress", () => {
     await expect(
       updateProgress(viewer, projectId, first.id, { status: "DONE", percentComplete: 100 })
     ).rejects.toBeInstanceOf(ForbiddenError);
+  });
+
+  it("work is offered to and given only to people who can report on it: never to a Viewer", async () => {
+    // Found by using the application (Phase 10, slice B): a project Viewer was in the "Assigned to" list, and the server
+    // accepted the assignment, although a Viewer can never report on the work.
+    fixToday("2027-03-10");
+    const [, , third] = await leafTasks(projectId);
+    // An organization Viewer stays read-only on a project whatever project role they are given.
+    const orgViewer = await addUser(admin, "btorgview", "VIEWER");
+    await prisma.projectMember.create({
+      data: { projectId, userId: orgViewer.userId, role: "CONTRIBUTOR" },
+    });
+
+    const offered = (await loadTracking(pm, projectId)).members.map((m) => m.id);
+    expect(offered).toContain(pm.userId); // the owner
+    expect(offered).toContain(member.userId); // a Contributor
+    expect(offered).not.toContain(viewer.userId);
+    expect(offered).not.toContain(orgViewer.userId);
+
+    for (const who of [viewer, orgViewer])
+      await expect(assignActivity(pm, projectId, third.id, who.userId)).rejects.toThrow(
+        "Only someone who can report progress on this project can be given work."
+      );
+    const row = () => prisma.activity.findUniqueOrThrow({ where: { id: third.id } });
+    expect((await row()).assigneeId).toBeNull();
+    // Someone who can report still can be given it, and it can be taken back.
+    await assignActivity(pm, projectId, third.id, member.userId);
+    expect((await row()).assigneeId).toBe(member.userId);
+    await assignActivity(pm, projectId, third.id, null);
+    expect((await row()).assigneeId).toBeNull();
   });
 
   it("rejects inconsistent or future updates, groups and foreign ids", async () => {

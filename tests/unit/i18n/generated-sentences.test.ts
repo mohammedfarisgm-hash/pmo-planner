@@ -13,6 +13,7 @@ import {
   REPAIR_TEMPLATES,
 } from "@/lib/screen-sentences";
 import { isKnownScreenText, screenNotes, screenText } from "@/lib/screen-text";
+import { failureSentence, ProviderError, type ProviderErrorKind } from "@/lib/ai/errors";
 import {
   VALIDATION_FORMATS,
   VALIDATION_SUBJECTS,
@@ -682,31 +683,41 @@ describe("what the application says about an AI provider is said in Arabic", () 
     }
   });
 
-  it("a failed connection test: the kind is ours, what the provider said stays as it was received", () => {
+  it("a failed connection test: the sentence is ours, what the provider said stays as it was received", () => {
     const kinds = read("src/lib/ai/errors.ts").match(/export type ProviderErrorKind =([^;]+);/)![1];
     const named = [...kinds.matchAll(/"(\w+)"/g)].map((m) => m[1]).sort();
     expect(named).toEqual(Object.keys(PROVIDER_FAILURES).sort());
-    // every adapter words a failure the same way
+    // every adapter words a failure the same way, and never with a code word in front (slice B2)
     const adapters = ["anthropic", "bedrock", "gemini", "openai-compatible"];
-    for (const a of adapters)
-      expect(read(`src/lib/ai/providers/${a}.ts`), a).toContain(
-        "error: `${err.kind}: ${err.message}`"
-      );
+    for (const a of adapters) {
+      expect(read(`src/lib/ai/providers/${a}.ts`), a).toContain("error: failureSentence(err)");
+      expect(read(`src/lib/ai/providers/${a}.ts`), a).not.toContain("${err.kind}: ");
+    }
     const body =
       '401 {"error":{"message":"Incorrect API key provided: sk-a...wxyz","type":"invalid_request_error"}}';
     for (const kind of named) {
-      const said = screenText(`${kind}: ${body}`, AR);
+      const sentence = failureSentence(
+        new ProviderError("OPENAI", kind as ProviderErrorKind, body)
+      );
+      expect(sentence.endsWith(`The provider said: ${body}`), kind).toBe(true);
+      expect(sentence, kind).not.toMatch(new RegExp(`^${kind}:`));
+      const said = screenText(sentence, AR);
       expect(said, kind).toMatch(ARABIC);
       expect(said.endsWith(`: ${body}`), kind).toBe(true);
       // nothing of ours is left in English in front of the provider's words
-      expect(latinWords(said.slice(0, -body.length)), kind).toEqual([]);
-      expect(screenText(`${kind}: ${body}`, EN)).toBe(`${kind}: ${body}`);
+      // ("API" and "URL" stay in Latin letters, as in the Arabic of the AI settings page)
+      expect(
+        latinWords(said.slice(0, -body.length)).filter((w) => w !== "API" && w !== "URL"),
+        kind
+      ).toEqual([]);
+      expect(screenText(sentence, EN)).toBe(sentence);
       expect(LABELS_AR[PROVIDER_FAILURES[kind as keyof typeof PROVIDER_FAILURES]]).toMatch(ARABIC);
     }
-    // a body of several lines is kept whole
-    expect(screenText("server: line one\nline two", AR)).toBe(
-      "تعطّل خادم المزوّد: line one\nline two"
-    );
+    // a body of several lines is kept whole, and so is one with the characters a replacement would read as patterns
+    for (const details of ["line one\nline two", "cost $& and $1 (not a pattern)"])
+      expect(screenText(failureSentence(new ProviderError("OLLAMA", "server", details)), AR)).toBe(
+        `تعطّلت خدمة المزوّد نفسها. أعد المحاولة لاحقاً. قال المزوّد: ${details}`
+      );
     // a provider's words on their own (the list of models that could not be loaded) are not ours to say again
     expect(screenText(body, AR)).toBe(body);
   });

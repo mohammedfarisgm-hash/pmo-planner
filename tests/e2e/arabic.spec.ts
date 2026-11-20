@@ -261,7 +261,8 @@ test.describe("the wizard in Arabic", () => {
 
       const open = async (step: number) => {
         await page.goto(`/projects/${projectId}/wizard/${step}`);
-        await expect(page.getByRole("heading", { level: 1 })).toHaveText("مشروع جديد");
+        // The wizard of a project that exists is headed by its name, in both languages (slice B2).
+        await expect(page.getByRole("heading", { level: 1 })).toHaveText(projectName);
         expect(await pageState(page)).toEqual({ lang: "ar", dir: "rtl" });
       };
       const checked = async (step: number) => {
