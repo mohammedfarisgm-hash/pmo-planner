@@ -577,7 +577,7 @@ Detailed history, decisions, known bugs and the next-phase starting point are in
 
 ## 33. Housekeeping and procedures (Phase 10)
 
-- **Template history:** a template's content is replaced only through `replaceContent` (`src/server/templates.ts`), which keeps the old content as an append-only `TemplateVersion` first; do not update `Template.structure` anywhere else. **Demo data:** `npm run demo:data` (dry run by default; never production, never a remote database without `--allow-remote`; `src/lib/demo/data.ts`). **Procedures written for a person:** `docs/DOCKER-VERIFY.md` (script never run: no Docker here), `docs/LIVE-PROVIDER-TESTS.md`, `docs/EXPORT-CHECKLIST.md`; `tests/unit/ops-docs.test.ts` keeps them in step with the files they name. Details: docs/PROGRESS.md section 1aj.
+- **Template history:** a template's content is replaced only through `replaceContent` (`src/server/templates.ts`), which keeps the old content as an append-only `TemplateVersion` first; do not update `Template.structure` anywhere else. **Demo data:** `npm run demo:data` (dry run by default; never production, never a remote database without `--allow-remote`; `src/lib/demo/data.ts`). **Guides for people:** `docs/USER-GUIDE.md` (project managers) and `docs/ADMIN-GUIDE.md` (Org Admins, deployment, backups, environment variables, upgrading); keep them accurate when a screen or a rule they describe changes (section 1ay). **Procedures written for a person:** `docs/DOCKER-VERIFY.md` (script never run: no Docker here), `docs/LIVE-PROVIDER-TESTS.md`, `docs/EXPORT-CHECKLIST.md`; `tests/unit/ops-docs.test.ts` keeps them in step with the files they name. Details: docs/PROGRESS.md section 1aj.
 
 ## 28. Sign-in rate limit and lockout (Phase 10)
 

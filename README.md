@@ -6,6 +6,9 @@ description into a complete, PMI/PMBOK-aligned plan — WBS, stakeholders,
 RACI, risks, communication plan — and a deterministic working-day schedule,
 through to an approved, trackable baseline.
 
+Using it: [`docs/USER-GUIDE.md`](./docs/USER-GUIDE.md) (project managers) and
+[`docs/ADMIN-GUIDE.md`](./docs/ADMIN-GUIDE.md) (Org Admins and whoever runs it).
+
 See [`CLAUDE.md`](./CLAUDE.md) for architecture, conventions, and phase
 status. **Read it before making non-trivial changes** — it documents
 version-specific conventions (Next.js 16, shadcn/ui's current style,
