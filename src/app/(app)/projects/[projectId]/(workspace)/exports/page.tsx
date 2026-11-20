@@ -1,6 +1,6 @@
 import { notFound } from "next/navigation";
 import { getTranslations } from "next-intl/server";
-import { LOCALE_NAMES } from "@/i18n/config";
+import { ARABIC_MARK, LOCALE_NAMES } from "@/i18n/config";
 import { Download } from "lucide-react";
 import { requireActor } from "@/lib/auth/session";
 import { ForbiddenError } from "@/lib/auth/permissions";
@@ -91,7 +91,7 @@ export default async function ExportsPage({ params }: { params: Promise<{ projec
                 aria-label={t("arabicCsv", { table: t(`tables.${table}`) })}
                 className="ms-1 inline-flex items-center rounded-md border px-2 py-1.5 text-sm"
               >
-                {LOCALE_NAMES.ar.slice(1, 2)}
+                {ARABIC_MARK}
               </a>
             </li>
           ))}

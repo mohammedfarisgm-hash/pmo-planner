@@ -133,6 +133,21 @@ export const PREPARATION_COUNT_EXPLAINED =
 export const preparationExplained = (L: L = ENGLISH) => L(PREPARATION_COUNT_EXPLAINED);
 
 /**
+ * The day the preparation count starts: the earliest start (as scheduled: its first working day) until that day has
+ * passed, then today. It is the rule of `preparationDays`, which takes the working days between the start and today off
+ * the count: before the start there are none, so the figures are still counted from the start. A screen that says where
+ * its figures are counted from asks here (the dashboard once said "from today" three days before the start).
+ */
+export function preparationCountedFrom(
+  startDay: string | null,
+  today: string
+): { day: string; fromToday: boolean } {
+  return startDay !== null && startDay >= today
+    ? { day: startDay, fromToday: false }
+    : { day: today, fromToday: true };
+}
+
+/**
  * The note shown when the earliest start has passed: work cannot begin in the past, so everything is counted from today.
  * `fmt` formats a day for the reader (each screen has its own).
  */

@@ -116,7 +116,7 @@ export function ChangeRequestCard({
         <span className="font-medium">{t("reason")}</span> {r.reason}
       </p>
 
-      <ImpactView impact={r.impact} />
+      <ImpactView impact={r.impact} decision={r.status} />
 
       {r.status !== "PENDING" && (
         <div className="rounded border p-2 text-sm" data-testid="decision">

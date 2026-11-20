@@ -16,7 +16,8 @@ export interface MappedComms {
 
 /**
  * Turns the model's answer into plan rows. Untrusted: an unknown stakeholder key makes the item a
- * plain group item (no stakeholder link), a "recurring meeting" with a frequency that cannot repeat is
+ * plain group item (no stakeholder link), an item for a known stakeholder takes the register's name for
+ * its audience (never the model's wording), a "recurring meeting" with a frequency that cannot repeat is
  * quietly not a meeting, and exact repeats are dropped. Every stakeholder must end up with at least one
  * item (the plan is generated from the stakeholder list), so anyone the answer left out is added from
  * the quadrant template, and the project team always has its weekly meeting.
@@ -45,10 +46,14 @@ export function commsFromAI(
     const key = `${stakeholderId ?? i.audience.toLowerCase()}|${i.format.toLowerCase()}|${i.frequency}`;
     if (seen.has(key)) continue;
     seen.add(key);
+    // An item for a stakeholder is named as the register names them. The model's own wording for the audience is kept
+    // only for a group that is not in the register (it once wrote "Stakeholder 1" for the Project Sponsor, and the
+    // meeting strip and every export repeated it).
+    const linked = stakeholderId ? stakeholders.find((s) => s.id === stakeholderId) : undefined;
     rows.push({
       id: newCommId(),
       stakeholderId,
-      audienceLabel: i.audience.trim(),
+      audienceLabel: linked?.name ?? i.audience.trim(),
       informationNeeded: i.information.trim(),
       format: i.format.trim(),
       frequency: i.frequency,

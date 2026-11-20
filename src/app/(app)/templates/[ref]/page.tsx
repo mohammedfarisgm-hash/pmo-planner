@@ -16,6 +16,7 @@ import { restoreTemplateVersionAction, updateTemplateFromProjectAction } from ".
 import { Badge } from "@/components/ui/badge";
 import { TemplateActions } from "@/components/templates/template-actions";
 import { CountsLine } from "@/components/templates/counts-line";
+import { TemplateDescription } from "@/components/templates/template-description";
 
 /** A template in full: its workstreams with durations and links, its roles and its risks. Read-only. */
 export default async function TemplatePreviewPage({
@@ -84,7 +85,7 @@ export default async function TemplatePreviewPage({
             name: t.ownerName ?? "",
           })}
         </p>
-        {t.description && <p className="max-w-prose text-sm">{t.description}</p>}
+        <TemplateDescription description={t.description} className="max-w-prose text-sm" />
         <CountsLine t={t} />
         <TemplateActions t={t} back={back} />
       </div>

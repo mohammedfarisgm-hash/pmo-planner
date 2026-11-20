@@ -1,3 +1,4 @@
+import fs from "node:fs";
 import { describe, expect, it } from "vitest";
 import {
   AICapability,
@@ -24,6 +25,7 @@ import {
   TEMPLATE_VISIBILITY_LABELS,
   humanize,
   labelOf,
+  providerOptions,
 } from "@/lib/labels";
 
 // Every database enum value has a readable label. The maps are typed, so a missing one is a compile error; this
@@ -40,6 +42,45 @@ const ENUMS = [
   ["TemplateVisibility", TemplateVisibility, TEMPLATE_VISIBILITY_LABELS],
   ["AuditAction", AuditAction, AUDIT_ACTION_LABELS],
 ] as const;
+
+describe("the choices of a provider select", () => {
+  // Found in the running application: the default / fallback selects of the AI settings page listed "OLLAMA".
+  it("name every provider as the screens do, never by its database value", () => {
+    const ids = Object.values(AIProviderId) as string[];
+    const options = providerOptions(ids);
+    expect(options.map((o) => o.id)).toEqual(ids);
+    for (const o of options) {
+      expect(o.label, o.id).toBe(AI_PROVIDER_LABELS[o.id as AIProviderId]);
+      expect(o.label, o.id).not.toBe(o.id);
+      expect(o.label, o.id).not.toBe(o.id.replace("_", " "));
+    }
+    expect(providerOptions(["OLLAMA", "AZURE_OPENAI"]).map((o) => o.label)).toEqual([
+      "Ollama / OpenAI-compatible",
+      "Azure OpenAI",
+    ]);
+  });
+
+  it("no screen makes a label out of a database value by swapping its underscores", () => {
+    // What the AI settings page did. A value is shown through `labelOf` (or `enumLabel` on a translated screen).
+    const offenders: string[] = [];
+    const SOURCE = /\.tsx?$/;
+    const UNDERSCORE_TO_SPACE = /\.replace\(\s*("_"|\/_\/g?)\s*,\s*" "\s*\)/;
+    const walk = (dir: string) => {
+      for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
+        const p = `${dir}/${e.name}`;
+        if (e.isDirectory()) walk(p);
+        else if (SOURCE.test(e.name) && UNDERSCORE_TO_SPACE.test(fs.readFileSync(p, "utf8")))
+          offenders.push(p);
+      }
+    };
+    // The check itself must see the thing it forbids.
+    expect(UNDERSCORE_TO_SPACE.test('v.providerId.replace("_", " ")')).toBe(true);
+    expect(UNDERSCORE_TO_SPACE.test('s.toLowerCase().replace(/_/g, " ")')).toBe(true);
+    walk("src/app");
+    walk("src/components");
+    expect(offenders).toEqual([]);
+  });
+});
 
 describe("enum labels", () => {
   for (const [name, values, labels] of ENUMS) {

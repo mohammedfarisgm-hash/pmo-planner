@@ -59,6 +59,12 @@ test("a saved API key is never sent to the browser (pages, RSC payloads, actions
   await card.getByRole("button", { name: "Save", exact: true }).click();
   await expect(card.getByText(/Saved|saved/).first()).toBeVisible({ timeout: 15_000 });
 
+  // The provider can now be chosen as the default: under its name, never under its database value ("OPENAI").
+  await page.goto("/admin/ai");
+  const choices = await page.locator('select[name="defaultProvider"] option').allTextContents();
+  expect(choices).toContain("OpenAI");
+  expect(choices).not.toContain("OPENAI");
+
   // Visit every admin page again after the key exists, then inspect the live DOM too.
   for (const path of ["/admin/ai", "/admin/ai/usage", "/admin/settings", "/dashboard"])
     await page.goto(path);
@@ -186,6 +192,53 @@ test("a new organization lands on onboarding, can skip it, and is not asked agai
   await page.waitForURL("**/dashboard"); // finished orgs are sent away
 });
 
+test("the Users page says what happened: a taken e-mail is refused with a reason, a new user is confirmed", async ({
+  page,
+}) => {
+  // Its own organization: the shared demo organization's users stay as they are.
+  const owner = `users-${tag}@example.test`;
+  createdOrgEmails.push(owner);
+  await page.goto("/signup");
+  await page.getByLabel("Organization name").fill(`Users Co ${tag}`);
+  await page.getByLabel("Your name").fill("Owner");
+  await page.getByLabel("Work email").fill(owner);
+  await page.getByLabel(/^Password/).fill("password123");
+  await page.getByRole("button", { name: "Create account" }).click();
+  await page.waitForURL("**/onboarding");
+
+  await page.goto("/admin/users");
+  const add = async (email: string) => {
+    await page.getByPlaceholder("Name").fill("Second Person");
+    await page.getByPlaceholder("Email").fill(email);
+    await page.getByPlaceholder(/Temporary password/).fill("password123");
+    await page.getByRole("button", { name: "Create user" }).click();
+  };
+
+  // An address that already has an account (here: in another organization). It used to empty the form and say nothing.
+  await add("admin@demo.test");
+  await expect(page.getByTestId("users-error")).toHaveText(
+    "An account with this email already exists"
+  );
+  await expect(page.locator("tbody tr")).toHaveCount(1);
+
+  // A new address: the user is there and the page says so.
+  const second = `users-second-${tag}@example.test`;
+  await add(second);
+  await expect(page.getByTestId("users-saved")).toHaveText("User added.");
+  await expect(page.getByTestId("users-error")).toHaveCount(0);
+  await expect(page.locator("tbody tr")).toHaveCount(2);
+  await expect(page.locator("tbody")).toContainText(second);
+
+  // The only Org Admin cannot give the role away, and is told why.
+  await page.getByLabel("Role of Owner").selectOption("PROJECT_MANAGER");
+  await page.locator("tbody tr").first().getByRole("button", { name: "Save" }).click();
+  await expect(page.getByTestId("users-error")).toHaveText(
+    "An organization needs at least one Org Admin"
+  );
+  await page.goto("/admin/users");
+  await expect(page.getByLabel("Role of Owner")).toHaveValue("ORG_ADMIN");
+});
+
 test("a Project Manager sees no admin pages", async ({ page }) => {
   await login(page, "pm@demo.test");
   for (const path of ["/admin/settings", "/admin/calendars", "/admin/ai"]) {
@@ -198,7 +251,11 @@ test("a Project Manager sees no admin pages", async ({ page }) => {
 test("the Team page lists the owner, and a foreign project id is a 404", async ({ page }) => {
   await login(page, "admin@demo.test");
   await page.getByRole("link", { name: "Team", exact: true }).first().click();
-  await expect(page.getByRole("heading", { name: "Team" })).toBeVisible();
+  // The tab's title is a second-level heading under the project's name, and the way back is there once (the page used to
+  // repeat the "All projects" link and had a second main heading).
+  await expect(page.getByRole("heading", { level: 2, name: "Team" })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1 })).toHaveCount(1);
+  await expect(page.getByRole("link", { name: "All projects" })).toHaveCount(1);
   await expect(page.getByTestId("team-row").first()).toContainText("Owner");
   expect((await page.goto("/projects/does-not-exist/team"))?.status()).toBe(404);
 });

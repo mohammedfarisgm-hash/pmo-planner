@@ -491,7 +491,8 @@ test.describe("the workspace, templates and admin in Arabic", () => {
       await checked(page, "exports");
 
       await page.goto(`${base}/team`);
-      await expect(page.getByRole("heading", { level: 1, name: "الفريق" })).toBeVisible();
+      // The tab's title is a second-level heading under the project's name (slice B).
+      await expect(page.getByRole("heading", { level: 2, name: "الفريق" })).toBeVisible();
       await expect(page.getByTestId("team-row").first()).toContainText("المالك");
       await checked(page, "team");
 

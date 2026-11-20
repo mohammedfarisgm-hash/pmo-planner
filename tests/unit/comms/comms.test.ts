@@ -237,6 +237,16 @@ describe("commsFromAI (untrusted model output)", () => {
   it("links items to stakeholders by key", () => {
     expect(map([item()]).rows.find((r) => r.format === "Status report")!.stakeholderId).toBe("S1");
   });
+  it("an item linked to a stakeholder is named as the register names them, not as the model worded it", () => {
+    // Found in the running application: the meeting strip and the exports said "Stakeholder 1" for the Project Sponsor.
+    const { rows } = map([
+      item({ audience: "Stakeholder 1" }),
+      item({ stakeholder: "s2", audience: "The buying team", format: "Briefing" }),
+    ]);
+    expect(rows.find((r) => r.stakeholderId === "S1")!.audienceLabel).toBe("Project Sponsor");
+    expect(rows.find((r) => r.stakeholderId === "S2")!.audienceLabel).toBe("Procurement");
+    expect(rows.some((r) => /Stakeholder 1|buying team/.test(r.audienceLabel))).toBe(false);
+  });
   it("an unknown stakeholder key becomes a plain group item, with a note", () => {
     const { rows, notes } = map([item({ stakeholder: "zzz", audience: "The board" })]);
     expect(rows.find((r) => r.audienceLabel === "The board")!.stakeholderId).toBeNull();

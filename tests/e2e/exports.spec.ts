@@ -226,6 +226,11 @@ test("every export downloads, has the agreed file name, and opens with a parser"
     expect(weekend).toEqual(["6", "7"]);
 
     // CSV
+    // The Arabic copy of each table is marked with the letter Arabic is abbreviated to, and named in full for a screen
+    // reader (the link used to show a letter of the article, which means nothing).
+    const arabicCsv = pm.page.getByTestId("export-csv-schedule-ar");
+    await expect(arabicCsv).toHaveText("ع");
+    await expect(arabicCsv).toHaveAttribute("aria-label", /Arabic/);
     const csv = await download(pm.page, "export-csv-schedule");
     expect(csv.name).toBe(file("csv-schedule", "csv"));
     const rows = parse(csv.bytes.toString("utf8"), { bom: true }) as string[][];

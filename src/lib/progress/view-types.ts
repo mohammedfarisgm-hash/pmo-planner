@@ -91,6 +91,8 @@ export interface TrackingView {
   projectStatus: "DRAFT" | "PLANNING" | "BASELINED" | "EXECUTING" | "CLOSED";
   /** The clock's "today". */
   today: Day;
+  /** The earliest start as scheduled: its first working day (null while there is no schedule). */
+  startDay: Day | null;
   ready: boolean;
   notReadyReason: string | null;
   weekendDays: number[];

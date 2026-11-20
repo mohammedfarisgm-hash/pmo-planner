@@ -23,7 +23,18 @@ const arrow = () => <ArrowRight className="inline size-3.5" aria-hidden />;
  * What a change request would do: the finish date, the critical path, the re-plan diff, what approval will
  * fill in by itself and what would block it. Presentational only: it works on the stored impact.
  */
-export function ImpactView({ impact }: { impact: ChangeImpact }) {
+export function ImpactView({
+  impact,
+  decision = "PENDING",
+}: {
+  impact: ChangeImpact;
+  /**
+   * What became of the request this impact belongs to (a preview, or a request still waiting: "PENDING"). The list of
+   * what approval fills in is in the future only until the decision: an approved request's card said "Approval will
+   * fill in" for ever.
+   */
+  decision?: "PENDING" | "APPROVED" | "REJECTED" | "WITHDRAWN";
+}) {
   const f = impact.finish;
   const t = useTranslations("changes.impact");
   const tk = useTranslations("tracking.changeList");
@@ -146,7 +157,14 @@ export function ImpactView({ impact }: { impact: ChangeImpact }) {
       {impact.repairs.length > 0 && (
         <div className="rounded border p-2" data-testid="impact-repairs">
           <div className="flex items-center gap-1 font-medium">
-            <Wand2 className="size-4" aria-hidden /> {t("repairsTitle")}
+            <Wand2 className="size-4" aria-hidden />{" "}
+            {t(
+              decision === "PENDING"
+                ? "repairsTitle"
+                : decision === "APPROVED"
+                  ? "repairsTitleApproved"
+                  : "repairsTitleNotApproved"
+            )}
           </div>
           <ul className="list-disc space-y-0.5 ps-5">
             {screenNotes(impact.repairs, L).map((r, i) => (

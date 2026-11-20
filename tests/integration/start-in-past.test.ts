@@ -7,6 +7,7 @@ import { generateCommsPlan, generateRaci, generateRiskRegister } from "@/server/
 import { commitSchedule, computeScheduleView, saveTimeline } from "@/server/schedule";
 import { approveAndBaseline, loadBaselineReadiness } from "@/server/baseline";
 import { loadTracking } from "@/server/tracking";
+import { preparationCountedFrom } from "@/lib/progress/feasibility-text";
 import { fixToday, resetClock } from "@/lib/clock";
 import { resetRateLimits } from "@/lib/ai/rate-limit";
 
@@ -135,6 +136,9 @@ describe("an earliest start that has passed", () => {
     });
     expect(t.metrics.rag).toBe("GREEN");
     expect(t.metrics.ragReasons).toEqual([]);
+    // The view says which day the plan starts on, so the dashboard can say where the figures are counted from.
+    expect(t.startDay).toBe(START);
+    expect(preparationCountedFrom(t.startDay, t.today)).toEqual({ day: TODAY, fromToday: true });
     // Nothing has moved on baseline day: no overdue work and no re-plan waiting for a decision.
     expect(t.overdue).toHaveLength(0);
     expect(t.replan?.changes ?? []).toHaveLength(0);
@@ -149,6 +153,25 @@ describe("an earliest start that has passed", () => {
         neededWithContingencyDays: 62,
         availableDays: 66,
       });
+      expect(preparationCountedFrom(t.startDay, t.today)).toEqual({
+        day: "2026-11-04",
+        fromToday: true,
+      });
+    } finally {
+      fixToday(TODAY);
+    }
+  });
+
+  it("seen from before the start, the figures are the whole count and it is counted from the start, not from that day", async () => {
+    // The dashboard once said "Counted from today" three days before a project's start, beside figures counted from the
+    // start. Seen from the Thursday before its Sunday start, this plan has every working day from the start still to come
+    // (two more than on baseline day, when Sunday and Monday had gone), and the day to name is the start.
+    fixToday("2026-10-29");
+    try {
+      const t = await loadTracking(pm, id);
+      expect(t.metrics.preparation!.availableDays).toBe(69);
+      expect(t.startDay).toBe(START);
+      expect(preparationCountedFrom(t.startDay, t.today)).toEqual({ day: START, fromToday: false });
     } finally {
       fixToday(TODAY);
     }

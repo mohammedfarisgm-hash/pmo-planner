@@ -39,6 +39,7 @@ import {
   type TemplateContent,
 } from "@/lib/templates/schema";
 import {
+  BUILT_IN_DESCRIPTION,
   EMPTY_COUNTS,
   builtInRef,
   builtInTypeOf,
@@ -174,7 +175,7 @@ const builtInSummary = (type: ProjectType, uses: number): TemplateSummary => {
   return {
     ref: builtInRef(type),
     name: BUILT_IN_NAMES[type],
-    description: `The built-in plan for this project type: workstreams, PMBOK standard items and gates.`,
+    description: BUILT_IN_DESCRIPTION,
     projectType: type,
     kind: "BUILT_IN",
     archived: false,

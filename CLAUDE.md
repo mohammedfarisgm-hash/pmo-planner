@@ -486,6 +486,15 @@ Detailed history, decisions, known bugs and the next-phase starting point are in
 - **The Project Manager is never an audience of the communication plan** (`isProjectManagerName`).
 - **`heldToLastEventDay`** pins an activity to the event's last day like an execution day (`applyEvent`); weekend tests allow "pinned event-day activities" only. Details: docs/PROGRESS.md section 1t.
 
+## 25f. Rules from the test pass of the running application (slice B)
+
+- **A workspace tab has no `<h1>` and no "All projects" link of its own**: the workspace layout has both (`tests/unit/screens-test-pass.test.tsx` reads every tab).
+- **A provider select uses `providerOptions`**, never a database value with its underscores swapped (`tests/unit/labels.test.ts` reads every page and component).
+- **A server action answers every outcome**: a refusal it catches goes back as a sentence (`?error=` / `{ ok: false }`), a success says so; never `return;` on a refusal, never rethrow a validation error to the page. A form's own sentences live next to its schema (`USER_FORM_PROBLEMS`) and are in `screen-sentences.ts` with their Arabic.
+- **What a person cannot do is not what they are told to do** (the re-plan panel's wording follows `canEdit`); **a decided request's words are in the past tense** (`ImpactView`'s `decision`).
+- **Where the preparation count starts** is `preparationCountedFrom` (the earliest start until it has passed, then today); never print "today" beside figures counted from the start.
+- **A communication item for a stakeholder takes the register's name** (`commsFromAI`). Details: docs/PROGRESS.md section 1aw.
+
 ## 24. Fixed-date feasibility (event projects)
 
 - With fixed event dates there is **no finish target**: the finish is calculated. The derived "requested finish" (F*) is internal only; never show or compare against it (`requestedFinish` is null in tracking/exports for such projects).

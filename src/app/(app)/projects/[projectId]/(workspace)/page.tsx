@@ -11,12 +11,8 @@ import { forReader } from "@/server/reader-language";
 import { ForbiddenError } from "@/lib/auth/permissions";
 import { loadTracking } from "@/server/tracking";
 import { ChangeList } from "@/components/tracking/change-list";
-import {
-  contingencyShortText,
-  eventAtRiskText,
-  preparationCountText,
-  preparationExplained,
-} from "@/lib/progress/feasibility-text";
+import { PreparationCountLine } from "@/components/tracking/preparation-count";
+import { contingencyShortText, eventAtRiskText } from "@/lib/progress/feasibility-text";
 import { bufferText } from "@/lib/progress/buffer";
 import { DUE_WINDOW_DAYS, ragReasonsIn } from "@/lib/progress/metrics";
 import { PercentBar, RagBadge, StatusBadge, fmtDay } from "@/components/tracking/format";
@@ -114,10 +110,11 @@ function Dashboard({ view }: { view: TrackingView }) {
         </div>
       )}
       {m.fixedDate && m.preparation && (
-        <p className="text-muted-foreground text-sm" data-testid="preparation-count">
-          <strong className="text-foreground">{preparationCountText(m.preparation, L)}</strong>{" "}
-          {preparationExplained(L)} {t("countedFromToday", { date: fmtDay(view.today, tag) })}
-        </p>
+        <PreparationCountLine
+          preparation={m.preparation}
+          startDay={view.startDay}
+          today={view.today}
+        />
       )}
       {!m.fixedDate && view.metrics.forecastFits === false && (
         <div

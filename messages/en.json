@@ -803,6 +803,7 @@
       "more": "and {n} more.",
       "seeInProgress": "See them in Progress",
       "countedFromToday": "Counted from today, {date}.",
+      "countedFromStart": "Counted from the earliest start, {date}.",
       "forecastAfterRequested": "<b>The forecast finish is after the requested finish.</b> The plan is forecast to finish on {forecast}; the requested finish is {requested}.",
       "moved": "<b>{n, plural, one {# activity has} other {# activities have}} moved</b> since the plan was last accepted.",
       "reviewAccept": "Review and accept the new plan",
@@ -871,6 +872,8 @@
       "commUnlinked": "{n, plural, one {# communication-plan row} other {# communication-plan rows}} will no longer be linked to a stakeholder.",
       "sponsorChanged": "This changes who counts as the project sponsor, and so who can approve change requests.",
       "repairsTitle": "Approval will fill in",
+      "repairsTitleApproved": "Approval filled in",
+      "repairsTitleNotApproved": "Approval would have filled in",
       "blockersLabel": "Things to fix before approval",
       "missed": "{message} Approving needs a written acknowledgement.",
       "diffSummary": "Re-plan diff ({n, plural, one {# activity} other {# activities}} change)",
@@ -1082,6 +1085,7 @@
       "needsUpdating": "The plan needs updating: {n, plural, one {# activity has} other {# activities have}} moved",
       "warnings": "Schedule warnings",
       "intro": "Work done (and work not yet started) has changed what the schedule looks like. Review the new dates, then accept them. The baseline stays exactly as it was.",
+      "introReadOnly": "Work done (and work not yet started) has changed what the schedule looks like. Someone who can edit the project reviews the new dates and accepts them. The baseline stays exactly as it was.",
       "accept": "Accept the new plan"
     },
     "gantt": {

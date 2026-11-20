@@ -46,7 +46,8 @@ export function ReplanPanel({
           ? t("needsUpdating", { n: replan.changes.length })
           : t("warnings")}
       </h2>
-      <p className="text-muted-foreground text-sm">{t("intro")}</p>
+      {/* Only someone who can edit the project can accept: nobody else is told to. */}
+      <p className="text-muted-foreground text-sm">{t(canEdit ? "intro" : "introReadOnly")}</p>
       <ConflictList conflicts={replan.conflicts} />
       <ChangeList changes={replan.changes} />
       {error && (

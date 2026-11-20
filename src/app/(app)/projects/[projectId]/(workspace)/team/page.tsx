@@ -1,4 +1,3 @@
-import Link from "next/link";
 import { notFound } from "next/navigation";
 import { getTranslations } from "next-intl/server";
 import { enumLabel } from "@/i18n/enum-label";
@@ -24,14 +23,12 @@ export default async function TeamPage({
     throw e;
   });
   const t = await getTranslations("team");
-  const tw = await getTranslations("workspace");
   const te = await getTranslations("enums");
+  // The workspace layout above this page already has the way back to the projects and the page's one main heading (the
+  // project's name): a tab's own title is a second-level heading, like every other tab's.
   return (
     <section className="max-w-2xl space-y-6">
-      <Link href="/dashboard" className="text-muted-foreground text-sm underline">
-        {tw("allProjects")}
-      </Link>
-      <h1 className="text-2xl font-semibold">{t("title")}</h1>
+      <h2 className="text-lg font-semibold">{t("title")}</h2>
       {sp.saved && (
         <p role="status" className="rounded border border-green-600 p-2 text-sm">
           {t("saved")}

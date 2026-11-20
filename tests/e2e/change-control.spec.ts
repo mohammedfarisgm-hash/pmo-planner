@@ -173,6 +173,9 @@ test("raise, approve, refresh: the whole change-control flow", async ({ browser 
     const adminFirst = card(admin.page, "Add a dress rehearsal");
     await adminFirst.getByRole("button", { name: "Approve and create baseline version 2" }).click();
     await expect(adminFirst).toHaveAttribute("data-status", "APPROVED", { timeout: 30_000 });
+    // Once approved, the card says what approval filled in, not what it will (slice B).
+    await expect(adminFirst.getByTestId("impact-repairs")).toContainText("Approval filled in");
+    await expect(adminFirst.getByTestId("impact-repairs")).not.toContainText("will fill in");
     await expect(adminFirst.getByTestId("decision")).toContainText("creating baseline version 2");
     const adminSecond = card(admin.page, "Add a sponsor briefing");
     await expect(adminSecond.getByTestId("needs-refresh")).toBeVisible({ timeout: 30_000 });

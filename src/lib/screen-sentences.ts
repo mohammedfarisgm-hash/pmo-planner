@@ -140,6 +140,15 @@ export const ACTION_SENTENCES: readonly string[] = [
   "Library entry not found",
   // ---- people and the team (src/server/accounts.ts, team.ts)
   "An account with this email already exists",
+  // the Users page (src/app/(app)/admin/users/actions.ts; the form's own sentences are USER_FORM_PROBLEMS in accounts.ts)
+  "User added.",
+  "Role changed.",
+  "Enter the person's name.",
+  "Enter a valid email address.",
+  "The password needs at least 8 characters.",
+  "Choose a role.",
+  // ---- the template library (src/server/templates.ts): what a built-in template says about itself
+  "The built-in plan for this project type: workstreams, PMBOK standard items and gates.",
 
   "An organization needs at least one Org Admin",
   "User not found",

@@ -105,3 +105,11 @@ export function humanize(value: string): string {
 export function labelOf(map: Readonly<Record<string, string>>, value: string): string {
   return map[value] ?? humanize(value);
 }
+
+/**
+ * The choices of a provider select: each provider under the name the screens use for it, never its database value
+ * (the default / fallback selects of the AI settings page once listed "OLLAMA" and "AZURE OPENAI").
+ */
+export function providerOptions(ids: readonly string[]): { id: string; label: string }[] {
+  return ids.map((id) => ({ id, label: labelOf(AI_PROVIDER_LABELS, id) }));
+}

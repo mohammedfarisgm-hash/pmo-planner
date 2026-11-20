@@ -922,6 +922,14 @@ export const LABELS_AR: Record<string, string> = {
   "Library entry not found": "عنصر المكتبة غير موجود",
   "An organization needs at least one Org Admin": "تحتاج المؤسسة إلى مسؤول مؤسسة واحد على الأقل",
   "An account with this email already exists": "يوجد حساب بهذا البريد الإلكتروني بالفعل",
+  "User added.": "أُضيف المستخدم.",
+  "Role changed.": "تغيّر الدور.",
+  "Enter the person's name.": "أدخل اسم الشخص.",
+  "Enter a valid email address.": "أدخل بريداً إلكترونياً صحيحاً.",
+  "The password needs at least 8 characters.": "يجب ألا تقل كلمة المرور عن 8 أحرف.",
+  "Choose a role.": "اختر دوراً.",
+  "The built-in plan for this project type: workstreams, PMBOK standard items and gates.":
+    "الخطة المدمجة لهذا النوع من المشاريع: مسارات العمل وبنود PMBOK القياسية والبوابات.",
   "User not found": "المستخدم غير موجود",
 
   "User not found in this organization": "المستخدم غير موجود في هذه المؤسسة",

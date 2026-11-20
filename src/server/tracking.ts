@@ -490,6 +490,7 @@ export async function loadTracking(actor: Actor, projectId: string): Promise<Tra
     projectName: c.project.name,
     projectStatus: core.status,
     today,
+    startDay: feas?.startDay ?? null,
     ready: !!core.current,
     notReadyReason: core.currentError,
     weekendDays: c.calendar?.weekendDays ?? [],

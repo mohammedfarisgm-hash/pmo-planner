@@ -135,11 +135,22 @@ export interface Actor {
   role: OrgRoleName;
 }
 
+/**
+ * What the "Add user" form is told when a field is refused: a sentence about that field. The validation library's own
+ * message does not say which field it is about (and the Users page once let it through as a server error).
+ */
+export const USER_FORM_PROBLEMS = {
+  name: "Enter the person's name.",
+  email: "Enter a valid email address.",
+  password: "The password needs at least 8 characters.",
+  role: "Choose a role.",
+} as const;
+
 export const createUserSchema = z.object({
-  name: z.string().trim().min(1).max(120),
-  email: z.string().trim().toLowerCase().pipe(z.email()),
-  password: z.string().min(8).max(200),
-  role: z.enum(["ORG_ADMIN", "PROJECT_MANAGER", "TEAM_MEMBER", "VIEWER"]),
+  name: z.string().trim().min(1, USER_FORM_PROBLEMS.name).max(120),
+  email: z.string().trim().toLowerCase().pipe(z.email(USER_FORM_PROBLEMS.email)),
+  password: z.string().min(8, USER_FORM_PROBLEMS.password).max(200),
+  role: z.enum(["ORG_ADMIN", "PROJECT_MANAGER", "TEAM_MEMBER", "VIEWER"], USER_FORM_PROBLEMS.role),
 });
 
 export async function listOrgUsers(actor: Actor) {

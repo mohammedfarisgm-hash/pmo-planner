@@ -13,6 +13,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { TemplateActions } from "@/components/templates/template-actions";
 import { CountsLine } from "@/components/templates/counts-line";
+import { TemplateDescription } from "@/components/templates/template-description";
 import { importTemplateAction } from "./actions";
 
 function Row({ t, back }: { t: TemplateSummary; back: string }) {
@@ -54,7 +55,7 @@ function Row({ t, back }: { t: TemplateSummary; back: string }) {
           {words("used", { n: t.usageCount })}
         </span>
       </div>
-      {t.description && <p className="text-muted-foreground text-sm">{t.description}</p>}
+      <TemplateDescription description={t.description} className="text-muted-foreground text-sm" />
       <div className="flex flex-wrap items-center gap-3">
         <CountsLine t={t} />
         {t.ownerName && !t.isMine && (

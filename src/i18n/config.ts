@@ -12,6 +12,13 @@ export const LOCALE_COOKIE = "pmo_locale";
 /** Each language in its own script, for the language switch. */
 export const LOCALE_NAMES: Record<Locale, string> = { en: "English", ar: "العربية" };
 
+/**
+ * A one-letter mark for the Arabic copy of something, where the language's whole name does not fit (the row of CSV links on
+ * the Exports page): the first letter of the name without its article, "ع", the usual short form on a language switch.
+ * The link said "ل" (the article's second letter), which means nothing.
+ */
+export const ARABIC_MARK = LOCALE_NAMES.ar.replace(/^ال/, "").slice(0, 1);
+
 export const isLocale = (v: unknown): v is Locale =>
   typeof v === "string" && (LOCALES as readonly string[]).includes(v);
 

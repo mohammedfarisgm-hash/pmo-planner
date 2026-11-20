@@ -8,12 +8,17 @@ import { listOrgUsers } from "@/server/accounts";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { lockedUntil } from "@/server/login-throttle";
+import { forReader } from "@/server/reader-language";
 import { changeRoleAction, createUserAction, unlockUserAction } from "./actions";
 
 const ROLES = ["ORG_ADMIN", "PROJECT_MANAGER", "TEAM_MEMBER", "VIEWER"] as const;
 
-export default async function AdminUsersPage() {
-  const actor = await requireActor();
+export default async function AdminUsersPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ saved?: string; error?: string }>;
+}) {
+  const [sp, actor] = await Promise.all([searchParams, requireActor()]);
   if (!hasOrgPermission(actor.role, "org:manage_users")) notFound();
   const members = await listOrgUsers(actor);
   const locked = await lockedUntil(members.map((m) => m.user.email));
@@ -23,6 +28,25 @@ export default async function AdminUsersPage() {
   return (
     <section className="space-y-8">
       <h1 className="text-2xl font-semibold">{t("title")}</h1>
+      {/* What the last action did, or why it was refused (a taken e-mail and a short password used to say nothing). */}
+      {sp.saved && (
+        <p
+          role="status"
+          className="rounded border border-green-600 p-2 text-sm"
+          data-testid="users-saved"
+        >
+          {await forReader(sp.saved)}
+        </p>
+      )}
+      {sp.error && (
+        <p
+          role="alert"
+          className="border-destructive text-destructive rounded border p-2 text-sm"
+          data-testid="users-error"
+        >
+          {await forReader(sp.error)}
+        </p>
+      )}
       <table className="w-full text-sm">
         <thead>
           <tr className="text-start">
@@ -80,7 +104,13 @@ export default async function AdminUsersPage() {
         <h2 className="font-medium">{t("add")}</h2>
         <Input name="name" placeholder={t("name")} required />
         <Input name="email" type="email" placeholder={t("email")} required />
-        <Input name="password" type="password" placeholder={t("passwordPlaceholder")} required />
+        <Input
+          name="password"
+          type="password"
+          placeholder={t("passwordPlaceholder")}
+          minLength={8}
+          required
+        />
         <select
           name="role"
           aria-label={t("roleOfNew")}

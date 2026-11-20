@@ -150,6 +150,13 @@ export function previewOf(t: TemplateContent): TemplatePreview {
 }
 
 /**
+ * What a built-in template says about itself in the library. Written by the application, so a screen says it in the
+ * reader's language (`TemplateDescription`); a description a person typed is shown as they typed it.
+ */
+export const BUILT_IN_DESCRIPTION =
+  "The built-in plan for this project type: workstreams, PMBOK standard items and gates.";
+
+/**
  * Shown when a project is saved as a template. The copy removes the names of people the project knows (its team, the register,
  * e-mail addresses) but cannot know the name of someone outside it, typed into a description or an activity.
  */

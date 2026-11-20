@@ -6,7 +6,7 @@ import { requireActor } from "@/lib/auth/session";
 import { hasOrgPermission } from "@/lib/auth/permissions";
 import { listPricing, listProviderConfigs, listRouting } from "@/server/ai-admin";
 import { CAPABILITIES } from "@/lib/ai/types";
-import { AI_PROVIDER_LABELS, labelOf } from "@/lib/labels";
+import { AI_PROVIDER_LABELS, labelOf, providerOptions } from "@/lib/labels";
 import { ProviderCard } from "./provider-card";
 import { ChainForm, PricingForm, PricingRow, RoutingForm } from "./settings-forms";
 
@@ -23,7 +23,7 @@ export default async function AIProvidersPage() {
     }),
   ]);
   const usable = views.filter((v) => v.configured);
-  const options = usable.map((v) => ({ id: v.providerId, label: v.providerId.replace("_", " ") }));
+  const options = providerOptions(usable.map((v) => v.providerId));
   const def = views.find((v) => v.isOrgDefault)?.providerId;
   const fallbacks = views
     .filter((v) => v.chainOrder != null)
@@ -87,14 +87,7 @@ export default async function AIProvidersPage() {
         <h2 className="text-lg font-medium">{t("pricingTitle")}</h2>
         <p className="text-muted-foreground text-sm">{t("pricingIntro")}</p>
         <PricingForm
-          options={
-            options.length
-              ? options
-              : views.map((v) => ({
-                  id: v.providerId,
-                  label: labelOf(AI_PROVIDER_LABELS, v.providerId),
-                }))
-          }
+          options={options.length ? options : providerOptions(views.map((v) => v.providerId))}
         />
         {pricing.length > 0 && (
           <table className="w-full text-sm">
