@@ -123,3 +123,32 @@ describe("the build of the browser tests (scripts/e2e.mjs) and the framework ver
     expect(lock.packages["node_modules/next"].version).toBe(next);
   });
 });
+
+describe("the files the guides name", () => {
+  // A path a guide names that is not there sends the reader to nothing: CLAUDE.md told every contributor to call
+  // src/lib/db/guards.ts, which nothing used, until it was removed. docs/PROGRESS.md is history and may name what was
+  // removed later, so it is not read here. A pattern (with * or { }) or a placeholder (< >) is not a path.
+  const GUIDES = [
+    "CLAUDE.md",
+    "README.md",
+    "docs/USER-GUIDE.md",
+    "docs/ADMIN-GUIDE.md",
+    "docs/DOCKER-VERIFY.md",
+    "docs/LIVE-PROVIDER-TESTS.md",
+    "docs/EXPORT-CHECKLIST.md",
+  ];
+  const namedPaths = (doc: string) =>
+    [...read(doc).matchAll(/`((?:src|tests|scripts|prisma|docs|messages|assets)\/[^`\s]*)`/g)]
+      .map((m) => m[1].replace(/[),.:;]+$/, ""))
+      .filter((p) => !/[*<>{}]/.test(p));
+
+  it.each(GUIDES)("%s names only files and folders that exist", (doc) => {
+    const missing = [...new Set(namedPaths(doc))].filter((p) => !existsSync(p));
+    expect(missing).toEqual([]);
+  });
+
+  it("reads the paths CLAUDE.md names (it names a great many)", () => {
+    expect(namedPaths("CLAUDE.md").length).toBeGreaterThan(150);
+    expect(namedPaths("CLAUDE.md")).toContain("src/lib/db/tenant.ts");
+  });
+});

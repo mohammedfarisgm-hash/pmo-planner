@@ -425,6 +425,16 @@ export async function removePricing(actor: Actor, id: string) {
   });
 }
 
+/** Whether project managers may pick the provider for a generation. Org Admin only, like the rest of the AI page. */
+export async function getAiPolicy(actor: Actor): Promise<{ allowPmOverride: boolean }> {
+  assertOrgPermission(actor.role, "org:manage_ai");
+  const org = await prisma.organization.findUniqueOrThrow({
+    where: { id: actor.organizationId },
+    select: { aiAllowPmOverride: true },
+  });
+  return { allowPmOverride: org.aiAllowPmOverride };
+}
+
 export async function listPricing(actor: Actor) {
   assertOrgPermission(actor.role, "org:manage_ai");
   const rows = await prisma.aIModelPricing.findMany({

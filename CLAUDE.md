@@ -133,12 +133,22 @@ organization boundary.** Two layers of defense:
 3. **For models that hang off a `Project` instead of carrying
    `organizationId` directly** (Activity, Workstream, Stakeholder,
    Dependency, Risk, RaciAssignment, CommPlanItem, Baseline,
-   ProgressUpdate, Comment) — call `assertProjectInOrg(projectId, orgId)`
-   or `getProjectOrThrow(projectId, orgId)` from `src/lib/db/guards.ts`
-   before trusting a client-supplied `projectId`/child ID.
-4. The raw `prisma` client (`src/lib/db/prisma.ts`) remains necessary for:
-   NextAuth's Prisma adapter (operates on `User`/`Account`/`Session` before
-   an org context exists), migrations, and `prisma/seed.ts`.
+   ProgressUpdate, Comment) — load the project first with
+   `loadProjectAccess(actor, projectId)` (`src/server/projects.ts`): it
+   finds it through `forOrg` and throws the same `ForbiddenError` for a
+   missing project and another organization's (no oracle). Then check the
+   permission (`assertProjectPermission`), or use `loadEditable`
+   (`src/server/wizard.ts`) for plan edits, and check that every child id
+   the client sent belongs to that project (as `savePlan` and the register
+   saves do).
+4. **Only services touch the database.** Pages, layouts, route handlers,
+   server actions and components call a service in `src/server/` and never
+   import `src/lib/db/` or the Prisma client (types excepted):
+   `tests/unit/page-data-access.test.ts` refuses it. Services also use the
+   raw `prisma` client (`src/lib/db/prisma.ts`), always with the actor's
+   `organizationId` in the query (item 1) or after `loadProjectAccess`. It
+   is also what NextAuth's Prisma adapter (before an org context exists),
+   migrations and `prisma/seed.ts` use.
 
 Every create/update/delete must also write an `AuditLog` row (who, what,
 when, before/after). AI settings changes are logged but credential/key
@@ -219,7 +229,7 @@ src/
     plan/                 [built]   types, ops, graph, standard (PMBOK), from-ai,
                                     questions, project-types, templates/ (13 built-ins)
     auth/                 [built]   auth.ts, permissions.ts, session.ts
-    crypto/, db/, audit/  [built]   encryption; prisma/tenant/guards; audit writer
+    crypto/, db/, audit/  [built]   encryption; prisma client + forOrg (tenant); audit writer
     scheduler/            [built]   calendar, schedule (CPM), fit, options, replan, forecast,
                                     reschedule, view-types
     baseline/, progress/  [built]   readiness + snapshot; rules, metrics (SPI, RAG), health, gantt-rows, view-types
@@ -246,9 +256,14 @@ scripts/                  ci-test.sh, check-no-hardcoded-models.mjs, local-db.mj
 
 - TypeScript strict mode everywhere; no `any` without a comment justifying
   it.
-- Every Prisma query in application code goes through `forOrg()` or a
-  `guards.ts` check — see §6. Code review should reject a raw
-  `prisma.<tenantModel>.findMany()` call from inside a route handler.
+- Every Prisma query in application code lives in a service and is scoped
+  by the actor's `organizationId`, `forOrg()` or `loadProjectAccess` — see
+  §6. Code review should reject a raw `prisma.<tenantModel>.findMany()`
+  without the organization in it; a database import in a page, route
+  handler, action or component fails a test.
+- A file that a guide names must exist (`tests/unit/ops-docs.test.ts`
+  reads CLAUDE.md, README and the guides in `docs/`): when you remove or
+  move a file, correct the guides in the same change.
 - Every API input and AI output is validated with Zod before use.
 - Conventional commits (`feat:`, `fix:`, `chore:`, `test:`, `docs:`, ...).
 - Run `npm run ci` (format, typecheck, lint, hardcoded-model guard, Prisma

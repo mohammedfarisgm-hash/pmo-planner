@@ -1,5 +1,4 @@
 import { notFound, redirect } from "next/navigation";
-import { prisma } from "@/lib/db/prisma";
 import { requireActor } from "@/lib/auth/session";
 import { ForbiddenError } from "@/lib/auth/permissions";
 import { IntakeForm } from "@/components/wizard/intake-form";
@@ -16,6 +15,7 @@ import { loadStakeholders } from "@/server/stakeholders";
 import { computeScheduleView, loadTimeline } from "@/server/schedule";
 import { loadComms, loadRaci, loadRisks } from "@/server/governance";
 import { loadBaselineReadiness } from "@/server/baseline";
+import { getDefaultCurrency } from "@/server/org-settings";
 import type { ProjectScaleName, ProjectType } from "@/lib/plan/project-types";
 
 export default async function WizardStepPage({
@@ -39,16 +39,13 @@ export default async function WizardStepPage({
   if (step > project.wizardStep) redirect(`/projects/${projectId}/wizard/${project.wizardStep}`);
 
   if (step === 1) {
-    const org = await prisma.organization.findUniqueOrThrow({
-      where: { id: actor.organizationId },
-      select: { defaultCurrency: true },
-    });
+    const defaultCurrency = await getDefaultCurrency(actor);
     return (
       <IntakeForm
         projectId={project.id}
         reached={project.wizardStep}
         canEdit={editable}
-        defaultCurrency={org.defaultCurrency}
+        defaultCurrency={defaultCurrency}
         initial={{
           name: project.name,
           description: project.description,

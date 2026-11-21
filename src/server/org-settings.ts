@@ -44,6 +44,15 @@ export async function getOrgSettings(actor: Actor) {
   });
 }
 
+/** The organization's default currency: the new-project form and Step 1 start from it. Any member may read it. */
+export async function getDefaultCurrency(actor: Actor): Promise<string> {
+  const org = await prisma.organization.findUniqueOrThrow({
+    where: { id: actor.organizationId },
+    select: { defaultCurrency: true },
+  });
+  return org.defaultCurrency;
+}
+
 export async function updateOrgSettings(actor: Actor, input: OrgSettingsInput) {
   assertOrgPermission(actor.role, "org:manage_settings");
   const parsed = orgSettingsSchema.safeParse(input);

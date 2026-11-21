@@ -42,7 +42,7 @@ const isAction = (s: { file: string; text: string }) =>
 // generated-sentences.test.ts). RateLimitError takes a scope, not a sentence: its own sentence has a test of its own below.
 // A configuration refusal (AIConfigError) IS shown, and is read here like any other thrown sentence.
 const NOT_SHOWN_CLASS =
-  /^(Error|TypeError|RangeError|TenantAccessError|AIValidationError|ProviderError|ExportError|RateLimitError|LoginLockedSignin)$/;
+  /^(Error|TypeError|RangeError|AIValidationError|ProviderError|ExportError|RateLimitError|LoginLockedSignin)$/;
 
 /** Thrown with a fixed sentence, by a class a server action or a screen passes on. */
 function thrownFixed(): Map<string, string> {

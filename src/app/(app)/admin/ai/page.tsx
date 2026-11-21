@@ -1,10 +1,9 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { getTranslations } from "next-intl/server";
-import { prisma } from "@/lib/db/prisma";
 import { requireActor } from "@/lib/auth/session";
 import { hasOrgPermission } from "@/lib/auth/permissions";
-import { listPricing, listProviderConfigs, listRouting } from "@/server/ai-admin";
+import { getAiPolicy, listPricing, listProviderConfigs, listRouting } from "@/server/ai-admin";
 import { CAPABILITIES } from "@/lib/ai/types";
 import { AI_PROVIDER_LABELS, labelOf, providerOptions } from "@/lib/labels";
 import { ProviderCard } from "./provider-card";
@@ -13,14 +12,11 @@ import { ChainForm, PricingForm, PricingRow, RoutingForm } from "./settings-form
 export default async function AIProvidersPage() {
   const actor = await requireActor();
   if (!hasOrgPermission(actor.role, "org:manage_ai")) notFound();
-  const [views, routing, pricing, org] = await Promise.all([
+  const [views, routing, pricing, policy] = await Promise.all([
     listProviderConfigs(actor),
     listRouting(actor),
     listPricing(actor),
-    prisma.organization.findUniqueOrThrow({
-      where: { id: actor.organizationId },
-      select: { aiAllowPmOverride: true },
-    }),
+    getAiPolicy(actor),
   ]);
   const usable = views.filter((v) => v.configured);
   const options = providerOptions(usable.map((v) => v.providerId));
@@ -63,7 +59,7 @@ export default async function AIProvidersPage() {
           options={options}
           defaultProvider={def}
           fallbacks={fallbacks}
-          allowPmOverride={org.aiAllowPmOverride}
+          allowPmOverride={policy.allowPmOverride}
         />
       </div>
 

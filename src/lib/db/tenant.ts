@@ -39,9 +39,9 @@ type TenantScopedModel = (typeof TENANT_SCOPED_MODELS)[number];
  *   const projects = await db.project.findMany(); // auto-scoped
  *
  * Models reached only via relations (Activity, Workstream, Stakeholder,
- * Risk, etc.) are scoped indirectly: always fetch/mutate them through a
- * query that also verifies the parent Project belongs to the org (see
- * `src/lib/db/guards.ts`).
+ * Risk, etc.) are scoped indirectly: load the parent Project first with
+ * `loadProjectAccess` (`src/server/projects.ts`), which finds it through
+ * this extension, then check that every child id belongs to that project.
  */
 export function forOrg(organizationId: string) {
   if (!organizationId) {
